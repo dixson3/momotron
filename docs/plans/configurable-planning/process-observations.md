@@ -58,3 +58,19 @@ Use a comparable scoped change, with the same model/provider, repository baselin
 | Process overhead | Dispatch latency, artifact preparation and verification time introduced by decomposition. |
 
 At completion, append actual full-suite results, elapsed time, remaining defects, model-reported usage if available, and a review of whether runtime changes, documentation and acceptance criteria agree. Do not replace the observations above with a retrospective success narrative.
+
+## Post-completion evidence: persistent session and context growth
+
+The implementation ended at 2026-11-15T01:33:07Z, about 59 minutes after its prompt began. The parent independently reran the final formatted tree: 236 tests passed in 83.57 seconds; Ruff passed. This establishes the recorded suite result, not acceptance of every requirement. See the separate acceptance review for contract defects and remaining gaps.
+
+Local retained records were inspected after completion:
+
+- ACP journal `~/.acpx/sessions/6ba948fd-88c1-493e-82b5-e642af99559c.stream.ndjson`: exactly one initialize, one session/load and one session/prompt in the retained journal, plus one completed turn reported by the investigator. The journal does not cover original session creation.
+- Pi transcript `~/.pi/agent/sessions/--Users-james-workspace-dixson3-momotron--/2026-11-15T00-31-52-578Z_01a1dc9e-1f02-7079-8020-b69972ae7844.jsonl`: one user message, 177 assistant messages, 200 tool results and zero compaction entries. Parent independently counted these entries.
+- First response reported totalTokens 46,873; final response reported 412,176, including 410,576 cache-read tokens. These are recorded provider usage figures, not independently measured model context or billed cost.
+- The investigator located a connection close at 01:38:09Z, after completion; it does not explain earlier repeated reorientation. An internal Pi header ID differs from its filename/ACP ID; the cause is unestablished.
+
+The observed run already used one persistent session. There is no recorded restart or Pi compaction corresponding to the repeated “pasted transcript” statements. Those statements should therefore not be treated as evidence of restart. Provider-side transformation and model behavior remain possible explanations, but this investigation did not establish causation.
+
+Revised hypothesis: bounded group/role session reuse may reduce repeated setup across tasks, but persistence alone is insufficient and can accumulate a large history. Compare per-attempt sessions, unbounded group persistence and bounded group persistence with verified checkpoint handoffs. Record actual load/new/compaction events, context usage, verified milestone latency and repeated reads; do not infer session lifecycle from model prose.
+
