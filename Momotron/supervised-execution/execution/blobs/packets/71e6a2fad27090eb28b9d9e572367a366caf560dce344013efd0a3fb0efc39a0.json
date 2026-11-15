@@ -1,0 +1,68 @@
+{
+ "allowed_operations": [
+  "read-bundle",
+  "write-reviews"
+ ],
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-1@review~conformance#1/artifacts",
+ "attempt": "review-1:review/conformance#1",
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution",
+ "checks": [],
+ "definition_digest": "cc26f6ebbf410e90e3b3cc4c4e58c53314fe1c0897f5cb2f533550a8acc105c1",
+ "dependency_outputs": {},
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Never edit execution/, plan.yaml, processes/ or planning/, and never resolve a human gate.",
+ "node": {
+  "description": "Check the candidate definition against the momotron plan contract.",
+  "id": "review/conformance",
+  "inputs": [],
+  "kind": "task",
+  "outcomes": [],
+  "outputs": [],
+  "params": {},
+  "process": "planning-review",
+  "source": {
+   "node": "conformance",
+   "process": "planning-review"
+  },
+  "title": "Mechanical conformance"
+ },
+ "objective": "Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in bounded group/role sessions with a runner-validated advisory controller.",
+ "phase": "review",
+ "plan_id": "supervised-execution",
+ "process_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/processes/planning-review",
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-1@review~conformance#1/result.json",
+ "result_schema": {
+  "additionalProperties": false,
+  "properties": {
+   "artifacts": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "status"
+  ],
+  "type": "object"
+ },
+ "role": {
+  "path": null,
+  "text": null
+ },
+ "run": "review-1",
+ "run_kind": "review",
+ "schema": "momotron-packet/1",
+ "working_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution"
+}

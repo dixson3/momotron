@@ -3,11 +3,12 @@ id: supervised-execution
 type: Plan
 okf_spec: MOMOTRON-PLAN
 title: Reliable supervised agent execution
-objective: Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in
-  bounded group/role sessions with a runner-validated advisory controller.
-motivation: The configurable planning implementation passes its existing suite but fails independent acceptance
-  probes. A persistent implementation session also repeatedly reconstructed context. Fix correctness first,
-  then measure supervised session policies rather than assuming reuse helps.
+objective: Correct planning acceptance defects, expose verifiable incremental progress,
+  and add opt-in bounded group/role sessions with a runner-validated advisory controller.
+motivation: The configurable planning implementation passes its existing suite but fails
+  independent acceptance probes. A persistent implementation session also repeatedly reconstructed
+  context. Fix correctness first, then measure supervised session policies rather than
+  assuming reuse helps.
 review_process: planning-review
 scope:
   include:
@@ -24,7 +25,8 @@ scope:
   - Global policy enablement, publishing, pushing or automatic application commits
 bindings:
   repo:
-    description: Momotron source checkout with the reviewed implementation and uv development environment.
+    description: Momotron source checkout with the reviewed implementation and uv development
+      environment.
 epics:
 - id: safety
   title: Restore acceptance guarantees
@@ -52,18 +54,19 @@ steps:
   title: Correct publication, cancellation and crash recovery
   type: task
   epic: safety
-  description: Read plan-assets/execution-contract.md sections 1 and shared requirements. Reproduce R1/R2,
-    establish lock ordering/exclusion across publication and definition-sensitive transitions, cancel
-    bound child reviews and reject stale effects. Resolve backup/fsync and intermediate rename recovery.
-    Add tests/test_planning_safety.py with interleavings, real separate-process barriers and boundary
-    fault injection; preserve existing manual/approval behavior. Update SPEC and architecture guarantees.
-    Output actual regression/checkpoint evidence.
+  description: Read plan-assets/execution-contract.md sections 1 and shared requirements.
+    Reproduce R1/R2, establish lock ordering/exclusion across publication and definition-sensitive
+    transitions, cancel bound child reviews and reject stale effects. Resolve backup/fsync
+    and intermediate rename recovery. Add tests/test_planning_safety.py with interleavings,
+    real separate-process barriers and boundary fault injection; preserve existing manual/approval
+    behavior. Update SPEC and architecture guarantees. Output actual regression/checkpoint
+    evidence.
   attachments:
   - plan-assets/execution-contract.md
   - references/acceptance-reproductions.md
   executor:
     kind: agent
-    role: worker
+    role: plan-assets/roles/implementation-worker.md
     cwd: repo
   rework:
     max_cycles: 2
@@ -86,16 +89,18 @@ steps:
   epic: safety
   depends_on:
   - lifecycle-safety
-  description: Implement section 2 of execution-contract.md. Add independent planning bindings and collision/precedence
-    semantics, literal versus file requests, and consistent candidate/result write exceptions in packets
-    and adapter prompts. Add tests/test_planning_inputs.py covering long Unicode/newline text, existing-file-looking
-    literals, objective-only bound investigation, publication/relocation preservation and current/command/acpx
-    prompt consistency. Update docs.
+  description: Implement section 2 of execution-contract.md. Add independent planning bindings
+    and collision/precedence semantics, literal versus file requests, and consistent candidate/result
+    write exceptions in packets and adapter prompts. Add tests/test_planning_inputs.py
+    covering long Unicode/newline text, existing-file-looking literals, objective-only
+    bound investigation, publication/relocation preservation and current/command/acpx prompt
+    consistency. Update docs. Verify actual rendered packets for this bundle's custom implementation
+    roles have unambiguous current result/artifact permissions.
   attachments:
   - plan-assets/execution-contract.md
   executor:
     kind: agent
-    role: worker
+    role: plan-assets/roles/implementation-worker.md
     cwd: repo
   rework:
     max_cycles: 2
@@ -118,16 +123,17 @@ steps:
   epic: safety
   depends_on:
   - planning-inputs
-  description: Implement section 3. Add stable bundle/group/role/generation identities with collision-resistant
-    names, durable native IDs/receipts, acknowledged model/config selection and inspectable provenance.
-    Do not enable reuse yet. Add tests/test_acpx_sessions.py covering two bundles in one checkout, sanitization
-    collisions, targeting cancellation, missing session and unsupported model with no silent fallback.
-    Keep default fresh-attempt behavior and fake adapter coverage.
+  description: Implement section 3. Add stable bundle/group/role/generation identities
+    with collision-resistant names, durable native IDs/receipts, acknowledged model/config
+    selection and inspectable provenance. Do not enable reuse yet. Add tests/test_acpx_sessions.py
+    covering two bundles in one checkout, sanitization collisions, targeting cancellation,
+    missing session and unsupported model with no silent fallback. Keep default fresh-attempt
+    behavior and fake adapter coverage.
   attachments:
   - plan-assets/execution-contract.md
   executor:
     kind: agent
-    role: worker
+    role: plan-assets/roles/implementation-worker.md
     cwd: repo
   rework:
     max_cycles: 2
@@ -150,21 +156,23 @@ steps:
   epic: safety
   depends_on:
   - adapter-identity
-  description: Use a fresh independent reviewer session. Read references/acceptance-review.md and the
-    changes; rerun all reproductions and targeted suites. Inspect locks, cancellation authority, staged
-    permissions and session identity beyond tests. Write artifact_dir/acceptance.json using
-    plan-assets/evidence-format.md
-    and colocated logs. Any unresolved medium/high finding means failed result; do not silently waive
-    it. Passing this node is required before supervision work.
+  description: 'Use a fresh independent reviewer session. Read references/acceptance-review.md
+    and the changes; rerun all reproductions and targeted suites. Inspect locks, cancellation
+    authority, staged permissions and session identity beyond tests. Write artifact_dir/acceptance.json
+    using plan-assets/evidence-format.md and colocated logs. Any unresolved medium/high
+    finding means failed result; do not silently waive it. Passing this node is required
+    before supervision work. On failure stop: require an operator-approved successor with
+    assigned repairs and fresh review; do not retry this reviewer as repair. See contract
+    shared requirements.'
   attachments:
   - plan-assets/execution-contract.md
   - plan-assets/evidence-format.md
   executor:
     kind: agent
-    role: reviewer
+    role: plan-assets/roles/implementation-reviewer.md
     cwd: repo
   rework:
-    max_cycles: 2
+    max_cycles: 1
   checks:
   - name: remediation-tests
     argv:
@@ -193,16 +201,17 @@ steps:
   epic: visibility
   depends_on:
   - safety-acceptance
-  description: 'Implement section 4: runner-owned emit/show APIs, ordered idempotent events, active-attempt
-    identity checks, payload limits/redaction and crash-safe bounded views. Separate liveness, assertions
-    and verified milestone clocks. Add tests/test_progress.py for duplicates/stale events, cancellation,
-    forged check passes, noisy heartbeats, concurrent writes, retention and digest invariance. Update
-    SPEC, schemas and architecture. Emit a checkpoint through the new API.'
+  description: 'Implement section 4: runner-owned emit/show APIs, ordered idempotent events,
+    active-attempt identity checks, payload limits/redaction and crash-safe bounded views.
+    Separate liveness, assertions and verified milestone clocks. Add tests/test_progress.py
+    for duplicates/stale events, cancellation, forged check passes, noisy heartbeats, concurrent
+    writes, retention and digest invariance. Update SPEC, schemas and architecture. Emit
+    a checkpoint through the new API.'
   attachments:
   - plan-assets/execution-contract.md
   executor:
     kind: agent
-    role: worker
+    role: plan-assets/roles/implementation-worker.md
     cwd: repo
   rework:
     max_cycles: 2
@@ -224,16 +233,17 @@ steps:
   epic: visibility
   depends_on:
   - progress-events
-  description: Implement section 5 with observe/report default, testable clocks, explicit stop/resume,
-    ownership leases/fencing, idempotent action IDs and conservative unknown-outcome handling. Distinguish
-    healthy/quiet/stalled/blocked/unknown; queued prompts are not interrupts. Add tests/test_supervisor.py
-    for dead owner, two supervisors, clock changes, missing telemetry, provider delays, budget exhaustion
-    and duplicate-dispatch prevention. No automatic ambiguous retry.
+  description: Implement section 5 with observe/report default, testable clocks, explicit
+    stop/resume, ownership leases/fencing, idempotent action IDs and conservative unknown-outcome
+    handling. Distinguish healthy/quiet/stalled/blocked/unknown; queued prompts are not
+    interrupts. Add tests/test_supervisor.py for dead owner, two supervisors, clock changes,
+    missing telemetry, provider delays, budget exhaustion and duplicate-dispatch prevention.
+    No automatic ambiguous retry.
   attachments:
   - plan-assets/execution-contract.md
   executor:
     kind: agent
-    role: worker
+    role: plan-assets/roles/implementation-worker.md
     cwd: repo
   rework:
     max_cycles: 2
@@ -255,17 +265,19 @@ steps:
   epic: sessions
   depends_on:
   - supervisor
-  description: 'Implement section 6. Add frozen session_group/role policies: compatible fresh-per-attempt,
-    persistent-group and bounded-group. Serialize work per session and preserve per-attempt results. Keep
-    independent reviewers fresh. Verify checkpoint artifacts/digests before successor creation; record
-    generation/provenance and require explicit recovery for ambiguous effects. Add tests/test_session_policy.py
-    covering stale output, context/role/candidate changes, relocation, lost sessions, unknown usage and
-    unsupported models. Defaults stay unchanged.'
+  description: 'Implement section 6. Add frozen session_group/role policies: compatible
+    fresh-per-attempt, persistent-group and bounded-group. Serialize work per session and
+    preserve per-attempt results. Keep independent reviewers fresh. Verify checkpoint artifacts/digests
+    before successor creation; record generation/provenance and require explicit recovery
+    for ambiguous effects. Add tests/test_session_policy.py covering stale output, context/role/candidate
+    changes, relocation, lost sessions, unknown usage and unsupported models. Defaults
+    stay unchanged. Require finite max_tasks_per_generation fallback with unknown token
+    usage and test actual checkpoint rotation.'
   attachments:
   - plan-assets/execution-contract.md
   executor:
     kind: agent
-    role: worker
+    role: plan-assets/roles/implementation-worker.md
     cwd: repo
   rework:
     max_cycles: 2
@@ -288,18 +300,19 @@ steps:
   epic: sessions
   depends_on:
   - bounded-sessions
-  description: Implement section 7. Preserve existing post-result decisions and deterministic fallback.
-    Add compact event/checkpoint inputs and validated wait/checkpoint/ask-human/cancel/rotate proposals,
-    with no direct edit or approval authority. Fence and deduplicate actions and bound controller
-    calls/context/timeouts.
-    Add tests/test_controller_supervision.py for stale/forged proposals, restart, competing owners, unavailable
-    model, malicious instruction text and malformed output. Controller outage cannot silently approve,
-    cancel or retry work.
+  description: Implement section 7. Preserve existing post-result decisions and deterministic
+    fallback. Add compact event/checkpoint inputs and validated wait/checkpoint/ask-human/cancel/rotate
+    proposals, with no direct edit or approval authority. Fence and deduplicate actions
+    and bound controller calls/context/timeouts. Add tests/test_controller_supervision.py
+    for stale/forged proposals, restart, competing owners, unavailable model, malicious
+    instruction text and malformed output. Controller outage cannot silently approve, cancel
+    or retry work. Require actual denied tool/file/shell/worker-launch capabilities; proposal
+    validation alone is insufficient. Unsupported backend means rules-only fallback.
   attachments:
   - plan-assets/execution-contract.md
   executor:
     kind: agent
-    role: worker
+    role: plan-assets/roles/implementation-worker.md
     cwd: repo
   rework:
     max_cycles: 2
@@ -321,19 +334,25 @@ steps:
   epic: certification
   depends_on:
   - advisory-controller
-  description: 'Implement section 8 integration and the budgeted trial harness without making live calls.
-    Status must expose evidence source/age, session identity, usage availability and verified milestones.
-    Update all docs, schemas and examples. Add tests/test_supervision_cli.py and tests/test_trial_harness.py
-    using deterministic fake adapters: count all prompts/retries, honor operator limits, stop safely,
-    preserve receipts and classify INCONCLUSIVE honestly. Verify installed skill/wheel operation and backwards
-    compatibility. Use immutable disposable fixtures and record arm order/cache confounds. No live trial
-    until authorize-live gate.'
+  description: 'Implement section 8 integration and the budgeted trial harness without
+    making live calls. Status must expose evidence source/age, session identity, usage
+    availability and verified milestones. Update all docs, schemas and examples. Add tests/test_supervision_cli.py
+    and tests/test_trial_harness.py using deterministic fake adapters: count all prompts/retries,
+    honor operator limits, stop safely, preserve receipts and classify INCONCLUSIVE honestly.
+    Verify installed skill/wheel operation and backwards compatibility. Use immutable disposable
+    fixtures and record arm order/cache confounds. No live trial until authorize-live gate.
+    Tests must cover the frozen evaluation product graph reject path, durable authorization/reservations
+    across restart and concurrent calls, nested child human decision pause/resume, rejected
+    stale replies, lower limits and the frozen /2 evidence checker with malformed/missing/overrun
+    fixtures. Define ledger trial_authorizations per evidence-format.md. Demonstrate one
+    failed acceptance followed by explicit successor repair and fresh acceptance, with
+    bounded successor count.'
   attachments:
   - plan-assets/execution-contract.md
   - plan-assets/evidence-format.md
   executor:
     kind: agent
-    role: worker
+    role: plan-assets/roles/implementation-worker.md
     cwd: repo
   rework:
     max_cycles: 2
@@ -362,20 +381,23 @@ steps:
   epic: certification
   depends_on:
   - integration
-  description: 'Fresh independent session: verify every criterion and contract section against code, tests,
-    SPEC and architecture, especially replay/fencing and cancellation/publication interleavings. Run full
-    suite/lint and supported-Python/install checks; inspect test quality and unsafe scope expansion. Write
-    acceptance.json and logs per evidence-format.md. No unresolved medium/high findings. Document residual
-    power-loss and live-provider uncertainty rather than claiming proof.'
+  description: 'Fresh independent session: verify every criterion and contract section
+    against code, tests, SPEC and architecture, especially replay/fencing and cancellation/publication
+    interleavings. Run full suite/lint and supported-Python/install checks; inspect test
+    quality and unsafe scope expansion. Write acceptance.json and logs per evidence-format.md.
+    No unresolved medium/high findings. Document residual power-loss and live-provider
+    uncertainty rather than claiming proof. On failure stop: require an operator-approved
+    successor with assigned repairs and fresh review; do not retry this reviewer as repair.
+    See contract shared requirements.'
   attachments:
   - plan-assets/execution-contract.md
   - plan-assets/evidence-format.md
   executor:
     kind: agent
-    role: reviewer
+    role: plan-assets/roles/implementation-reviewer.md
     cwd: repo
   rework:
-    max_cycles: 2
+    max_cycles: 1
   checks:
   - name: full-suite
     argv:
@@ -403,119 +425,66 @@ steps:
     timeout: 60
   outputs:
   - independent-final-review
-- id: authorize-live
-  title: Human authorization for bounded live model trials
-  type: gate
+- id: evaluation
+  title: Human-authorized live evaluation and adoption decision
+  type: process
   epic: evaluation
+  process: supervised-live
   depends_on:
   - final-acceptance
-  outcomes:
-  - approve
-  - reject
-  description: Operator chooses provider/full model ID, confirms credentials and approves disposable fixtures
-    plus prompt/time/cost limits per contract section 8. Proposed ceilings are 24 total prompts and 45
-    minutes including smoke, workers, controller and retries; lower operator limits win. No automatic
-    extension or fabricated scope/approval answers. Reject ends the trial path.
-- id: live-comparison
-  title: Run bounded planning smoke and three-policy comparison
-  type: task
-  epic: evaluation
-  depends_on:
-  - authorize-live
-  description: Only after explicit gate approval, use section 8 and the tested harness. Record authorization,
-    acknowledged model, actual lifecycle events, prompts/usage, elapsed time and logs. Run a live planning
-    smoke to final approval without product execution and collect real operator decisions. Compare three
-    policies on two matched multi-node disposable fixtures within remaining budget. Write trial.json per
-    evidence-format.md with PASS/FAIL/INCONCLUSIVE, including NOT_RUN arms when budget/authority is unavailable.
-    Never claim improvement from a single uncontrolled run. A valid failed/inconclusive experiment is
-    evidence for the human decision, not adoption approval.
-  attachments:
-  - plan-assets/execution-contract.md
-  - plan-assets/evidence-format.md
-  executor:
-    kind: agent
-    role: worker
-    cwd: repo
-  rework:
-    max_cycles: 1
-  checks:
-  - name: trial-harness
-    argv:
-    - uv
-    - run
-    - pytest
-    - -q
-    - tests/test_trial_harness.py
-    timeout: 600
-  - name: trial-evidence
-    argv:
-    - uv
-    - run
-    - python
-    - '{bundle}/plan-assets/check-evidence.py'
-    - trial
-    - '{artifacts}/trial.json'
-    timeout: 60
-  outputs:
-  - live-comparison-evidence
-- id: rollout-decision
-  title: Human decision on session policy adoption
-  type: gate
-  epic: evaluation
-  depends_on:
-  - live-comparison
-  outcomes:
-  - approve
-  - reject
-  description: Review independent acceptance and actual trial evidence. Approve documents the selected
-    policy and limitations; reject retains compatible defaults. Neither outcome pushes/publishes code
-    or enables settings globally. Inconclusive trials are not evidence to change defaults.
+  description: Frozen outcome-bearing live process. Reject skips evaluator and rollout.
+    See execution contract section 8.
 criteria:
 - id: C1
-  text: Publication cannot overwrite a locked definition and cancellation invalidates bound review authority.
+  text: Publication cannot overwrite a locked definition and cancellation invalidates bound
+    review authority.
   verified_by:
   - lifecycle-safety
   - safety-acceptance
   - final-acceptance
 - id: C2
-  text: Planning supports pre-draft target bindings and verbatim requests with consistent worker permissions.
+  text: Planning supports pre-draft target bindings and verbatim requests with consistent
+    worker permissions.
   verified_by:
   - planning-inputs
   - safety-acceptance
 - id: C3
-  text: Session identity is collision-safe and effective model selection is acknowledged and inspectable.
+  text: Session identity is collision-safe and effective model selection is acknowledged
+    and inspectable.
   verified_by:
   - adapter-identity
   - bounded-sessions
   - final-acceptance
 - id: C4
-  text: Progress distinguishes liveness from verified milestones without altering definitions or authorizing
-    completion.
+  text: Progress distinguishes liveness from verified milestones without altering definitions
+    or authorizing completion.
   verified_by:
   - progress-events
   - supervisor
   - final-acceptance
 - id: C5
-  text: Supervision and controller actions are fenced and idempotent and never bypass human authority
-    or recovery.
+  text: Supervision and controller actions are fenced and idempotent and never bypass human
+    authority or recovery.
   verified_by:
   - supervisor
   - advisory-controller
   - final-acceptance
 - id: C6
-  text: Group-role reuse is optional and bounded with independent reviewers and portable verified checkpoints.
+  text: Group-role reuse is optional and bounded with independent reviewers and portable
+    verified checkpoints.
   verified_by:
   - bounded-sessions
   - integration
   - final-acceptance
 - id: C7
-  text: Existing workflows and installed distributions work and specifications agree with behavior.
+  text: Existing workflows and installed distributions work and specifications agree with
+    behavior.
   verified_by:
   - integration
   - final-acceptance
 - id: C8
-  text: Live evidence is budgeted and comparable and uncertainty is explicit before human adoption.
+  text: Live evidence is budgeted and comparable and uncertainty is explicit before human
+    adoption.
   verified_by:
-  - authorize-live
-  - live-comparison
-  - rollout-decision
+  - integration
+  - evaluation

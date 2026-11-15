@@ -1,0 +1,149 @@
+{
+ "allowed_operations": [
+  "read-bundle",
+  "write-reviews"
+ ],
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-1@review~revise#1/artifacts",
+ "attempt": "review-1:review/revise#1",
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution",
+ "checks": [],
+ "definition_digest": "cc26f6ebbf410e90e3b3cc4c4e58c53314fe1c0897f5cb2f533550a8acc105c1",
+ "dependency_outputs": {
+  "review/conformance": {
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-1@review~conformance#1/artifacts",
+   "artifacts": [
+    "reviews/conformance-20261115T034807103696Z.md"
+   ],
+   "outputs": {
+    "concerns": [],
+    "review": "reviews/conformance-20261115T034807103696Z.md",
+    "route": "pass"
+   },
+   "state": "succeeded",
+   "summary": "0 concern(s); verdict pass"
+  },
+  "review/red-team": {
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-1@review~red-team#1/artifacts",
+   "artifacts": [
+    "reviews/red-team-review-1-1.md"
+   ],
+   "outputs": {
+    "concerns": [
+     {
+      "id": "RT-1",
+      "severity": "high",
+      "summary": "Frozen reviewer role conflicts with implementation acceptance; worker result write exception is missing."
+     },
+     {
+      "id": "RT-2",
+      "severity": "high",
+      "summary": "Live budget lacks durable authorization-scoped reservation and restart/retry accounting."
+     },
+     {
+      "id": "RT-3",
+      "severity": "high",
+      "summary": "Controller proposal validation does not enforce absence of direct tool mutation authority."
+     },
+     {
+      "id": "RT-4",
+      "severity": "high",
+      "summary": "Trial checker permits PASS without required fixture, model, lifecycle and measurement evidence."
+     },
+     {
+      "id": "RT-5",
+      "severity": "medium",
+      "summary": "Bounded session policy lacks a required observable fallback and exercised rotation in comparison."
+     },
+     {
+      "id": "RT-6",
+      "severity": "high",
+      "summary": "Failed independent acceptance retries the reviewer without an assigned implementation remediation path."
+     },
+     {
+      "id": "RT-7",
+      "severity": "high",
+      "summary": "Product gate reject still activates the unconditional downstream live-task dependency."
+     },
+     {
+      "id": "RT-8",
+      "severity": "high",
+      "summary": "Nested smoke-flow human decisions lack executable pause, operator handoff, resume and budget semantics."
+     }
+    ],
+    "review": "reviews/red-team-review-1-1.md",
+    "route": "revise"
+   },
+   "state": "succeeded",
+   "summary": "Verdict revise: seven high and one medium concern. Source tracing confirms rejecting the product authorize-live gate still makes live-comparison eligible. Blocking gaps also cover frozen reviewer permissions, durable authorization-scoped budgets, controller capability isolation, trial evidence validation, implementation repair after failed independent acceptance, and nested human-decision handoff. The evidence helper's plain-text check output is compatible with runtime check execution; no worker result envelope is required for that use. No live calls or source/definition/ledger edits performed."
+  },
+  "review/verdict": {
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-1@review~verdict#1/artifacts",
+   "artifacts": [],
+   "outputs": {
+    "candidates": [
+     "revise"
+    ],
+    "route": "revise"
+   },
+   "selection": "revise",
+   "state": "succeeded",
+   "summary": "route proposed by predecessors: revise"
+  }
+ },
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Never edit execution/, plan.yaml, processes/ or planning/, and never resolve a human gate.",
+ "node": {
+  "description": "Record which concerns require definition changes. Do not edit plan.yaml here.",
+  "id": "review/revise",
+  "inputs": [],
+  "kind": "task",
+  "outcomes": [],
+  "outputs": [],
+  "params": {},
+  "process": "planning-review",
+  "source": {
+   "node": "revise",
+   "process": "planning-review"
+  },
+  "title": "Record revision request"
+ },
+ "objective": "Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in bounded group/role sessions with a runner-validated advisory controller.",
+ "phase": "review",
+ "plan_id": "supervised-execution",
+ "process_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/processes/planning-review",
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-1@review~revise#1/result.json",
+ "result_schema": {
+  "additionalProperties": false,
+  "properties": {
+   "artifacts": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "status"
+  ],
+  "type": "object"
+ },
+ "role": {
+  "path": "processes/planning-review/agents/reviser.md",
+  "text": "# Revision recorder (planning-review)\n\nThe verdict was `revise`. Read the conformance and red-team passes from the dependency\noutputs. Write `reviews/revision-request-<attempt>.md` listing each concern that requires a\ndefinition change and the proposed change. Do **not** edit `plan.yaml`, `plan-assets/` or\n`processes/` during this run: the definition is the candidate under review. The operator (or a\ndrafting session) applies the changes afterwards, which creates a new candidate digest.\n\nResult: `status: succeeded`, `outputs.request` = the request path.\n"
+ },
+ "run": "review-1",
+ "run_kind": "review",
+ "schema": "momotron-packet/1",
+ "working_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution"
+}

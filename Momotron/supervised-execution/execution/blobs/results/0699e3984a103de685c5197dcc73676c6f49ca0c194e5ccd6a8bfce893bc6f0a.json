@@ -1,0 +1,53 @@
+{
+ "artifacts": [
+  "reviews/red-team-review-1-1.md"
+ ],
+ "outputs": {
+  "concerns": [
+   {
+    "id": "RT-1",
+    "severity": "high",
+    "summary": "Frozen reviewer role conflicts with implementation acceptance; worker result write exception is missing."
+   },
+   {
+    "id": "RT-2",
+    "severity": "high",
+    "summary": "Live budget lacks durable authorization-scoped reservation and restart/retry accounting."
+   },
+   {
+    "id": "RT-3",
+    "severity": "high",
+    "summary": "Controller proposal validation does not enforce absence of direct tool mutation authority."
+   },
+   {
+    "id": "RT-4",
+    "severity": "high",
+    "summary": "Trial checker permits PASS without required fixture, model, lifecycle and measurement evidence."
+   },
+   {
+    "id": "RT-5",
+    "severity": "medium",
+    "summary": "Bounded session policy lacks a required observable fallback and exercised rotation in comparison."
+   },
+   {
+    "id": "RT-6",
+    "severity": "high",
+    "summary": "Failed independent acceptance retries the reviewer without an assigned implementation remediation path."
+   },
+   {
+    "id": "RT-7",
+    "severity": "high",
+    "summary": "Product gate reject still activates the unconditional downstream live-task dependency."
+   },
+   {
+    "id": "RT-8",
+    "severity": "high",
+    "summary": "Nested smoke-flow human decisions lack executable pause, operator handoff, resume and budget semantics."
+   }
+  ],
+  "review": "reviews/red-team-review-1-1.md",
+  "route": "revise"
+ },
+ "status": "succeeded",
+ "summary": "Verdict revise: seven high and one medium concern. Source tracing confirms rejecting the product authorize-live gate still makes live-comparison eligible. Blocking gaps also cover frozen reviewer permissions, durable authorization-scoped budgets, controller capability isolation, trial evidence validation, implementation repair after failed independent acceptance, and nested human-decision handoff. The evidence helper's plain-text check output is compatible with runtime check execution; no worker result envelope is required for that use. No live calls or source/definition/ledger edits performed."
+}

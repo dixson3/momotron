@@ -1,0 +1,68 @@
+{
+ "schema": "momotron-packet/1",
+ "plan_id": "supervised-execution",
+ "objective": "Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in bounded group/role sessions with a runner-validated advisory controller.",
+ "definition_digest": "cc26f6ebbf410e90e3b3cc4c4e58c53314fe1c0897f5cb2f533550a8acc105c1",
+ "run": "review-1",
+ "run_kind": "review",
+ "phase": "review",
+ "attempt": "review-1:review/conformance#1",
+ "node": {
+  "id": "review/conformance",
+  "kind": "task",
+  "title": "Mechanical conformance",
+  "description": "Check the candidate definition against the momotron plan contract.",
+  "params": {},
+  "inputs": [],
+  "outputs": [],
+  "outcomes": [],
+  "process": "planning-review",
+  "source": {
+   "process": "planning-review",
+   "node": "conformance"
+  }
+ },
+ "role": {
+  "path": null,
+  "text": null
+ },
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution",
+ "process_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/processes/planning-review",
+ "dependency_outputs": {},
+ "working_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution",
+ "checks": [],
+ "allowed_operations": [
+  "read-bundle",
+  "write-reviews"
+ ],
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-1@review~conformance#1/result.json",
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-1@review~conformance#1/artifacts",
+ "result_schema": {
+  "type": "object",
+  "required": [
+   "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Never edit execution/, plan.yaml, processes/ or planning/, and never resolve a human gate."
+}

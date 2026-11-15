@@ -2,6 +2,9 @@
 
 Newest first.
 
+- 2026-11-15T04:03:13.065595Z review run `review-2` started by James Dixson for digest dd1d9f0b4f9f
+- 2026-11-15T04:03:12.800134Z froze 2 process(es): planning-review, supervised-live; review process `planning-review`
+- 2026-11-15T04:01:18.765075Z froze 2 process(es): planning-review, supervised-live; review process `planning-review`
 - 2026-11-15T03:48:06.733831Z review run `review-1` started by James Dixson for digest cc26f6ebbf41
 - 2026-11-15T03:48:06.322153Z froze 1 process(es): planning-review; review process `planning-review`
 - 2026-11-15T03:41:46.920003Z created plan `supervised-execution`
