@@ -1,0 +1,95 @@
+{
+ "schema": "momotron-packet/1",
+ "plan_id": "supervised-execution-repair-1",
+ "objective": "Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in bounded group/role sessions with a runner-validated advisory controller.",
+ "definition_digest": "4b8969bd7603f8a72d0a2f6cc05de0affd51f2ecf59e3dad7a1b2d829c0c5e33",
+ "run": "review-5",
+ "run_kind": "review",
+ "phase": "review",
+ "attempt": "review-5:review/conformance#1",
+ "node": {
+  "id": "review/conformance",
+  "kind": "task",
+  "title": "Mechanical conformance",
+  "description": "Check the candidate definition against the momotron plan contract.",
+  "params": {},
+  "inputs": [],
+  "outputs": [],
+  "outcomes": [],
+  "process": "planning-review",
+  "source": {
+   "process": "planning-review",
+   "node": "conformance"
+  }
+ },
+ "role": {
+  "path": null,
+  "text": null
+ },
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1",
+ "process_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/processes/planning-review",
+ "dependency_outputs": {},
+ "working_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1",
+ "checks": [],
+ "allowed_operations": [
+  "read-bundle",
+  "write-reviews"
+ ],
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/review-5@review~conformance#1/result.json",
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/review-5@review~conformance#1/artifacts",
+ "result_schema": {
+  "type": "object",
+  "required": [
+   "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Write permissions are exactly those in write_scope (allowed destinations; protected paths stay read-only), and never resolve a human gate.",
+ "bindings": {},
+ "write_scope": {
+  "allowed": [
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/review-5@review~conformance#1/result.json",
+    "what": "result JSON (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/review-5@review~conformance#1/artifacts/",
+    "what": "files you produce (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/reviews/",
+    "what": "bundle reviews"
+   }
+  ],
+  "protected": [
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/plan.yaml",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/plan-assets/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/processes/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/planning/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/state.json",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/blobs/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/ (every other attempt, and this attempt's packet.json)"
+  ]
+ },
+ "permissions": "You may write only these destinations:\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/review-5@review~conformance#1/result.json \u2014 result JSON (this attempt)\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/review-5@review~conformance#1/artifacts/ \u2014 files you produce (this attempt)\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/reviews/ \u2014 bundle reviews\nThese are the only paths under execution/ you may write. Everything below stays read-only, even where it lies inside an allowed directory:\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/plan.yaml\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/plan-assets/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/processes/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/planning/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/state.json\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/blobs/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/ (every other attempt, and this attempt's packet.json)\nNever resolve a human gate or invent operator evidence."
+}

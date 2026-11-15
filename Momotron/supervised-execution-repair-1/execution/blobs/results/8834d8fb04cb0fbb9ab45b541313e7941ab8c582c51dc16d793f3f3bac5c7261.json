@@ -1,0 +1,44 @@
+{
+ "artifacts": [
+  "reviews/red-team-review-5-1.md",
+  "execution/attempts/review-5@review~red-team#1/artifacts/red-team-fixtures.log"
+ ],
+ "outputs": {
+  "concerns": [
+   {
+    "evidence": "plan.yaml safety-repair.checks.lint/full-suite (also integration, final-acceptance); tests/test_cli.py::test_ruff_clean; ruff check . reports 20 errors only in execution/attempts/review-3@review~red-team#1/artifacts/make_fixtures.py and review-4@review~red-team#1/artifacts/red-team-fixtures.py",
+    "id": "RT5-1",
+    "resolution": "Authorize a [tool.ruff] extend-exclude for Momotron/.momotron in pyproject.toml as an in-scope change, or have the operator relocate the fixtures before execution; changing the plan's lint argv alone is insufficient because of test_ruff_clean.",
+    "severity": "high"
+   },
+   {
+    "evidence": "check-repair.py probes(); repair-contract.md 'Adapted probe copies'; check-repair-selftest.py 'probes positive'; echo copies pass on the unrepaired checkout",
+    "id": "RT5-2",
+    "resolution": "Pass {bundle}; run the predecessor originals by default; accept copies only with constrained or recorded diffs; make the selftest reject echo copies.",
+    "severity": "medium"
+   },
+   {
+    "evidence": "safety-repair.checks.named-regressions; a runtime pytest.skip() exits 0 under -p no:skipping",
+    "id": "RT5-3",
+    "resolution": "Fail on any skip, e.g. require exactly '6 passed' or zero skipped in junitxml.",
+    "severity": "low"
+   },
+   {
+    "evidence": "check-repair.py repair(); repair-contract.md Retries; a baseline stitched from the predecessor logs passes",
+    "id": "RT5-4",
+    "resolution": "Name the earlier-attempt path, compare copied files byte-for-byte, otherwise require current-tree drift hashes in tree-baseline.txt.",
+    "severity": "low"
+   },
+   {
+    "evidence": "check-repair.py acceptance(); four probe checks sharing one log pass",
+    "id": "RT5-5",
+    "resolution": "Require four distinct logs, each with only its own probe's output.",
+    "severity": "low"
+   }
+  ],
+  "review": "reviews/red-team-review-5-1.md",
+  "route": "revise"
+ },
+ "status": "succeeded",
+ "summary": "Red-team review 5-1 written; route revise: 1 high (lint and full-suite fail on the current tree because of protected red-team fixture .py files inside the linted repository, so a correct repair cannot pass), 1 medium (probes mode runs agent-supplied copies without comparing them to the originals; echo copies pass on the unrepaired checkout), 3 low."
+}

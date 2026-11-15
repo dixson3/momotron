@@ -1,0 +1,8 @@
+{
+ "status": "succeeded",
+ "summary": "Recorded definition changes for RT5-1..RT5-5.",
+ "outputs": {
+  "request": "reviews/revision-request-review-5.md"
+ },
+ "artifacts": []
+}
