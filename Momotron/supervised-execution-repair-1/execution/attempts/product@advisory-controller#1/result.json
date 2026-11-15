@@ -1,0 +1,17 @@
+{
+ "status": "succeeded",
+ "summary": "Optional advisory controller (REQ-MOMO-018): sandboxed backend with effect-based capability probe (rules-only unless certified), validated fenced idempotent proposals with recorded validation/effect, cancel/ask-human as escalations only, rotate at next dispatch, reserved call budget, outage records no effect. Check 23 passed, full suite 362 passed, ruff clean.",
+ "outputs": {
+  "controller-checkpoint": "artifacts/checkpoint.md",
+  "full_suite": "362 passed",
+  "limitations": [
+   "no live acpx backend probe (live trial)"
+  ]
+ },
+ "artifacts": [
+  "artifacts/checkpoint.md",
+  "artifacts/check-advisory-controller.log",
+  "artifacts/full-suite.log",
+  "artifacts/ruff.log"
+ ]
+}
