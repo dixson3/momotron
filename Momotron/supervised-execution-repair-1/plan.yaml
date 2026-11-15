@@ -59,7 +59,8 @@ steps:
     Record the tree baseline and run the predecessor reviewer probes before editing; if they do not reproduce
     the defects, return failed. Repair only F1 (cancel/revise/adopt refuse during pending or conflicting
     publication, before any mutation), F2 (acpx cancel verifies host and launched-process fingerprint
-    before any signal) and F3 (status process_alive verification). Rerun the probes after the fix. Add
+    before any signal) and F3 (status process_alive verification), plus the contract's pyproject ruff
+    exclusion for plan bundles. Rerun the probes after the fix. Add
     the regression tests named in the repair contract; update SPEC and architecture. Write the contract's
     evidence files and a checkpoint with actual commands and exit codes.
   attachments:
@@ -81,6 +82,8 @@ steps:
     - -q
     - -p
     - no:skipping
+    - --junitxml
+    - '{artifacts}/named-regressions.xml'
     - tests/test_planning_safety.py::test_f1_pending_publication_refuses_cancel_revise_adopt
     - tests/test_planning_safety.py::test_f1_conflict_refuses_cancel_revise_adopt_without_mutation
     - tests/test_planning_safety.py::test_f1_recovery_still_lifts_conflict
@@ -88,6 +91,15 @@ steps:
     - tests/test_acpx_sessions.py::test_f2_cancel_signals_verified_local_process
     - tests/test_acpx_sessions.py::test_f3_status_process_alive_requires_verification
     timeout: 600
+  - name: named-junit
+    argv:
+    - uv
+    - run
+    - python
+    - '{bundle}/plan-assets/check-repair.py'
+    - junit
+    - '{artifacts}/named-regressions.xml'
+    timeout: 60
   - name: repair-regressions
     argv:
     - uv
@@ -126,6 +138,7 @@ steps:
     - '{bundle}/plan-assets/check-repair.py'
     - probes
     - '{artifacts}'
+    - '{bundle}'
     timeout: 600
   - name: full-suite
     argv:
@@ -216,6 +229,7 @@ steps:
     - '{bundle}/plan-assets/check-repair.py'
     - probes
     - '{artifacts}'
+    - '{bundle}'
     timeout: 600
   outputs:
   - independent-safety-review

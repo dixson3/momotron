@@ -19,6 +19,14 @@ LOGS = {
     "probe_conflict_followup.py": "probe-conflict-followup.log",
     "probe_cancel_host.py": "probe-cancel-host.log",
 }
+NAMED = [
+    ("tests.test_planning_safety", "test_f1_pending_publication_refuses_cancel_revise_adopt"),
+    ("tests.test_planning_safety", "test_f1_conflict_refuses_cancel_revise_adopt_without_mutation"),
+    ("tests.test_planning_safety", "test_f1_recovery_still_lifts_conflict"),
+    ("tests.test_acpx_sessions", "test_f2_cancel_refuses_unverified_receipts"),
+    ("tests.test_acpx_sessions", "test_f2_cancel_signals_verified_local_process"),
+    ("tests.test_acpx_sessions", "test_f3_status_process_alive_requires_verification"),
+]
 POST = {
     "probe_conflict.py": "  cancel: refused publication-conflict\n  revise: refused publication-conflict\n"
     "  adopt: refused publication-conflict\n",
@@ -34,12 +42,13 @@ def probe_log(outputs, code=0):
     return "".join(f"### {p}\n{o.rstrip()}\nexit_code: {code}\n" for p, o in outputs.items())
 
 
-def acceptance(directory, outputs, severity="info", probe_argv=True, pred_sev=None, evidence="e", one_check=False):
+def acceptance(directory, outputs, severity="info", probe_argv=True, pred_sev=None, evidence="e", one_check=False,
+               shared_log=False):
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "suite.log").write_text("ok\n")
     checks = [{"argv": ["uv", "run", "pytest", "-q"], "exit_code": 0, "log": "suite.log"}]
     for probe, out in outputs.items():
-        name = probe.replace(".py", ".log")
+        name = "shared.log" if shared_log else probe.replace(".py", ".log")
         (directory / name).write_text(out)
         argv = ["uv", "run", "python", probe] if probe_argv else ["echo", "probe"]
         if one_check:
@@ -129,17 +138,58 @@ def main():
                run("acceptance", acceptance(Path(tmp) / "a6", POST, pred_sev="low")), False)
         expect("acceptance empty evidence", run("acceptance", acceptance(Path(tmp) / "a7", POST, evidence=" ")), False)
 
-        def probe_dir(name, outputs, code=0, drop=None):
+        expect("acceptance probe checks share one log",
+               run("acceptance", acceptance(Path(tmp) / "a8", POST, shared_log=True)), False)
+
+        def fake_bundle(name, outputs, code=0, drop=None):
             d = Path(tmp) / name
-            (d / "probes").mkdir(parents=True)
+            src = d / "references/predecessor/failed-safety-acceptance"
+            src.mkdir(parents=True)
             for probe, out in outputs.items():
                 if probe != drop:
-                    (d / "probes" / probe).write_text(f"import sys\nsys.stdout.write({out!r})\nsys.exit({code})\n")
+                    (src / probe).write_text(f"import sys\nsys.stdout.write({out!r})\nsys.exit({code})\n")
             return d
-        expect("probes positive", run("probes", probe_dir("p1", POST)), True)
-        expect("probes unrepaired output", run("probes", probe_dir("p2", raw)), False)
-        expect("probes crashed", run("probes", probe_dir("p3", POST, code=1)), False)
-        expect("probes missing copy", run("probes", probe_dir("p4", POST, drop="probe_cancel_host.py")), False)
+        for name, outputs, code, drop, ok in (
+            ("probes positive", POST, 0, None, True),
+            ("probes unrepaired output", raw, 0, None, False),
+            ("probes nonzero exit after required lines", POST, 1, None, True),
+            ("probes crash before printing", {k: "" for k in POST}, 1, None, False),
+            ("probes missing predecessor probe", POST, 0, "probe_cancel_host.py", False),
+        ):
+            fb = fake_bundle(name.replace(" ", "-"), outputs, code, drop)
+            expect(name, run("probes", Path(tmp) / ("out-" + fb.name), fb), ok)
+
+        def junit_xml(name, cases):
+            body = "".join(
+                f'<testcase classname="{c}" name="{n}">{extra}</testcase>' for c, n, extra in cases)
+            f = Path(tmp) / f"{name}.xml"
+            f.write_text(f'<testsuites><testsuite name="pytest">{body}</testsuite></testsuites>')
+            return f
+        named = [(c, n, "") for c, n in NAMED]
+        expect("junit positive", run("junit", junit_xml("j1", named)), True)
+        expect("junit one skipped", run("junit", junit_xml("j2", named[:-1] + [
+            (named[-1][0], named[-1][1], '<skipped message="runtime skip"/>')])), False)
+        expect("junit one missing", run("junit", junit_xml("j3", named[:-1])), False)
+        expect("junit one failed", run("junit", junit_xml("j4", named[:-1] + [
+            (named[-1][0], named[-1][1], '<failure message="x"/>')])), False)
+        expect("junit extra case", run("junit", junit_xml("j5", named + [("tests.test_x", "test_y", "")])), False)
+
+        # retry: attempt 2 must carry attempt 1's baseline unchanged
+        atts = Path(tmp) / "bundle-attempts"
+        first = atts / "product@safety-repair#1" / "artifacts"
+        retry = atts / "product@safety-repair#2" / "artifacts"
+        for d in (first, retry):
+            d.mkdir(parents=True)
+            (d / "post-probes.log").write_text(probe_log(POST))
+        (first / "tree-baseline.txt").write_text(ident)
+        (first / "baseline-probes.log").write_text(probe_log(raw))
+        (retry / "baseline-probes.log").write_text(probe_log(raw))
+        (retry / "tree-baseline.txt").write_text("# copied from product:safety-repair#1\n" + ident)
+        expect("repair retry with copied baseline", run("repair", retry, bundle), True)
+        (retry / "tree-baseline.txt").write_text(ident)
+        expect("repair retry without copied-from line", run("repair", retry, bundle), False)
+        (retry / "tree-baseline.txt").write_text("# copied from product:safety-repair#1\n" + ident + "edited\n")
+        expect("repair retry with altered baseline", run("repair", retry, bundle), False)
     if failures:
         print(f"FAIL: {failures}")
         sys.exit(1)

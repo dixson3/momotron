@@ -54,6 +54,10 @@ verified.
   `tests/test_acpx_sessions.py`. Signal tests use only disposable child processes the test
   creates and kills.
 - Update SPEC.md (014.c1, 008.d1) and docs/architecture.md to match.
+- One enabling change (review-5 RT5-1): add `extend-exclude = ["Momotron", ".momotron"]` under
+  `[tool.ruff]` in `pyproject.toml`. Plan bundles are data whose review evidence (including
+  reviewers' fixture scripts) must not be edited; without the exclusion `ruff check .` and
+  `tests/test_cli.py::test_ruff_clean` fail on those scripts regardless of the repair.
 - No other behavior changes. Remaining work (progress events onward) belongs to its own tasks.
 
 Mechanically checked by `plan-assets/check-repair.py repair <artifact_dir> <bundle>`:
@@ -79,18 +83,22 @@ Mechanically checked by `plan-assets/check-repair.py repair <artifact_dir> <bund
   prints `<label>: refused <code>` instead of raising, is an allowed harness change; the
   scenario order and the asserted output lines stay the same.
 - Each probe section appears once; a repeated `### <probe>` header fails.
-- Adapted probe copies: the exact four probe files run for `post-probes.log` are saved under
-  `<artifact_dir>/probes/` with their original names. The check `check-repair.py probes
-  <artifact_dir>` executes those copies itself from the repository root (PYTHONPATH
-  `skills/momotron/scripts:tests`, 120 s each), writes `runner-probes.log` and applies the same
-  after-repair rules to the output it captured. The worker-written log is therefore not the
-  only evidence; whether the copies keep the scenario intact remains for the acceptance
-  reviewer to judge.
+- Runner-executed probes: the check `check-repair.py probes <artifact_dir> <bundle>` runs the
+  **unmodified** predecessor probe scripts from
+  `references/predecessor/failed-safety-acceptance/` itself, from the repository root
+  (PYTHONPATH `skills/momotron/scripts:tests`, 120 s each), writes `runner-probes.log` with every
+  exit code, and applies the after-repair rules to the output it captured. A non-zero exit after
+  the required lines have printed is recorded, not fatal (later calls in the original probes may
+  now raise); a probe that fails before printing them fails the rules. The repair must make the
+  original probes print the required lines; adapted copies count only for the worker's own
+  `post-probes.log`.
 - Retries: if `safety-repair` is retried after an earlier attempt already edited the checkout,
   the retry cannot reproduce the defects again. It copies `tree-baseline.txt` and
-  `baseline-probes.log` from the earliest attempt of this node, unchanged, and adds a first
-  line `# copied from <attempt id>` to `tree-baseline.txt`. Fabricating a fresh baseline is not
-  allowed.
+  `baseline-probes.log` from attempt 1's artifact directory
+  (`execution/attempts/product@safety-repair#1/artifacts/`), byte for byte, and adds a first line
+  `# copied from product:safety-repair#1` to `tree-baseline.txt`; the checker compares both files
+  with attempt 1's. That attempt 1's baseline was produced fresh is not machine-checkable; the
+  runner-executed probes check the after state independently.
 - F3 has no probe; its evidence is the named test below.
 - `plan-assets/check-repair-selftest.py <bundle>` runs as a check: it builds fixtures from the
   predecessor's real files and requires the checker's positive cases (including a plain
@@ -105,7 +113,8 @@ differing hashes in `tree-baseline.txt`, and `safety-acceptance` reviews the cur
 not the predecessor's hashes, and records the drift it examined in `coverage`.
 
 The task's checks run these regression tests by node ID with `-p no:skipping` (skip and xfail
-markers are ignored), so each must exist and pass. A test must not skip itself at run time:
+markers are ignored) and `--junitxml <artifact_dir>/named-regressions.xml`; `check-repair.py junit`
+then requires exactly these six cases, each passed, none skipped, failed or errored:
 
 - `tests/test_planning_safety.py::test_f1_pending_publication_refuses_cancel_revise_adopt`
 - `tests/test_planning_safety.py::test_f1_conflict_refuses_cancel_revise_adopt_without_mutation`
@@ -135,10 +144,10 @@ A predecessor finding that is not resolved keeps its real residual severity (for
 `medium`), which correctly fails acceptance. Also required: `coverage` with non-empty
 `section-1`, `section-2` and `section-3` entries naming what was reviewed for each contract
 section (source files, tests and probes); and exactly one check per predecessor probe whose
-argv names that probe file and no other probe, with exit code 0 and a local log holding that probe's output. The
-checker applies the same after-repair rules as for `post-probes.log` to those logs. The reviewer
-also saves the probe copies it ran under `<artifact_dir>/probes/`; the `acceptance-probes` check
-executes them itself (`check-repair.py probes`). The reviewer
+argv names that probe file and no other probe, with exit code 0 and its own local log (four
+distinct files) holding that probe's output. The checker applies the same after-repair rules as
+for `post-probes.log` to those logs. Independently, the `acceptance-probes` check runs the
+unmodified predecessor probes itself (`check-repair.py probes`). The reviewer
 also confirms its own packet's `write_scope` grants only its result path and artifact directory.
 
 Accepted structural limits: the checker cannot judge whether coverage text or a `resolved`
