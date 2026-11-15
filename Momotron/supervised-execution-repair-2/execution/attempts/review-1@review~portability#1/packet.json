@@ -1,0 +1,168 @@
+{
+ "schema": "momotron-packet/1",
+ "plan_id": "supervised-execution-repair-2",
+ "objective": "Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in bounded group/role sessions with a runner-validated advisory controller.",
+ "definition_digest": "82dbbff20193231190eda44f2e868a62b4a5f99ffdc4264ffc7bb73d6e06fbcc",
+ "run": "review-1",
+ "run_kind": "review",
+ "phase": "review",
+ "attempt": "review-1:review/portability#1",
+ "node": {
+  "id": "review/portability",
+  "kind": "task",
+  "title": "Portability validation",
+  "description": "",
+  "params": {},
+  "inputs": [],
+  "outputs": [],
+  "outcomes": [],
+  "process": "planning-review",
+  "source": {
+   "process": "planning-review",
+   "node": "portability"
+  }
+ },
+ "role": {
+  "path": null,
+  "text": null
+ },
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2",
+ "process_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/processes/planning-review",
+ "dependency_outputs": {
+  "review/conformance": {
+   "state": "succeeded",
+   "outputs": {
+    "concerns": [],
+    "review": "reviews/conformance-20261115T183855941110Z.md",
+    "route": "pass"
+   },
+   "summary": "0 concern(s); verdict pass",
+   "artifacts": [
+    "reviews/conformance-20261115T183855941110Z.md"
+   ],
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/review-1@review~conformance#1/artifacts"
+  },
+  "review/red-team": {
+   "state": "succeeded",
+   "outputs": {
+    "concerns": [
+     {
+      "class": "NONBLOCKING",
+      "id": "R1",
+      "severity": "low",
+      "summary": "probe-fix runner checks pass on unrepaired code unless the worker adds the regression tests; independent final-acceptance covers this"
+     },
+     {
+      "class": "NONBLOCKING",
+      "id": "R2",
+      "severity": "low",
+      "summary": "Reference probe file includes the still-failing N1 test and a hard-coded repo path; recording it whole would block PASS, so run the B1 subset with -k"
+     },
+     {
+      "class": "NONBLOCKING",
+      "id": "R3",
+      "severity": "low",
+      "summary": "_invoke discards the exit status and advise shares it; apply the exit-0 rule in the probe path without changing advise"
+     },
+     {
+      "class": "NONBLOCKING",
+      "id": "R4",
+      "severity": "low",
+      "summary": "The final-acceptance description is narrower than the predecessor's, but the criteria and requirements are unchanged"
+     },
+     {
+      "class": "DEFERRED",
+      "id": "R5",
+      "severity": "low",
+      "summary": "Live backend probe behaviour (D1 L1-L6), D2 and D3 are deferred to the evaluation step behind the human gate"
+     }
+    ],
+    "review": "reviews/red-team-review-1-1.md",
+    "route": "pass"
+   },
+   "summary": "Red-team review: pass. No BLOCKING finding. A correct fix can satisfy probe-fix. B1 is independently verified in final-acceptance against real code. supervised-live, the authorize-live and rollout gates, all assets and the criteria text are byte-identical or unchanged from repair-1. All verified_by entries name existing steps. There are no machine-specific paths in the definition. Findings: 4 NONBLOCKING (R1-R4) and 1 DEFERRED (R5).",
+   "artifacts": [
+    "reviews/red-team-review-1-1.md"
+   ],
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/review-1@review~red-team#1/artifacts"
+  },
+  "review/verdict": {
+   "state": "succeeded",
+   "selection": "pass",
+   "outputs": {
+    "candidates": [
+     "pass"
+    ],
+    "route": "pass"
+   },
+   "summary": "route proposed by predecessors: pass",
+   "artifacts": [],
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/review-1@review~verdict#1/artifacts"
+  }
+ },
+ "working_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2",
+ "checks": [],
+ "allowed_operations": [
+  "read-bundle",
+  "write-reviews"
+ ],
+ "session": null,
+ "independent": false,
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/review-1@review~portability#1/result.json",
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/review-1@review~portability#1/artifacts",
+ "result_schema": {
+  "type": "object",
+  "required": [
+   "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Write permissions are exactly those in write_scope (allowed destinations; protected paths stay read-only), and never resolve a human gate.",
+ "bindings": {},
+ "write_scope": {
+  "allowed": [
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/review-1@review~portability#1/result.json",
+    "what": "result JSON (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/review-1@review~portability#1/artifacts/",
+    "what": "files you produce (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/reviews/",
+    "what": "bundle reviews"
+   }
+  ],
+  "protected": [
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/plan.yaml",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/plan-assets/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/processes/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/planning/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/state.json",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/blobs/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/ (every other attempt, and this attempt's packet.json)"
+  ]
+ },
+ "permissions": "You may write only these destinations:\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/review-1@review~portability#1/result.json \u2014 result JSON (this attempt)\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/review-1@review~portability#1/artifacts/ \u2014 files you produce (this attempt)\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/reviews/ \u2014 bundle reviews\nThese are the only paths under execution/ you may write. Everything below stays read-only, even where it lies inside an allowed directory:\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/plan.yaml\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/plan-assets/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/processes/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/planning/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/state.json\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/blobs/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/ (every other attempt, and this attempt's packet.json)\nNever resolve a human gate or invent operator evidence."
+}

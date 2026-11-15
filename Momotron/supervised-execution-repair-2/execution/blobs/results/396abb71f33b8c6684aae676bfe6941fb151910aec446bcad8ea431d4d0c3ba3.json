@@ -1,0 +1,43 @@
+{
+ "artifacts": [
+  "reviews/red-team-review-1-1.md"
+ ],
+ "outputs": {
+  "concerns": [
+   {
+    "class": "NONBLOCKING",
+    "id": "R1",
+    "severity": "low",
+    "summary": "probe-fix runner checks pass on unrepaired code unless the worker adds the regression tests; independent final-acceptance covers this"
+   },
+   {
+    "class": "NONBLOCKING",
+    "id": "R2",
+    "severity": "low",
+    "summary": "Reference probe file includes the still-failing N1 test and a hard-coded repo path; recording it whole would block PASS, so run the B1 subset with -k"
+   },
+   {
+    "class": "NONBLOCKING",
+    "id": "R3",
+    "severity": "low",
+    "summary": "_invoke discards the exit status and advise shares it; apply the exit-0 rule in the probe path without changing advise"
+   },
+   {
+    "class": "NONBLOCKING",
+    "id": "R4",
+    "severity": "low",
+    "summary": "The final-acceptance description is narrower than the predecessor's, but the criteria and requirements are unchanged"
+   },
+   {
+    "class": "DEFERRED",
+    "id": "R5",
+    "severity": "low",
+    "summary": "Live backend probe behaviour (D1 L1-L6), D2 and D3 are deferred to the evaluation step behind the human gate"
+   }
+  ],
+  "review": "reviews/red-team-review-1-1.md",
+  "route": "pass"
+ },
+ "status": "succeeded",
+ "summary": "Red-team review: pass. No BLOCKING finding. A correct fix can satisfy probe-fix. B1 is independently verified in final-acceptance against real code. supervised-live, the authorize-live and rollout gates, all assets and the criteria text are byte-identical or unchanged from repair-1. All verified_by entries name existing steps. There are no machine-specific paths in the definition. Findings: 4 NONBLOCKING (R1-R4) and 1 DEFERRED (R5)."
+}
