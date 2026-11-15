@@ -1,0 +1,158 @@
+{
+ "schema": "momotron-packet/1",
+ "plan_id": "supervised-execution",
+ "objective": "Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in bounded group/role sessions with a runner-validated advisory controller.",
+ "definition_digest": "c44fc3203fb9bff5d77b96eecb5a4c2c58bd56bb9752bf918be4a40bb6337e70",
+ "run": "product",
+ "run_kind": "product",
+ "phase": "product",
+ "attempt": "product:adapter-identity#1",
+ "node": {
+  "id": "adapter-identity",
+  "kind": "task",
+  "title": "Make adapter sessions collision-safe and model selection explicit",
+  "description": "Implement section 3. Add stable bundle/group/role/generation identities with collision-resistant names, durable native IDs/receipts, acknowledged model/config selection and inspectable provenance. Do not enable reuse yet. Add tests/test_acpx_sessions.py covering two bundles in one checkout, sanitization collisions, targeting cancellation, missing session and unsupported model with no silent fallback. Keep default fresh-attempt behavior and fake adapter coverage.",
+  "params": {},
+  "inputs": [],
+  "outputs": [
+   "identity-checkpoint"
+  ],
+  "outcomes": [],
+  "process": null,
+  "source": {
+   "step": "adapter-identity"
+  }
+ },
+ "role": {
+  "path": "plan-assets/roles/implementation-worker.md",
+  "text": "# Implementation worker for this approved plan\n\nExecute only the assigned node in the bound repository. Read the packet's referenced execution contract and accepted dependency outputs. Do not invoke yf-* skills. Use uv-managed Python. No push, publish, broad git staging, destructive checkout cleanup or human impersonation.\n\nYou may edit application source/tests/docs required by this node in working_dir. You may write exactly packet.result_path and files below packet.artifact_dir, plus disposable test fixtures and normal build/test caches. These are explicit exceptions to generic packet wording prohibiting execution-directory edits: that wording protects the authoritative ledger, other attempts and frozen definitions; it does not prohibit your assigned output destinations. Do not edit the bundle's live plan.yaml, processes/, planning/ or execution/state.json.\n\nReport a checkpoint with changes, actual commands/results, unresolved issues and next action. Write typed result JSON to packet.result_path: status succeeded or failed, summary, outputs and artifacts. A missing check or failure is not success. Never resolve a gate or invent operator evidence. If the node cannot complete within its scope, return failed with evidence; do not modify the executing plan.\n"
+ },
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution",
+ "process_dir": null,
+ "dependency_outputs": {
+  "lifecycle-safety": {
+   "state": "succeeded",
+   "outputs": {
+    "full_suite": "267 passed",
+    "limitations": [
+     "process-kill tests do not certify power-loss durability"
+    ],
+    "safety-checkpoint": "artifacts/checkpoint.md",
+    "tests_added": "tests/test_planning_safety.py"
+   },
+   "summary": "R1 publication exclusion via durable intent checked in every definition-sensitive transaction; R2 cancel terminates bound reviews/questions; verified fsynced publication with intermediate-rename recovery; 31 new safety tests; SPEC/architecture updated. Full suite 267 passed, ruff clean.",
+   "artifacts": [
+    "artifacts/checkpoint.md",
+    "artifacts/baseline-repro.log",
+    "artifacts/post-fix-repro.log",
+    "artifacts/check-lifecycle-safety.log",
+    "artifacts/full-suite.log",
+    "artifacts/ruff.log"
+   ],
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/product@lifecycle-safety#1/artifacts"
+  },
+  "planning-inputs": {
+   "state": "succeeded",
+   "outputs": {
+    "full_suite": "277 passed",
+    "inputs-checkpoint": "artifacts/checkpoint.md",
+    "limitations": [
+     "no live draft/revise trial",
+     "reviewer nodes inherit edit-working-dir from frozen plan"
+    ],
+    "tests_added": "tests/test_planning_inputs.py"
+   },
+   "summary": "Literal --request/--request-file, planning bindings independent of the product plan (derived from frozen workflow + declared, merged, rebind on relocation), one write_scope rendered into packet instructions and command/acpx prompts. 10 new tests; check 18 passed; full suite 277 passed; ruff clean.",
+   "artifacts": [
+    "artifacts/checkpoint.md",
+    "artifacts/baseline-repro.log",
+    "artifacts/post-fix-repro.log",
+    "artifacts/rendered-packet-permissions.txt",
+    "artifacts/check-inputs-and-prompts.log",
+    "artifacts/full-suite.log",
+    "artifacts/ruff.log"
+   ],
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/product@planning-inputs#1/artifacts"
+  }
+ },
+ "working_dir": "/Users/james/workspace/dixson3/momotron",
+ "checks": [
+  {
+   "argv": [
+    "uv",
+    "run",
+    "pytest",
+    "-q",
+    "tests/test_acpx_sessions.py",
+    "tests/test_adapters.py",
+    "tests/test_schema.py"
+   ],
+   "timeout": 600,
+   "name": "adapter-identity"
+  }
+ ],
+ "allowed_operations": [
+  "read-bundle",
+  "write-artifacts",
+  "edit-working-dir"
+ ],
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/product@adapter-identity#1/result.json",
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/product@adapter-identity#1/artifacts",
+ "result_schema": {
+  "type": "object",
+  "required": [
+   "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Write permissions are exactly those in write_scope (allowed destinations; protected paths stay read-only), and never resolve a human gate.",
+ "bindings": {
+  "repo": "/Users/james/workspace/dixson3/momotron"
+ },
+ "write_scope": {
+  "allowed": [
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/product@adapter-identity#1/result.json",
+    "what": "result JSON (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/product@adapter-identity#1/artifacts/",
+    "what": "files you produce (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/",
+    "what": "working directory (task changes)"
+   }
+  ],
+  "protected": [
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/plan.yaml",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/plan-assets/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/processes/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/planning/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/state.json",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/blobs/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/ (every other attempt, and this attempt's packet.json)"
+  ]
+ },
+ "permissions": "You may write only these destinations:\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/product@adapter-identity#1/result.json \u2014 result JSON (this attempt)\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/product@adapter-identity#1/artifacts/ \u2014 files you produce (this attempt)\n- /Users/james/workspace/dixson3/momotron/ \u2014 working directory (task changes)\nThese are the only paths under execution/ you may write. Everything below stays read-only, even where it lies inside an allowed directory:\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/plan.yaml\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/plan-assets/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/processes/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/planning/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/state.json\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/blobs/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/ (every other attempt, and this attempt's packet.json)\nNever resolve a human gate or invent operator evidence."
+}

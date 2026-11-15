@@ -1,0 +1,22 @@
+{
+ "status": "succeeded",
+ "summary": "Literal --request/--request-file, planning bindings independent of the product plan (derived from frozen workflow + declared, merged, rebind on relocation), one write_scope rendered into packet instructions and command/acpx prompts. 10 new tests; check 18 passed; full suite 277 passed; ruff clean.",
+ "outputs": {
+  "inputs-checkpoint": "artifacts/checkpoint.md",
+  "tests_added": "tests/test_planning_inputs.py",
+  "full_suite": "277 passed",
+  "limitations": [
+   "no live draft/revise trial",
+   "reviewer nodes inherit edit-working-dir from frozen plan"
+  ]
+ },
+ "artifacts": [
+  "artifacts/checkpoint.md",
+  "artifacts/baseline-repro.log",
+  "artifacts/post-fix-repro.log",
+  "artifacts/rendered-packet-permissions.txt",
+  "artifacts/check-inputs-and-prompts.log",
+  "artifacts/full-suite.log",
+  "artifacts/ruff.log"
+ ]
+}

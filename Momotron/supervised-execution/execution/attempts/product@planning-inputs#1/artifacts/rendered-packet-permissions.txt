@@ -1,0 +1,32 @@
+== lifecycle-safety role=plan-assets/roles/implementation-worker.md ops=['read-bundle', 'write-artifacts', 'edit-working-dir']
+Do only this node. Write the result JSON to result_path; put files in artifact_dir. Write permissions are exactly those in write_scope (allowed destinations; protected paths stay read-only), and never resolve a human gate.
+You may write only these destinations:
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/execution/attempts/product@lifecycle-safety#1/result.json — result JSON (this attempt)
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/execution/attempts/product@lifecycle-safety#1/artifacts/ — files you produce (this attempt)
+- /Users/james/workspace/dixson3/momotron/ — working directory (task changes)
+These are the only paths under execution/ you may write. Everything below stays read-only, even where it lies inside an allowed directory:
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/plan.yaml
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/plan-assets/
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/processes/
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/planning/
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/execution/state.json
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/execution/blobs/
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/execution/attempts/ (every other attempt, and this attempt's packet.json)
+Never resolve a human gate or invent operator evidence.
+
+== safety-acceptance role=plan-assets/roles/implementation-reviewer.md ops=['read-bundle', 'write-artifacts', 'edit-working-dir']
+Do only this node. Write the result JSON to result_path; put files in artifact_dir. Write permissions are exactly those in write_scope (allowed destinations; protected paths stay read-only), and never resolve a human gate.
+You may write only these destinations:
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/execution/attempts/product@safety-acceptance#1/result.json — result JSON (this attempt)
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/execution/attempts/product@safety-acceptance#1/artifacts/ — files you produce (this attempt)
+- /Users/james/workspace/dixson3/momotron/ — working directory (task changes)
+These are the only paths under execution/ you may write. Everything below stays read-only, even where it lies inside an allowed directory:
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/plan.yaml
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/plan-assets/
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/processes/
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/planning/
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/execution/state.json
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/execution/blobs/
+- /private/var/folders/xc/y6k9w0m55k37b1571xch_2cw0000gn/T/tmp_x7ydu2u/supervised-execution/execution/attempts/ (every other attempt, and this attempt's packet.json)
+Never resolve a human gate or invent operator evidence.
+

@@ -13,6 +13,24 @@
   }
  ],
  "attempts": {
+  "product:adapter-identity#1": {
+   "adapter": "current",
+   "claimant": "run:current",
+   "claimed_at": "2026-11-15T05:01:20.360828Z",
+   "decision": null,
+   "id": "product:adapter-identity#1",
+   "n": 1,
+   "node": "adapter-identity",
+   "packet": "execution/blobs/packets/e25e3d51d5f409a49c36605ade609038aa23c76083aa6ca863fdd1c03dbc6ff1.json",
+   "receipt": {
+    "adapter": "current",
+    "phase": "handed-off",
+    "recorded_at": "2026-11-15T05:01:20.437910Z"
+   },
+   "result": null,
+   "run": "product",
+   "state": "running"
+  },
   "product:lifecycle-safety#1": {
    "adapter": "current",
    "checks": [
@@ -60,9 +78,36 @@
   },
   "product:planning-inputs#1": {
    "adapter": "current",
+   "checks": [
+    {
+     "argv": [
+      "uv",
+      "run",
+      "pytest",
+      "-q",
+      "tests/test_planning_inputs.py",
+      "tests/test_skill.py",
+      "tests/test_e2e.py"
+     ],
+     "exit": 0,
+     "name": "inputs-and-prompts",
+     "output": "..................                                                       [100%]\n18 passed in 22.35s\n",
+     "passed": true
+    }
+   ],
    "claimant": "run:current",
    "claimed_at": "2026-11-15T04:48:32.302807Z",
-   "decision": null,
+   "decision": {
+    "at": "2026-11-15T05:01:20.269201Z",
+    "controller": "rules_controller",
+    "decision": "accept",
+    "effect": "succeeded",
+    "evidence": [
+     "inputs-and-prompts: exit 0"
+    ],
+    "reason": "worker succeeded and all acceptance checks passed",
+    "revision": 60
+   },
    "id": "product:planning-inputs#1",
    "n": 1,
    "node": "planning-inputs",
@@ -72,9 +117,9 @@
     "phase": "handed-off",
     "recorded_at": "2026-11-15T04:48:32.365021Z"
    },
-   "result": null,
+   "result": "execution/blobs/results/970046fca463dbf7406e50bc02b5cb05b9e00b4524a061933956b95fff91e8e5.json",
    "run": "product",
-   "state": "running"
+   "state": "decided"
   },
   "review-1:review/conformance#1": {
    "adapter": "internal",
@@ -399,6 +444,17 @@
    ],
    "reason": "worker succeeded and all acceptance checks passed",
    "revision": 55
+  },
+  "product:planning-inputs#1": {
+   "at": "2026-11-15T05:01:20.269201Z",
+   "controller": "rules_controller",
+   "decision": "accept",
+   "effect": "succeeded",
+   "evidence": [
+    "inputs-and-prompts: exit 0"
+   ],
+   "reason": "worker succeeded and all acceptance checks passed",
+   "revision": 60
   },
   "review-1:review/conformance#1": {
    "at": "2026-11-15T03:48:07.251367Z",
@@ -739,6 +795,26 @@
    "at": "2026-11-15T04:48:32.348986Z",
    "event": "claim",
    "revision": 56
+  },
+  {
+   "at": "2026-11-15T05:01:12.586432Z",
+   "event": "result submitted for product:planning-inputs#1",
+   "revision": 58
+  },
+  {
+   "at": "2026-11-15T05:01:20.074524Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 59
+  },
+  {
+   "at": "2026-11-15T05:01:20.269308Z",
+   "event": "decision for product:planning-inputs#1",
+   "revision": 60
+  },
+  {
+   "at": "2026-11-15T05:01:20.421890Z",
+   "event": "claim",
+   "revision": 61
   }
  ],
  "locked_digest": "c44fc3203fb9bff5d77b96eecb5a4c2c58bd56bb9752bf918be4a40bb6337e70",
@@ -758,11 +834,19 @@
    },
    "host": "d3-mbp-m5.local",
    "kind": "bindings"
+  },
+  {
+   "at": "2026-11-15T05:01:20.074109Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
   }
  ],
  "plan_id": "supervised-execution",
  "planning": null,
- "revision": 57,
+ "revision": 62,
  "runs": {
   "product": {
    "created_at": "2026-11-15T04:19:29.827282Z",
@@ -771,9 +855,11 @@
    "kind": "product",
    "nodes": {
     "adapter-identity": {
-     "attempts": [],
+     "attempts": [
+      "product:adapter-identity#1"
+     ],
      "cycles": 0,
-     "state": "pending"
+     "state": "running"
     },
     "advisory-controller": {
      "attempts": [],
@@ -832,7 +918,7 @@
       "product:planning-inputs#1"
      ],
      "cycles": 0,
-     "state": "running"
+     "state": "succeeded"
     },
     "progress-events": {
      "attempts": [],
