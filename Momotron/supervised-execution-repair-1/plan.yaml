@@ -54,15 +54,12 @@ steps:
   title: Repair findings F1-F3 from the failed safety acceptance
   type: task
   epic: safety
-  description: Read plan-assets/repair-contract.md and execution-contract.md sections 1-3. Sections 1-3
-    are already implemented in the bound checkout (predecessor provenance in references/predecessor/).
-    Record the tree baseline and run the predecessor reviewer probes before editing; if they do not reproduce
-    the defects, return failed. Repair only F1 (cancel/revise/adopt refuse during pending or conflicting
-    publication, before any mutation), F2 (acpx cancel verifies host and launched-process fingerprint
-    before any signal) and F3 (status process_alive verification), plus the contract's pyproject ruff
-    exclusion for plan bundles. Rerun the probes after the fix. Add
-    the regression tests named in the repair contract; update SPEC and architecture. Write the contract's
-    evidence files and a checkpoint with actual commands and exit codes.
+  description: Read plan-assets/repair-contract.md and execution-contract.md sections 1-3 (already implemented
+    in the bound checkout; predecessor provenance in references/predecessor/). Repair only F1 (cancel/revise/adopt
+    refuse during a pending or conflicted publication before any change), F2 (acpx cancel signals only
+    a verified local launched process) and F3 (status process_alive under the same verification), plus
+    the contract's ruff exclusion for plan bundles. Add the small direct behavioral tests the contract
+    names, update SPEC and architecture, and report a checkpoint with actual commands and exit codes.
   attachments:
   - plan-assets/repair-contract.md
   - plan-assets/execution-contract.md
@@ -74,32 +71,6 @@ steps:
   rework:
     max_cycles: 2
   checks:
-  - name: named-regressions
-    argv:
-    - uv
-    - run
-    - pytest
-    - -q
-    - -p
-    - no:skipping
-    - --junitxml
-    - '{artifacts}/named-regressions.xml'
-    - tests/test_planning_safety.py::test_f1_pending_publication_refuses_cancel_revise_adopt
-    - tests/test_planning_safety.py::test_f1_conflict_refuses_cancel_revise_adopt_without_mutation
-    - tests/test_planning_safety.py::test_f1_recovery_still_lifts_conflict
-    - tests/test_acpx_sessions.py::test_f2_cancel_refuses_unverified_receipts
-    - tests/test_acpx_sessions.py::test_f2_cancel_signals_verified_local_process
-    - tests/test_acpx_sessions.py::test_f3_status_process_alive_requires_verification
-    timeout: 600
-  - name: named-junit
-    argv:
-    - uv
-    - run
-    - python
-    - '{bundle}/plan-assets/check-repair.py'
-    - junit
-    - '{artifacts}/named-regressions.xml'
-    timeout: 60
   - name: repair-regressions
     argv:
     - uv
@@ -111,34 +82,6 @@ steps:
     - tests/test_planning.py
     - tests/test_adapters.py
     - tests/test_runner.py
-    timeout: 600
-  - name: checker-selftest
-    argv:
-    - uv
-    - run
-    - python
-    - '{bundle}/plan-assets/check-repair-selftest.py'
-    - '{bundle}'
-    timeout: 120
-  - name: repair-evidence
-    argv:
-    - uv
-    - run
-    - python
-    - '{bundle}/plan-assets/check-repair.py'
-    - repair
-    - '{artifacts}'
-    - '{bundle}'
-    timeout: 60
-  - name: repair-probes
-    argv:
-    - uv
-    - run
-    - python
-    - '{bundle}/plan-assets/check-repair.py'
-    - probes
-    - '{artifacts}'
-    - '{bundle}'
     timeout: 600
   - name: full-suite
     argv:
@@ -163,20 +106,20 @@ steps:
   epic: safety
   depends_on:
   - safety-repair
-  description: Use a fresh independent reviewer session that did not implement the repair. Read
-    references/acceptance-review.md,
-    plan-assets/repair-contract.md and the predecessor's failed review in references/predecessor/; that
-    failed evidence is context, never reused as this verdict. Review all of contract sections 1-3 in the
-    checkout, not only F1-F3; rerun all reproductions, the predecessor probes and targeted suites. Inspect
-    locks, cancellation authority, staged permissions, session identity and signal safety beyond tests.
-    Write artifact_dir/acceptance.json using plan-assets/evidence-format.md and colocated logs. Any unresolved
-    medium/high finding means failed result; do not silently waive it. Passing this node is required before
-    supervision work. On failure stop for the operator; do not retry this reviewer as repair. See contract
-    shared requirements.
+  description: Fresh independent code review by a session that did not implement the repair, following
+    plan-assets/review-policy.md. Examine the actual patch for F1-F3, the direct regression tests and
+    raw test output; review contract sections 1-3 in the current checkout (predecessor evidence in
+    references/predecessor/
+    is context, never this verdict). Rerun the targeted suites, full suite and lint. A blocking finding
+    must be demonstrated with a reproducible failure. Write artifact_dir/acceptance.json per
+    plan-assets/evidence-format.md
+    with colocated logs; any unresolved BLOCKING finding means failed. On failure stop for the operator;
+    do not retry this reviewer as repair.
   attachments:
   - plan-assets/execution-contract.md
   - plan-assets/evidence-format.md
   - plan-assets/repair-contract.md
+  - plan-assets/review-policy.md
   executor:
     kind: agent
     role: plan-assets/roles/implementation-reviewer.md
@@ -212,33 +155,48 @@ steps:
     - review
     - '{artifacts}/acceptance.json'
     timeout: 60
-  - name: repair-acceptance
-    argv:
-    - uv
-    - run
-    - python
-    - '{bundle}/plan-assets/check-repair.py'
-    - acceptance
-    - '{artifacts}/acceptance.json'
-    timeout: 60
-  - name: acceptance-probes
-    argv:
-    - uv
-    - run
-    - python
-    - '{bundle}/plan-assets/check-repair.py'
-    - probes
-    - '{artifacts}'
-    - '{bundle}'
-    timeout: 600
   outputs:
   - independent-safety-review
+- id: review-policy
+  title: Ship the proportionate-review (anti-overfitting) policy
+  type: task
+  epic: certification
+  depends_on:
+  - safety-acceptance
+  description: 'Add plan-assets/review-policy.md''s guidance, concisely, to the shipped review process:
+    the planning-review red-team role (concrete blockers with requirement, reproducible failure, consequence,
+    evidence and minimum fix; BLOCKING/NONBLOCKING/DEFERRED classification where only BLOCKING fails;
+    proportionality questions; evidence-format and speculative-forgery concerns are not blockers by themselves;
+    one fresh review after a simplification, then stop for the operator), the generic reviewer role, SPEC.md,
+    docs/architecture.md and SKILL.md. No new review subsystem or gate. Add tests/test_review_policy.py
+    asserting the shipped roles carry the classification and the bounded-loop rule.'
+  attachments:
+  - plan-assets/review-policy.md
+  executor:
+    kind: agent
+    role: plan-assets/roles/implementation-worker.md
+    cwd: repo
+  rework:
+    max_cycles: 2
+  checks:
+  - name: review-policy
+    argv:
+    - uv
+    - run
+    - pytest
+    - -q
+    - tests/test_review_policy.py
+    - tests/test_skill.py
+    - tests/test_processes.py
+    timeout: 600
+  outputs:
+  - review-policy-checkpoint
 - id: progress-events
   title: Add durable progress events and verified checkpoints
   type: task
   epic: visibility
   depends_on:
-  - safety-acceptance
+  - review-policy
   description: 'Implement section 4: runner-owned emit/show APIs, ordered idempotent events, active-attempt
     identity checks, payload limits/redaction and crash-safe bounded views. Separate liveness, assertions
     and verified milestone clocks. Add tests/test_progress.py for duplicates/stale events, cancellation,
@@ -468,7 +426,8 @@ steps:
   depends_on:
   - final-acceptance
   description: Frozen outcome-bearing live process. Reject skips evaluator and rollout. See execution
-    contract section 8.
+    contract section 8. Cases deferred from synthetic testing are listed in plan-assets/deferred-live-cases.md
+    and are reported PASS/FAIL/NOT_RUN there, never inferred.
 criteria:
 - id: C1
   text: Publication cannot overwrite a locked definition and cancellation invalidates bound review authority.
@@ -517,6 +476,12 @@ criteria:
   verified_by:
   - integration
   - evaluation
+- id: C9
+  text: Reviews classify findings proportionately (blocking, nonblocking, deferred) and bounded review
+    loops stop for the operator instead of expanding scope.
+  verified_by:
+  - review-policy
+  - final-acceptance
 successor_of:
   plan: supervised-execution
   run: product

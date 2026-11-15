@@ -30,3 +30,22 @@ rollout gates are unchanged. Live trial and rollout remain unauthorized.
 The schema's minimum rework budget is 1, so the one-attempt rule for acceptance nodes is
 enforced by the executing session: a failed acceptance is submitted and blocked, never
 re-dispatched, and a failure of this successor's acceptance stops for the operator.
+
+## Simplification after review-5 (operator criteria change, 2026-11-15)
+
+Reviews 1–5 kept hardening repair-specific evidence parsers. On James Dixson's instruction
+("we are over-fitting"), the active gates were simplified:
+
+- **Removed from acceptance** (archived, not erased, in
+  [references/archive/review-1-5-gates/](references/archive/review-1-5-gates/)): `check-repair.py`,
+  `check-repair-selftest.py`, exact probe-log formats, before/after artifact chains, junit
+  case counting, tree-baseline comparison, runner-executed probe gating.
+- **Kept**: direct behavioral regression tests for F1–F3, the related suites, the full suite and
+  `ruff check .` at `safety-repair`; the frozen `check-evidence.py review` and one fresh
+  independent code review at `safety-acceptance`.
+- **Added**: [review-policy.md](plan-assets/review-policy.md) (BLOCKING / NONBLOCKING / DEFERRED,
+  proportionality, bounded loop), a small `review-policy` task that ships it in the Momotron review
+  process and docs (criterion C9), and [deferred-live-cases.md](plan-assets/deferred-live-cases.md)
+  for the human-authorized live trial.
+- One fresh definition review is allowed after this simplification; if it cannot pass, execution
+  stops for the operator.
