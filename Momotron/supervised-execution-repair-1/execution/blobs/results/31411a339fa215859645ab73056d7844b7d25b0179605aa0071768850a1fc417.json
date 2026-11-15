@@ -1,0 +1,14 @@
+{
+ "artifacts": [
+  "artifacts/checkpoint.md",
+  "artifacts/check-bounded-sessions.log",
+  "artifacts/full-suite.log",
+  "artifacts/ruff.log"
+ ],
+ "outputs": {
+  "full_suite": "348 passed",
+  "session-checkpoint": "artifacts/checkpoint.md"
+ },
+ "status": "succeeded",
+ "summary": "Opt-in frozen group/role session policies (REQ-MOMO-017): fresh default, persistent-group, bounded-group with finite task limit; serialized dispatch, reconcile-required on interrupted group, rotation on limit/usage/digest/lost/relocated with runner-built verified handoff; reviewers always fresh. 15 new tests; check 55 passed, full suite 348 passed, ruff clean."
+}

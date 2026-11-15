@@ -13,11 +13,56 @@
   }
  ],
  "attempts": {
-  "product:bounded-sessions#1": {
+  "product:advisory-controller#1": {
    "adapter": "current",
    "claimant": "run:current",
-   "claimed_at": "2026-11-15T17:43:40.696629Z",
+   "claimed_at": "2026-11-15T17:54:04.098591Z",
    "decision": null,
+   "id": "product:advisory-controller#1",
+   "n": 1,
+   "node": "advisory-controller",
+   "packet": "execution/blobs/packets/636f6f265adfdf7ed9450cc1472f0ea060b7312c2e088c26611735a42ecfddd2.json",
+   "receipt": {
+    "adapter": "current",
+    "phase": "handed-off",
+    "recorded_at": "2026-11-15T17:54:04.235760Z"
+   },
+   "result": null,
+   "run": "product",
+   "state": "running"
+  },
+  "product:bounded-sessions#1": {
+   "adapter": "current",
+   "checks": [
+    {
+     "argv": [
+      "uv",
+      "run",
+      "pytest",
+      "-q",
+      "tests/test_session_policy.py",
+      "tests/test_acpx_sessions.py",
+      "tests/test_adapters.py"
+     ],
+     "exit": 0,
+     "name": "bounded-sessions",
+     "output": ".......................................................                  [100%]\n55 passed in 21.76s\n",
+     "passed": true
+    }
+   ],
+   "claimant": "run:current",
+   "claimed_at": "2026-11-15T17:43:40.696629Z",
+   "decision": {
+    "at": "2026-11-15T17:54:04.011237Z",
+    "controller": "rules_controller",
+    "decision": "accept",
+    "effect": "succeeded",
+    "evidence": [
+     "bounded-sessions: exit 0"
+    ],
+    "reason": "worker succeeded and all acceptance checks passed",
+    "revision": 131
+   },
    "id": "product:bounded-sessions#1",
    "n": 1,
    "node": "bounded-sessions",
@@ -27,9 +72,9 @@
     "phase": "handed-off",
     "recorded_at": "2026-11-15T17:43:40.817930Z"
    },
-   "result": null,
+   "result": "execution/blobs/results/31411a339fa215859645ab73056d7844b7d25b0179605aa0071768850a1fc417.json",
    "run": "product",
-   "state": "running"
+   "state": "decided"
   },
   "product:progress-events#1": {
    "adapter": "current",
@@ -924,6 +969,17 @@
   "repo": "/Users/james/workspace/dixson3/momotron"
  },
  "decisions": {
+  "product:bounded-sessions#1": {
+   "at": "2026-11-15T17:54:04.011237Z",
+   "controller": "rules_controller",
+   "decision": "accept",
+   "effect": "succeeded",
+   "evidence": [
+    "bounded-sessions: exit 0"
+   ],
+   "reason": "worker succeeded and all acceptance checks passed",
+   "revision": 131
+  },
   "product:progress-events#1": {
    "at": "2026-11-15T17:35:58.569833Z",
    "controller": "rules_controller",
@@ -1714,6 +1770,31 @@
    "at": "2026-11-15T17:43:40.801688Z",
    "event": "claim",
    "revision": 126
+  },
+  {
+   "at": "2026-11-15T17:53:41.397249Z",
+   "event": "progress checkpoint for product:bounded-sessions#1",
+   "revision": 128
+  },
+  {
+   "at": "2026-11-15T17:54:03.623038Z",
+   "event": "result submitted for product:bounded-sessions#1",
+   "revision": 129
+  },
+  {
+   "at": "2026-11-15T17:54:03.829821Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 130
+  },
+  {
+   "at": "2026-11-15T17:54:04.011339Z",
+   "event": "decision for product:bounded-sessions#1",
+   "revision": 131
+  },
+  {
+   "at": "2026-11-15T17:54:04.219560Z",
+   "event": "claim",
+   "revision": 132
   }
  ],
  "locked_digest": "47dd6999c8dbc42f2d24d80bbccfa3309854d181cb28d48134181593dbb563de",
@@ -1765,11 +1846,78 @@
    },
    "host": "d3-mbp-m5.local",
    "kind": "bindings"
+  },
+  {
+   "at": "2026-11-15T17:54:03.829479Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
   }
  ],
  "plan_id": "supervised-execution-repair-1",
  "planning": null,
  "progress": {
+  "product:bounded-sessions#1": {
+   "archives": [],
+   "asserted": {
+    "at": "2026-11-15T17:53:41.396930Z",
+    "kind": "checkpoint",
+    "name": null,
+    "seq": 1
+   },
+   "event_ids": [
+    "checkpoint-1"
+   ],
+   "events": [
+    {
+     "at": "2026-11-15T17:53:41.396930Z",
+     "data": {
+      "artifact": "checkpoint.md",
+      "message": "bounded sessions implemented; check 55, suite 348, ruff clean"
+     },
+     "event_id": "checkpoint-1",
+     "fingerprint": "8dc6cf8f01b03fd8576ba093f61c7e3b9b1bf22c8ae58f6c852755821c7353be",
+     "kind": "checkpoint",
+     "seq": 1,
+     "source": "worker",
+     "verified": {
+      "artifact": "checkpoint.md",
+      "sha256": "6b8230d6f4df01411a9a9be86931555750b29795542787f2be9557071eead03f"
+     }
+    },
+    {
+     "at": "2026-11-15T17:54:03.622530Z",
+     "data": {
+      "checks": [
+       {
+        "exit": 0,
+        "name": "bounded-sessions",
+        "passed": true
+       }
+      ]
+     },
+     "kind": "check-result",
+     "seq": null,
+     "source": "runner"
+    }
+   ],
+   "heartbeats": 0,
+   "liveness": {
+    "at": "2026-11-15T17:53:41.396930Z",
+    "kind": "checkpoint",
+    "seq": 1
+   },
+   "seq": 1,
+   "verified": {
+    "at": "2026-11-15T17:54:03.622530Z",
+    "by": "runner-checks",
+    "checks": [
+     "bounded-sessions"
+    ]
+   }
+  },
   "product:progress-events#1": {
    "archives": [],
    "asserted": {
@@ -1889,7 +2037,7 @@
    }
   }
  },
- "revision": 127,
+ "revision": 133,
  "runs": {
   "product": {
    "created_at": "2026-11-15T16:56:32.561819Z",
@@ -1898,16 +2046,18 @@
    "kind": "product",
    "nodes": {
     "advisory-controller": {
-     "attempts": [],
+     "attempts": [
+      "product:advisory-controller#1"
+     ],
      "cycles": 0,
-     "state": "pending"
+     "state": "running"
     },
     "bounded-sessions": {
      "attempts": [
       "product:bounded-sessions#1"
      ],
      "cycles": 0,
-     "state": "running"
+     "state": "succeeded"
     },
     "evaluation/authorize-live": {
      "attempts": [],
