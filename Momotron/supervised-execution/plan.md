@@ -1,6 +1,8 @@
 # Reliable supervised agent execution
 
-Status: **draft under Momotron red-team review; not approved for implementation**.
+Status: **ready for James Dixson's review; Momotron is blocked at `review/approval` and implementation is not approved**.
+
+Three Momotron review runs were completed: the first requested workflow/authority corrections, the second requested evidence-accounting corrections, and the third returned [pass](reviews/red-team-review-3-1.md). Mechanical conformance and portability passed. The final reviewer verified 26 distinct synthetic checker cases. Final candidate digest: `c44fc3203fb9bff5d77b96eecb5a4c2c58bd56bb9752bf918be4a40bb6337e70`.
 
 This plan first fixes the acceptance failures in configurable planning, then adds the observability and session controls needed to evaluate whether persistent agent groups improve execution. The authoritative executable definition is [plan.yaml](plan.yaml); detailed requirements are in [the execution contract](plan-assets/execution-contract.md).
 
@@ -14,7 +16,7 @@ This plan first fixes the acceptance failures in configurable planning, then add
 | 4. Certify integration | Status/CLI, SPEC/architecture/schema/skill updates, packaging, deterministic trial harness and independent final acceptance | Full suite, lint, supported Python/install checks and no unresolved medium/high findings |
 | 5. Compare live behavior | Human-authorized planning smoke plus three-policy comparison on disposable fixtures | Honest PASS/FAIL/INCONCLUSIVE evidence followed by a separate human adoption decision |
 
-There are **11 bounded tasks and two product-phase human gates**. Every task has commands that can fail, a finite retry budget and explicit dependency ordering. Newly named test files are implementation deliverables, not tests claimed to exist already.
+There are **11 bounded tasks and two product-phase human gates**, with the live gates inside an explicit outcome-bearing process: rejecting authorization skips live evaluation and rollout. Every task has commands that can fail, a finite retry budget and explicit dependency ordering. Independent acceptance has one attempt; failure stops for a human-approved repair successor instead of repeatedly retrying a read-only reviewer. Newly named test files are implementation deliverables, not tests claimed to exist already.
 
 ## Design choices to review
 
@@ -27,7 +29,7 @@ There are **11 bounded tasks and two product-phase human gates**. Every task has
 
 ## Live trial boundaries
 
-The live trial requires its own human authorization after independent implementation acceptance. Proposed ceilings are **24 model prompts total and 45 minutes**, including planning smoke, workers, controller and retries; lower operator limits prevail. The operator selects provider/model and supplies any monetary ceiling. Missing budget observability blocks launch.
+The live trial requires its own human authorization after independent implementation acceptance. Proposed ceilings are **24 model prompts total and 45 minutes**, including planning smoke, workers, controller and retries, with **10 minutes active time per attempt**; lower operator limits prevail. Budgets and pre-dispatch reservations persist across restarts. Operator wait consumes the total deadline but not a suspended attempt's active-time allowance. The operator selects provider/model and supplies any monetary ceiling. Missing budget observability blocks launch; a breach must remain reportable as truthful failed evidence.
 
 Compare fresh-per-attempt, persistent-group and bounded-group on two matched multi-node disposable fixtures. Record order/cache confounds, verified-milestone latency, context reconstruction, usage availability, interventions and correctness. Remaining budget may be insufficient; report INCONCLUSIVE rather than fabricate coverage. An inconclusive trial is not evidence to change defaults.
 

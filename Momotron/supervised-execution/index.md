@@ -4,6 +4,7 @@ Bundle `supervised-execution` (okf_spec `MOMOTRON-PLAN`). Members listed only wh
 
 | Member | Description |
 | :-- | :-- |
+| [`plan.md`](plan.md) | Human-readable scope and decisions, ready for operator review. |
 | [`plan.yaml`](plan.yaml) | Authoritative plan definition (MOMOTRON-PLAN). |
 | [`context.md`](context.md) | Environment snapshot captured at authoring time. |
 | [`references/`](references/) | Captured inputs: request, upstream bodies, prior evidence. |

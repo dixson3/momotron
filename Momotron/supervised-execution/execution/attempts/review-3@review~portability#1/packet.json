@@ -1,0 +1,108 @@
+{
+ "schema": "momotron-packet/1",
+ "plan_id": "supervised-execution",
+ "objective": "Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in bounded group/role sessions with a runner-validated advisory controller.",
+ "definition_digest": "c44fc3203fb9bff5d77b96eecb5a4c2c58bd56bb9752bf918be4a40bb6337e70",
+ "run": "review-3",
+ "run_kind": "review",
+ "phase": "review",
+ "attempt": "review-3:review/portability#1",
+ "node": {
+  "id": "review/portability",
+  "kind": "task",
+  "title": "Portability validation",
+  "description": "",
+  "params": {},
+  "inputs": [],
+  "outputs": [],
+  "outcomes": [],
+  "process": "planning-review",
+  "source": {
+   "process": "planning-review",
+   "node": "portability"
+  }
+ },
+ "role": {
+  "path": null,
+  "text": null
+ },
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution",
+ "process_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/processes/planning-review",
+ "dependency_outputs": {
+  "review/conformance": {
+   "state": "succeeded",
+   "outputs": {
+    "concerns": [],
+    "review": "reviews/conformance-20261115T041043376124Z.md",
+    "route": "pass"
+   },
+   "summary": "0 concern(s); verdict pass",
+   "artifacts": [
+    "reviews/conformance-20261115T041043376124Z.md"
+   ],
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-3@review~conformance#1/artifacts"
+  },
+  "review/red-team": {
+   "state": "succeeded",
+   "outputs": {
+    "concerns": [],
+    "review": "reviews/red-team-review-3-1.md",
+    "route": "pass"
+   },
+   "summary": "Pass for readiness for human review; no substantive unresolved blockers in the scoped corrections. RT2-1 actual attempt accounting, RT2-2 truthful unavailable-cost FAIL reporting, and RT2-3 metadata completeness are addressed. All 18 supplied synthetic fixtures and eight additional in-memory negative cases passed. No live calls or implementation approval.",
+   "artifacts": [
+    "reviews/red-team-review-3-1.md"
+   ],
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-3@review~red-team#1/artifacts"
+  },
+  "review/verdict": {
+   "state": "succeeded",
+   "selection": "pass",
+   "outputs": {
+    "candidates": [
+     "pass"
+    ],
+    "route": "pass"
+   },
+   "summary": "route proposed by predecessors: pass",
+   "artifacts": [],
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-3@review~verdict#1/artifacts"
+  }
+ },
+ "working_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution",
+ "checks": [],
+ "allowed_operations": [
+  "read-bundle",
+  "write-reviews"
+ ],
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-3@review~portability#1/result.json",
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-3@review~portability#1/artifacts",
+ "result_schema": {
+  "type": "object",
+  "required": [
+   "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Never edit execution/, plan.yaml, processes/ or planning/, and never resolve a human gate."
+}
