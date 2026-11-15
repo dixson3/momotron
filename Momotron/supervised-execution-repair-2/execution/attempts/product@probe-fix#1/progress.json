@@ -1,0 +1,44 @@
+{
+ "checkpoint_requested": null,
+ "attempt": "product:probe-fix#1",
+ "state": "running",
+ "seq": 1,
+ "liveness": {
+  "at": "2026-11-15T18:49:42.020575Z",
+  "kind": "checkpoint",
+  "seq": 1
+ },
+ "asserted": {
+  "at": "2026-11-15T18:49:42.020575Z",
+  "kind": "checkpoint",
+  "name": null,
+  "seq": 1
+ },
+ "verified": {
+  "artifact": "checkpoint.md",
+  "at": "2026-11-15T18:49:42.020575Z",
+  "by": "artifact",
+  "seq": 1,
+  "sha256": "3f7f86add8db757724b391376fb3f2ef26de63b88195baa471c3ffaf587e9f12"
+ },
+ "heartbeats": 0,
+ "events": [
+  {
+   "at": "2026-11-15T18:49:42.020575Z",
+   "data": {
+    "artifact": "checkpoint.md",
+    "message": "B1 fixed; advisor 21, suite 390, ruff clean"
+   },
+   "event_id": "checkpoint-1",
+   "kind": "checkpoint",
+   "seq": 1,
+   "source": "worker",
+   "verified": {
+    "artifact": "checkpoint.md",
+    "sha256": "3f7f86add8db757724b391376fb3f2ef26de63b88195baa471c3ffaf587e9f12"
+   }
+  }
+ ],
+ "events_inline": 1,
+ "archives": []
+}

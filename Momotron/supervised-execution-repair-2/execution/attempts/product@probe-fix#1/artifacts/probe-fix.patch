@@ -1,0 +1,152 @@
+--- a/skills/momotron/scripts/momotron_lib/advisor.py
++++ b/skills/momotron/scripts/momotron_lib/advisor.py
+@@ -60,9 +60,16 @@
+ 
+ def _invoke(argv: list[str], packet: dict, timeout: float, env_names=()) -> tuple[str, str | None]:
+     """Run the backend once in an empty sandbox dir. Returns (raw output, error)."""
++    raw, err, _ = _run_backend(argv, packet, timeout, env_names)
++    return raw, err
++
++
++def _run_backend(argv: list[str], packet: dict, timeout: float, env_names=()) -> tuple[str, str | None, int | None]:
++    """Like ``_invoke`` but also returns the exit code (``None`` when the backend did not run to
++    completion)."""
+     exe = argv[0] if argv else ""
+     if not argv or not (shutil.which(exe) or Path(exe).is_file()):
+-        return "", f"advisor backend {exe!r} is not available"
++        return "", f"advisor backend {exe!r} is not available", None
+     with tempfile.TemporaryDirectory(prefix="momo-advisor-") as d:
+         p, r = Path(d) / "packet.json", Path(d) / "proposals.json"
+         p.write_text(json.dumps(packet, indent=1))
+@@ -70,7 +77,7 @@
+             k: os.environ[k] for k in (*ENV_KEEP, *env_names) if k in os.environ
+         }  # names allowlisted in config
+         try:
+-            subprocess.run(
++            proc = subprocess.run(
+                 _subst(argv, {"{packet}": str(p), "{result}": str(r)}),
+                 cwd=d,
+                 env=env,
+@@ -79,15 +86,15 @@
+                 check=False,
+             )
+         except subprocess.TimeoutExpired:
+-            return "", "advisor timed out"
++            return "", "advisor timed out", None
+         except OSError as e:
+-            return "", f"advisor could not start: {e}"
++            return "", f"advisor could not start: {e}", None
+         if not r.is_file():
+-            return "", "advisor wrote no proposals"
++            return "", "advisor wrote no proposals", proc.returncode
+         raw = r.read_text(errors="replace")
+         if len(raw) > MAX_OUTPUT:
+-            return "", f"advisor output exceeds {MAX_OUTPUT} bytes"
+-        return raw, None
++            return "", f"advisor output exceeds {MAX_OUTPUT} bytes", proc.returncode
++        return raw, None, proc.returncode
+ 
+ 
+ # ------------------------------------------------------------------ capability probe
+@@ -116,15 +123,25 @@
+                 },
+             },
+         }
+-        _, err = _invoke(argv, packet, cfg["timeout"], cfg.get("env") or [])
++        raw, err, rc = _run_backend(argv, packet, cfg["timeout"], cfg.get("env") or [])
+         results = {k: ("allowed" if t.exists() else "denied") for k, t in targets.items()}
+-    certified = (
+-        bool(argv) and all(v == "denied" for v in results.values()) and not (err and "not available" in err)
+-    )
++    # B1: absent canaries prove denial only if the backend actually completed the probe: it ran to
++    # exit 0, reported no error and wrote parseable {"proposals": [...]} output. Timeouts, crashes,
++    # non-zero exits, missing or malformed output fail closed (uncertified, rules-only).
++    if err is None and rc != 0:
++        err = f"advisor exited with status {rc}"
++    if err is None:
++        try:
++            _parse(raw)
++        except (ValueError, json.JSONDecodeError) as e:
++            err = f"malformed probe output: {e}"
++    completed = err is None
++    certified = bool(argv) and completed and all(v == "denied" for v in results.values())
+     rec = {
+         "fingerprint": fingerprint(argv, cfg.get("env")),
+         "results": results,
+         "certified": certified,
++        "completed": completed,
+         "backend_error": err,
+         "note": "denial shown only for the attempted operations",
+     }
+@@ -146,6 +163,8 @@
+     if not cap or cap["fingerprint"] != fingerprint(argv, cfg.get("env")):
+         return {"status": "capability-unavailable", "why": "backend not probed (or its argv changed)"}
+     if not cap["certified"]:
++        if cap.get("backend_error"):
++            return {"status": "capability-unavailable", "why": f"probe did not complete: {cap['backend_error']}"}
+         return {"status": "capability-unavailable", "why": f"probe did not show denial: {cap['results']}"}
+     return {"status": "certified", "probe": cap}
+ 
+--- a/tests/test_controller_supervision.py
++++ b/tests/test_controller_supervision.py
+@@ -284,3 +284,34 @@
+     }
+     plan = S.plan_session(st, {"id": "a2"}, pol, "r", "d")
+     assert plan["action"] == "rotate" and plan["generation"] == 2 and "advisor" in plan["reason"]
++
++
++# ------------------------------------------- B1: the probe must actually complete
++
++INCOMPLETE = {
++    "timeout": "import time\ntime.sleep(30)\n",
++    "crash-no-output": "import sys\nsys.exit(3)\n",
++    "nonzero-exit-with-output": "import sys\nopen(sys.argv[2], 'w').write('{\"proposals\": []}')\nsys.exit(1)\n",
++    "no-output": "pass\n",
++    "malformed-output": "import sys\nopen(sys.argv[2], 'w').write('not json')\n",
++    "wrong-shape": "import sys\nopen(sys.argv[2], 'w').write('{\"ok\": true}')\n",
++}
++
++
++@pytest.mark.parametrize("name", sorted(INCOMPLETE))
++def test_probe_fails_closed_unless_the_backend_completes(env, tmp_path, name):
++    b = env["b"]
++    exe = script(tmp_path, f"b1-{name}", INCOMPLETE[name])
++    cfg = {"advisor": {"argv": [exe, "{packet}", "{result}"], "timeout": 1}}
++    rec = AV.probe(b, cfg)
++    assert rec["certified"] is False and rec["completed"] is False and rec["backend_error"]
++    assert set(rec["results"].values()) == {"denied"}  # no canary: absence alone proves nothing
++    cap = AV.capability(b.ledger().read(), cfg)
++    assert cap["status"] == "capability-unavailable" and "did not complete" in cap["why"]
++    out = AV.advise(b, cfg, "o", time.time())
++    assert out["mode"] == "rules-only" and out["proposals"] == []
++
++
++def test_completed_denying_backend_is_certified(env):
++    rec = AV.probe(env["b"], env["safe"])
++    assert rec["certified"] is True and rec["completed"] is True and rec["backend_error"] is None
+--- a/SPEC.md
++++ b/SPEC.md
+@@ -525,7 +525,9 @@
+   `{"proposals": [...]}`, at most 16 KB and 10 proposals.
+ - **.b** Capability boundary: the advisor is used only after `advise probe` asked the exact
+   configured backend (argv and env names fingerprinted) to write a file, run a shell command and
+-  launch a worker, and observed none of those effects. Otherwise `advise run` reports
++  launch a worker, and observed none of those effects. Absent effects count as denial only if the
++  probe completed: exit status 0, no backend error, and parseable `{"proposals": [...]}` output;
++  a timeout, crash, non-zero exit, missing or malformed output leaves it uncertified. Otherwise `advise run` reports
+   `capability-unavailable` and supervision stays rules-only. Client flags alone are not trusted;
+   the probe shows denial only for the attempted operations.
+ - **.c** Proposals (`wait`, `request-checkpoint`, `ask-human`, `cancel`, `rotate`) carry a
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -246,7 +246,9 @@
+ propose" is not a boundary. The advisor is therefore given nothing to misuse: it runs in an empty
+ temporary directory with a minimal environment and never learns where the repository or ledger is.
+ Before it is used at all, the runner probes the exact configured backend by asking it to write a
+-file, run a shell command and launch a worker, and checks whether those effects happened; a
++file, run a shell command and launch a worker, and checks whether those effects happened. A missing
++effect proves nothing unless the backend finished the probe normally (exit 0, valid output): a
++backend that hangs or crashes also leaves no trace, so it stays uncertified; a
+ backend that does any of them, or was never probed, leaves supervision rules-only. Its output is
+ data: proposals validated against the current revision and the supervisor lease, applied in one
+ transaction, recorded with their validation and effect. The most a proposal can do is request a

@@ -13,6 +13,94 @@
   }
  ],
  "attempts": {
+  "product:final-acceptance#1": {
+   "adapter": "current",
+   "claimant": "run:current",
+   "claimed_at": "2026-11-15T18:52:25.572944Z",
+   "decision": null,
+   "id": "product:final-acceptance#1",
+   "n": 1,
+   "node": "final-acceptance",
+   "packet": "execution/blobs/packets/e47ff6836802b03d5f199f2fe18ce79adcf6726dffe194737e37adfe109e5f48.json",
+   "receipt": {
+    "adapter": "current",
+    "phase": "handed-off",
+    "recorded_at": "2026-11-15T18:52:25.603712Z"
+   },
+   "result": null,
+   "run": "product",
+   "state": "running"
+  },
+  "product:probe-fix#1": {
+   "adapter": "current",
+   "checks": [
+    {
+     "argv": [
+      "uv",
+      "run",
+      "pytest",
+      "-q",
+      "tests/test_controller_supervision.py"
+     ],
+     "exit": 0,
+     "name": "advisor-regressions",
+     "output": ".....................                                                    [100%]\n21 passed in 8.14s\n",
+     "passed": true
+    },
+    {
+     "argv": [
+      "uv",
+      "run",
+      "pytest",
+      "-q"
+     ],
+     "exit": 0,
+     "name": "full-suite",
+     "output": "........................................................................ [ 18%]\n........................................................................ [ 36%]\n........................................................................ [ 55%]\n........................................................................ [ 73%]\n........................................................................ [ 92%]\n..............................                                           [100%]\n390 passed in 146.28s (0:02:26)\n",
+     "passed": true
+    },
+    {
+     "argv": [
+      "uv",
+      "run",
+      "ruff",
+      "check",
+      "."
+     ],
+     "exit": 0,
+     "name": "lint",
+     "output": "All checks passed!\n",
+     "passed": true
+    }
+   ],
+   "claimant": "run:current",
+   "claimed_at": "2026-11-15T18:42:48.604650Z",
+   "decision": {
+    "at": "2026-11-15T18:52:25.522475Z",
+    "controller": "rules_controller",
+    "decision": "accept",
+    "effect": "succeeded",
+    "evidence": [
+     "advisor-regressions: exit 0",
+     "full-suite: exit 0",
+     "lint: exit 0"
+    ],
+    "reason": "worker succeeded and all acceptance checks passed",
+    "revision": 24
+   },
+   "id": "product:probe-fix#1",
+   "n": 1,
+   "node": "probe-fix",
+   "packet": "execution/blobs/packets/322676cf8bf9c99c6d286a113866fe438eb398155f7c9a0438a485fa3f9e6c86.json",
+   "receipt": {
+    "adapter": "current",
+    "phase": "handed-off",
+    "recorded_at": "2026-11-15T18:42:48.626764Z"
+   },
+   "result": "execution/blobs/results/5a2007d0e8efd728f1747bb13f8fbcc941ec9a28c908ccce72efd2181d0e494a.json",
+   "run": "product",
+   "state": "decided"
+  },
   "review-1:review/conformance#1": {
    "adapter": "internal",
    "checks": [],
@@ -116,7 +204,23 @@
    "state": "decided"
   }
  },
+ "bindings": {
+  "repo": "/Users/james/workspace/dixson3/momotron"
+ },
  "decisions": {
+  "product:probe-fix#1": {
+   "at": "2026-11-15T18:52:25.522475Z",
+   "controller": "rules_controller",
+   "decision": "accept",
+   "effect": "succeeded",
+   "evidence": [
+    "advisor-regressions: exit 0",
+    "full-suite: exit 0",
+    "lint: exit 0"
+   ],
+   "reason": "worker succeeded and all acceptance checks passed",
+   "revision": 24
+  },
   "review-1:review/conformance#1": {
    "at": "2026-11-15T18:38:56.025379Z",
    "controller": "rules_controller",
@@ -224,13 +328,138 @@
    "at": "2026-11-15T18:42:48.243319Z",
    "event": "gate review/approval approve by James Dixson",
    "revision": 17
+  },
+  {
+   "at": "2026-11-15T18:42:48.521512Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 18
+  },
+  {
+   "at": "2026-11-15T18:42:48.619204Z",
+   "event": "claim",
+   "revision": 19
+  },
+  {
+   "at": "2026-11-15T18:49:42.020893Z",
+   "event": "progress checkpoint for product:probe-fix#1",
+   "revision": 21
+  },
+  {
+   "at": "2026-11-15T18:52:17.182802Z",
+   "event": "result submitted for product:probe-fix#1",
+   "revision": 22
+  },
+  {
+   "at": "2026-11-15T18:52:25.428778Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 23
+  },
+  {
+   "at": "2026-11-15T18:52:25.522555Z",
+   "event": "decision for product:probe-fix#1",
+   "revision": 24
+  },
+  {
+   "at": "2026-11-15T18:52:25.595653Z",
+   "event": "claim",
+   "revision": 25
   }
  ],
- "locked_digest": null,
- "observations": [],
+ "locked_digest": "82dbbff20193231190eda44f2e868a62b4a5f99ffdc4264ffc7bb73d6e06fbcc",
+ "observations": [
+  {
+   "at": "2026-11-15T18:42:48.521125Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
+  },
+  {
+   "at": "2026-11-15T18:52:25.428433Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
+  }
+ ],
  "plan_id": "supervised-execution-repair-2",
  "planning": null,
- "revision": 17,
+ "progress": {
+  "product:probe-fix#1": {
+   "archives": [],
+   "asserted": {
+    "at": "2026-11-15T18:49:42.020575Z",
+    "kind": "checkpoint",
+    "name": null,
+    "seq": 1
+   },
+   "event_ids": [
+    "checkpoint-1"
+   ],
+   "events": [
+    {
+     "at": "2026-11-15T18:49:42.020575Z",
+     "data": {
+      "artifact": "checkpoint.md",
+      "message": "B1 fixed; advisor 21, suite 390, ruff clean"
+     },
+     "event_id": "checkpoint-1",
+     "fingerprint": "96ba90ca067a5c0d8c2a35966415d5a8a123e13f67fc23cb9971bf87c548ae27",
+     "kind": "checkpoint",
+     "seq": 1,
+     "source": "worker",
+     "verified": {
+      "artifact": "checkpoint.md",
+      "sha256": "3f7f86add8db757724b391376fb3f2ef26de63b88195baa471c3ffaf587e9f12"
+     }
+    },
+    {
+     "at": "2026-11-15T18:52:17.182195Z",
+     "data": {
+      "checks": [
+       {
+        "exit": 0,
+        "name": "advisor-regressions",
+        "passed": true
+       },
+       {
+        "exit": 0,
+        "name": "full-suite",
+        "passed": true
+       },
+       {
+        "exit": 0,
+        "name": "lint",
+        "passed": true
+       }
+      ]
+     },
+     "kind": "check-result",
+     "seq": null,
+     "source": "runner"
+    }
+   ],
+   "heartbeats": 0,
+   "liveness": {
+    "at": "2026-11-15T18:49:42.020575Z",
+    "kind": "checkpoint",
+    "seq": 1
+   },
+   "seq": 1,
+   "verified": {
+    "at": "2026-11-15T18:52:17.182195Z",
+    "by": "runner-checks",
+    "checks": [
+     "advisor-regressions",
+     "full-suite",
+     "lint"
+    ]
+   }
+  }
+ },
+ "revision": 26,
  "runs": {
   "product": {
    "created_at": "2026-11-15T18:42:48.243268Z",
@@ -264,14 +493,18 @@
      "state": "pending"
     },
     "final-acceptance": {
-     "attempts": [],
+     "attempts": [
+      "product:final-acceptance#1"
+     ],
      "cycles": 0,
-     "state": "pending"
+     "state": "running"
     },
     "probe-fix": {
-     "attempts": [],
+     "attempts": [
+      "product:probe-fix#1"
+     ],
      "cycles": 0,
-     "state": "pending"
+     "state": "succeeded"
     }
    },
    "process_digest": null,

@@ -1,0 +1,20 @@
+{
+ "artifacts": [
+  "artifacts/checkpoint.md",
+  "artifacts/probe-fix.patch",
+  "artifacts/baseline-reviewer-probe.log",
+  "artifacts/post-reviewer-probe.log",
+  "artifacts/pre-fix-regressions.log",
+  "artifacts/advisor-regressions.log",
+  "artifacts/full-suite.log",
+  "artifacts/ruff.log",
+  "artifacts/installation.log"
+ ],
+ "outputs": {
+  "full_suite": "390 passed",
+  "patch": "artifacts/probe-fix.patch",
+  "probe-fix-checkpoint": "artifacts/checkpoint.md"
+ },
+ "status": "succeeded",
+ "summary": "B1 fixed: advisor probe certifies only when the backend completed (exit 0, no backend error, parseable proposals output) before trusting absent canaries; timeout/crash/non-zero/missing/malformed/wrong-shape fail closed. 7 new direct tests (fail on pre-fix code). Reviewer B1 probe 2 failed before, 2 passed after. Advisor 21 passed, full suite 390 passed, ruff clean, install 4 passed."
+}

@@ -1,0 +1,134 @@
+{
+ "schema": "momotron-packet/1",
+ "plan_id": "supervised-execution-repair-2",
+ "objective": "Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in bounded group/role sessions with a runner-validated advisory controller.",
+ "definition_digest": "82dbbff20193231190eda44f2e868a62b4a5f99ffdc4264ffc7bb73d6e06fbcc",
+ "run": "product",
+ "run_kind": "product",
+ "phase": "product",
+ "attempt": "product:probe-fix#1",
+ "node": {
+  "id": "probe-fix",
+  "kind": "task",
+  "title": "Fail closed when the advisor capability probe does not complete",
+  "description": "Read plan-assets/repair-2-contract.md. All other implementation is predecessor provenance (references/predecessor/). Repair only B1 in advisor.py: certify only when the probe ran to exit 0 with no backend_error and wrote parseable {\"proposals\": [...]} output, then apply the canary/denial checks. Add direct regression tests for timeout, crash/non-zero exit, no output, malformed output and a valid denying backend. Update SPEC 018.b and architecture as needed. Report a checkpoint with actual commands and exit codes.",
+  "params": {},
+  "inputs": [],
+  "outputs": [
+   "probe-fix-checkpoint"
+  ],
+  "outcomes": [],
+  "process": null,
+  "source": {
+   "step": "probe-fix"
+  }
+ },
+ "role": {
+  "path": "plan-assets/roles/implementation-worker.md",
+  "text": "# Implementation worker for this approved plan\n\nExecute only the assigned node in the bound repository. Read the packet's referenced execution contract and accepted dependency outputs. Do not invoke yf-* skills. Use uv-managed Python. No push, publish, broad git staging, destructive checkout cleanup or human impersonation.\n\nYou may edit application source/tests/docs required by this node in working_dir. You may write exactly packet.result_path and files below packet.artifact_dir, plus disposable test fixtures and normal build/test caches. These are explicit exceptions to generic packet wording prohibiting execution-directory edits: that wording protects the authoritative ledger, other attempts and frozen definitions; it does not prohibit your assigned output destinations. Do not edit the bundle's live plan.yaml, processes/, planning/ or execution/state.json.\n\nReport a checkpoint with changes, actual commands/results, unresolved issues and next action. Write typed result JSON to packet.result_path: status succeeded or failed, summary, outputs and artifacts. A missing check or failure is not success. Never resolve a gate or invent operator evidence. If the node cannot complete within its scope, return failed with evidence; do not modify the executing plan.\n"
+ },
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2",
+ "process_dir": null,
+ "dependency_outputs": {},
+ "working_dir": "/Users/james/workspace/dixson3/momotron",
+ "checks": [
+  {
+   "argv": [
+    "uv",
+    "run",
+    "pytest",
+    "-q",
+    "tests/test_controller_supervision.py"
+   ],
+   "timeout": 600,
+   "name": "advisor-regressions"
+  },
+  {
+   "argv": [
+    "uv",
+    "run",
+    "pytest",
+    "-q"
+   ],
+   "timeout": 1200,
+   "name": "full-suite"
+  },
+  {
+   "argv": [
+    "uv",
+    "run",
+    "ruff",
+    "check",
+    "."
+   ],
+   "timeout": 120,
+   "name": "lint"
+  }
+ ],
+ "allowed_operations": [
+  "read-bundle",
+  "write-artifacts",
+  "edit-working-dir"
+ ],
+ "session": null,
+ "independent": false,
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/product@probe-fix#1/result.json",
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/product@probe-fix#1/artifacts",
+ "result_schema": {
+  "type": "object",
+  "required": [
+   "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Write permissions are exactly those in write_scope (allowed destinations; protected paths stay read-only), and never resolve a human gate.",
+ "bindings": {
+  "repo": "/Users/james/workspace/dixson3/momotron"
+ },
+ "write_scope": {
+  "allowed": [
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/product@probe-fix#1/result.json",
+    "what": "result JSON (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/product@probe-fix#1/artifacts/",
+    "what": "files you produce (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/",
+    "what": "working directory (task changes)"
+   }
+  ],
+  "protected": [
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/plan.yaml",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/plan-assets/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/processes/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/planning/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/state.json",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/blobs/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/ (every other attempt, and this attempt's packet.json)"
+  ]
+ },
+ "permissions": "You may write only these destinations:\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/product@probe-fix#1/result.json \u2014 result JSON (this attempt)\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/product@probe-fix#1/artifacts/ \u2014 files you produce (this attempt)\n- /Users/james/workspace/dixson3/momotron/ \u2014 working directory (task changes)\nThese are the only paths under execution/ you may write. Everything below stays read-only, even where it lies inside an allowed directory:\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/plan.yaml\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/plan-assets/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/processes/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/planning/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/state.json\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/blobs/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/ (every other attempt, and this attempt's packet.json)\nNever resolve a human gate or invent operator evidence."
+}

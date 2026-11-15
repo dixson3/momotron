@@ -1,0 +1,152 @@
+{
+ "schema": "momotron-packet/1",
+ "plan_id": "supervised-execution-repair-2",
+ "objective": "Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in bounded group/role sessions with a runner-validated advisory controller.",
+ "definition_digest": "82dbbff20193231190eda44f2e868a62b4a5f99ffdc4264ffc7bb73d6e06fbcc",
+ "run": "product",
+ "run_kind": "product",
+ "phase": "product",
+ "attempt": "product:final-acceptance#1",
+ "node": {
+  "id": "final-acceptance",
+  "kind": "task",
+  "title": "Independently accept the integrated implementation",
+  "description": "Fresh independent session following plan-assets/review-policy.md. Verify B1 is fixed against the real code and tests (the predecessor reviewer probe in references/predecessor/failed-final-acceptance/ is reference evidence), and that criteria C1-C9 still hold (predecessor acceptance evidence is context, never this verdict). Run full suite, lint and install checks. Write acceptance.json and logs per evidence-format.md; any unresolved BLOCKING finding means failed. Document nonblocking N1-N3 and deferred D1-D3 rather than blocking on them. On failure stop for the operator; no further successor is authorized.",
+  "params": {},
+  "inputs": [],
+  "outputs": [
+   "independent-final-review"
+  ],
+  "outcomes": [],
+  "process": null,
+  "source": {
+   "step": "final-acceptance"
+  }
+ },
+ "role": {
+  "path": "plan-assets/roles/implementation-reviewer.md",
+  "text": "# Independent implementation acceptance reviewer\n\nReview the implemented source and behavior, not merely the plan. Start in a fresh session independent of implementers. Read the packet, its execution contract, accepted artifacts and the bound repository. You may read source and run the prescribed tests in working_dir. Test temporary directories and normal build/test caches may change; do not edit application source/tests/docs or fix findings yourself.\n\nYou may write exactly packet.result_path and evidence/logs below packet.artifact_dir. These explicit output permissions qualify generic packet prohibitions on execution-directory edits; all ledger files, other attempts and frozen definitions remain protected. Write artifact_dir/acceptance.json per plan-assets/evidence-format.md, including actual command exit codes and local logs. Write typed result JSON to packet.result_path with status, summary, outputs and artifacts.\n\nClassify findings per plan-assets/review-policy.md: BLOCKING (record severity medium/high), NONBLOCKING (low), DEFERRED (info, naming the later check). A blocking finding states the requirement at risk and a reproducible failure you demonstrated; speculation that evidence could be forged, evidence-format edge cases and style are not blocking by themselves. Any unresolved BLOCKING finding means failed result. Do not retry until green without an implementation repair. This plan specifies one attempt for independent acceptance: failure stops execution and requires a human-approved successor plan with repair tasks and fresh acceptance. Include precise findings and reproduction evidence for that handoff. No gate resolution, actor impersonation, implementation edits, live model calls, push or publish.\n"
+ },
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2",
+ "process_dir": null,
+ "dependency_outputs": {
+  "probe-fix": {
+   "state": "succeeded",
+   "outputs": {
+    "full_suite": "390 passed",
+    "patch": "artifacts/probe-fix.patch",
+    "probe-fix-checkpoint": "artifacts/checkpoint.md"
+   },
+   "summary": "B1 fixed: advisor probe certifies only when the backend completed (exit 0, no backend error, parseable proposals output) before trusting absent canaries; timeout/crash/non-zero/missing/malformed/wrong-shape fail closed. 7 new direct tests (fail on pre-fix code). Reviewer B1 probe 2 failed before, 2 passed after. Advisor 21 passed, full suite 390 passed, ruff clean, install 4 passed.",
+   "artifacts": [
+    "artifacts/checkpoint.md",
+    "artifacts/probe-fix.patch",
+    "artifacts/baseline-reviewer-probe.log",
+    "artifacts/post-reviewer-probe.log",
+    "artifacts/pre-fix-regressions.log",
+    "artifacts/advisor-regressions.log",
+    "artifacts/full-suite.log",
+    "artifacts/ruff.log",
+    "artifacts/installation.log"
+   ],
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/product@probe-fix#1/artifacts"
+  }
+ },
+ "working_dir": "/Users/james/workspace/dixson3/momotron",
+ "checks": [
+  {
+   "argv": [
+    "uv",
+    "run",
+    "pytest",
+    "-q"
+   ],
+   "timeout": 1200,
+   "name": "full-suite"
+  },
+  {
+   "argv": [
+    "uv",
+    "run",
+    "ruff",
+    "check",
+    "."
+   ],
+   "timeout": 120,
+   "name": "lint"
+  },
+  {
+   "argv": [
+    "uv",
+    "run",
+    "python",
+    "{bundle}/plan-assets/check-evidence.py",
+    "review",
+    "{artifacts}/acceptance.json"
+   ],
+   "timeout": 60,
+   "name": "acceptance-evidence"
+  }
+ ],
+ "allowed_operations": [
+  "read-bundle",
+  "write-artifacts"
+ ],
+ "session": null,
+ "independent": false,
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/product@final-acceptance#1/result.json",
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/product@final-acceptance#1/artifacts",
+ "result_schema": {
+  "type": "object",
+  "required": [
+   "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Write permissions are exactly those in write_scope (allowed destinations; protected paths stay read-only), and never resolve a human gate.",
+ "bindings": {
+  "repo": "/Users/james/workspace/dixson3/momotron"
+ },
+ "write_scope": {
+  "allowed": [
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/product@final-acceptance#1/result.json",
+    "what": "result JSON (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/product@final-acceptance#1/artifacts/",
+    "what": "files you produce (this attempt)"
+   }
+  ],
+  "protected": [
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/plan.yaml",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/plan-assets/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/processes/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/planning/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/state.json",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/blobs/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/ (every other attempt, and this attempt's packet.json)"
+  ]
+ },
+ "permissions": "You may write only these destinations:\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/product@final-acceptance#1/result.json \u2014 result JSON (this attempt)\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/product@final-acceptance#1/artifacts/ \u2014 files you produce (this attempt)\nThese are the only paths under execution/ you may write. Everything below stays read-only, even where it lies inside an allowed directory:\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/plan.yaml\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/plan-assets/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/processes/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/planning/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/state.json\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/blobs/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/ (every other attempt, and this attempt's packet.json)\nNever resolve a human gate or invent operator evidence."
+}
