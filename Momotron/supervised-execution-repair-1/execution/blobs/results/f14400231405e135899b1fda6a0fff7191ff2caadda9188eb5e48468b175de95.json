@@ -1,0 +1,58 @@
+{
+ "artifacts": [
+  "reviews/red-team-review-4-1.md",
+  "execution/attempts/review-4@review~red-team#1/artifacts/red-team-fixtures.py",
+  "execution/attempts/review-4@review~red-team#1/artifacts/red-team-fixtures.log",
+  "execution/attempts/review-4@review~red-team#1/artifacts/check-repair-selftest.log"
+ ],
+ "outputs": {
+  "concerns": [
+   {
+    "evidence": "plan-assets/check-repair.py repaired()/REFUSED accepts any refusal code; baseline probe-conflict.log already shows 'revise: refused planning-active'; fixture with revise conflict check absent passes repair mode",
+    "id": "RT4-1",
+    "resolution": "Require publication-conflict/publish-pending codes per label in repaired(), add self-test negative, require the named conflict test to reach revise from a revisable state during a conflict",
+    "severity": "medium"
+   },
+   {
+    "evidence": "plan.yaml safety-repair.checks.repair-evidence parses worker-written post-probes.log; runner never executes the probes (same at safety-acceptance)",
+    "id": "RT4-2",
+    "resolution": "Add a runner check that executes the four frozen probes itself and applies repaired()",
+    "severity": "medium"
+   },
+   {
+    "evidence": "plan.yaml safety-repair.rework.max_cycles: 2; runner retry gets fresh artifact_dir without own prior attempts; repair-contract.md requires pre-edit baseline that reproduces defects",
+    "id": "RT4-3",
+    "resolution": "State a rule to carry baseline evidence verbatim from the earlier attempt (with attempt id and sha256), or capture the baseline in a separate preceding step",
+    "severity": "medium"
+   },
+   {
+    "evidence": "repair-contract.md Known drift names 4 files; tests/test_adapters.py is not in tree-identity.txt, so only 3 hashes can differ (shasum -c confirms 3)",
+    "id": "RT4-4",
+    "resolution": "State 3 expected hashed mismatches and that test_adapters.py drift is recorded in coverage",
+    "severity": "low"
+   },
+   {
+    "evidence": "check-repair.py sections()/acceptance(): duplicate probe headers overwrite; one combined check satisfies all four probes; predecessor_severity not compared to predecessor acceptance.json; evidence may be empty",
+    "id": "RT4-5",
+    "resolution": "Reject duplicates, require four distinct checks/logs, compare predecessor_severity, require non-empty evidence; add self-test negatives",
+    "severity": "low"
+   },
+   {
+    "evidence": "plan.yaml criteria.C3.verified_by lists safety-repair, which does not touch session identity/model acknowledgement; safety-acceptance not listed",
+    "id": "RT4-6",
+    "resolution": "Trace C3 to safety-acceptance",
+    "severity": "low"
+   },
+   {
+    "evidence": "plan.yaml safety-repair.checks.named-regressions: pytest exits 0 for skipped/xfail tests",
+    "id": "RT4-7",
+    "resolution": "Add --runxfail and -rA and forbid skip/xfail markers on the named tests, or check for PASSED in the log",
+    "severity": "low"
+   }
+  ],
+  "review": "reviews/red-team-review-4-1.md",
+  "route": "pass"
+ },
+ "status": "succeeded",
+ "summary": "Red-team review-4: route pass. No high-severity concern; 3 medium (refusal code unchecked masks revise-during-conflict, post-probe logs are self-reported, safety-repair rework cannot reproduce a pre-edit baseline) and 4 low. check-repair-selftest 15/15 ok; own fixtures found 3 checker gaps."
+}
