@@ -38,3 +38,17 @@ ledger is.
   (application source, not frozen). Frozen files verified unchanged via `git diff`.
 - Session continuity: as before, each resumed segment re-verified the checkout; one
   observations append from an earlier segment never landed and was redone here.
+
+## adapter-identity (product:adapter-identity#1)
+
+- acpx capability discovery was done read-only: `acpx --help`, subcommand help and
+  `acpx --format json pi sessions show <this session>`. The inspected record was this
+  execution session itself (one prompt at 04:20, still running); no new model call was made.
+- The installed acpx (0.22.0) reports `acpSessionId`, `acpxRecordId`, `acpx.current_model_id`,
+  `acpx.available_models` and `acpx.config_options` (model selection via a `model` config
+  option); no separate native agent session ID is exposed.
+- Output volume: the session record is ~48 KB (652 advertised models), which exceeded the tool
+  output limit twice; receipts therefore store a model count, not the list.
+- A test raced the background prompt launch (StopIteration); fixed with an explicit wait and
+  re-run three times.
+- pi-lens reformatted `adapters_ext.py` (application source). Frozen files unchanged.

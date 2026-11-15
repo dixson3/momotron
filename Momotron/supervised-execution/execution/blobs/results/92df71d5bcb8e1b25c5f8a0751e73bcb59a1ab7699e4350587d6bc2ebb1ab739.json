@@ -1,0 +1,20 @@
+{
+ "artifacts": [
+  "artifacts/checkpoint.md",
+  "artifacts/check-adapter-identity.log",
+  "artifacts/full-suite.log",
+  "artifacts/ruff.log",
+  "artifacts/post-docs-check.log"
+ ],
+ "outputs": {
+  "full_suite": "294 passed",
+  "identity-checkpoint": "artifacts/checkpoint.md",
+  "limitations": [
+   "fake acpx only; no live acpx set/prompt",
+   "reuse not enabled"
+  ],
+  "tests_added": "tests/test_acpx_sessions.py"
+ },
+ "status": "succeeded",
+ "summary": "Collision-safe acpx session identity (bundle uid+location+group+role+generation hash), native IDs in receipts, model/config validated against advertised options and acknowledged before prompting with no default fallback, verified cancel/status targeting, config provenance. 17 new tests; check 57 passed; full suite 294 passed; ruff clean."
+}

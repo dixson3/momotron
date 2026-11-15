@@ -15,9 +15,36 @@
  "attempts": {
   "product:adapter-identity#1": {
    "adapter": "current",
+   "checks": [
+    {
+     "argv": [
+      "uv",
+      "run",
+      "pytest",
+      "-q",
+      "tests/test_acpx_sessions.py",
+      "tests/test_adapters.py",
+      "tests/test_schema.py"
+     ],
+     "exit": 0,
+     "name": "adapter-identity",
+     "output": ".........................................................                [100%]\n57 passed in 8.49s\n",
+     "passed": true
+    }
+   ],
    "claimant": "run:current",
    "claimed_at": "2026-11-15T05:01:20.360828Z",
-   "decision": null,
+   "decision": {
+    "at": "2026-11-15T05:13:14.070317Z",
+    "controller": "rules_controller",
+    "decision": "accept",
+    "effect": "succeeded",
+    "evidence": [
+     "adapter-identity: exit 0"
+    ],
+    "reason": "worker succeeded and all acceptance checks passed",
+    "revision": 65
+   },
    "id": "product:adapter-identity#1",
    "n": 1,
    "node": "adapter-identity",
@@ -27,9 +54,9 @@
     "phase": "handed-off",
     "recorded_at": "2026-11-15T05:01:20.437910Z"
    },
-   "result": null,
+   "result": "execution/blobs/results/92df71d5bcb8e1b25c5f8a0751e73bcb59a1ab7699e4350587d6bc2ebb1ab739.json",
    "run": "product",
-   "state": "running"
+   "state": "decided"
   },
   "product:lifecycle-safety#1": {
    "adapter": "current",
@@ -120,6 +147,24 @@
    "result": "execution/blobs/results/970046fca463dbf7406e50bc02b5cb05b9e00b4524a061933956b95fff91e8e5.json",
    "run": "product",
    "state": "decided"
+  },
+  "product:safety-acceptance#1": {
+   "adapter": "current",
+   "claimant": "run:current",
+   "claimed_at": "2026-11-15T05:13:14.114793Z",
+   "decision": null,
+   "id": "product:safety-acceptance#1",
+   "n": 1,
+   "node": "safety-acceptance",
+   "packet": "execution/blobs/packets/b07f6922a172d1605e5234f0b38cbf1313f2403663251481a0f1e438e18f6db1.json",
+   "receipt": {
+    "adapter": "current",
+    "phase": "handed-off",
+    "recorded_at": "2026-11-15T05:13:14.162985Z"
+   },
+   "result": null,
+   "run": "product",
+   "state": "running"
   },
   "review-1:review/conformance#1": {
    "adapter": "internal",
@@ -434,6 +479,17 @@
   "repo": "/Users/james/workspace/dixson3/momotron"
  },
  "decisions": {
+  "product:adapter-identity#1": {
+   "at": "2026-11-15T05:13:14.070317Z",
+   "controller": "rules_controller",
+   "decision": "accept",
+   "effect": "succeeded",
+   "evidence": [
+    "adapter-identity: exit 0"
+   ],
+   "reason": "worker succeeded and all acceptance checks passed",
+   "revision": 65
+  },
   "product:lifecycle-safety#1": {
    "at": "2026-11-15T04:48:32.211817Z",
    "controller": "rules_controller",
@@ -815,6 +871,26 @@
    "at": "2026-11-15T05:01:20.421890Z",
    "event": "claim",
    "revision": 61
+  },
+  {
+   "at": "2026-11-15T05:13:13.878518Z",
+   "event": "result submitted for product:adapter-identity#1",
+   "revision": 63
+  },
+  {
+   "at": "2026-11-15T05:13:13.979330Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 64
+  },
+  {
+   "at": "2026-11-15T05:13:14.070365Z",
+   "event": "decision for product:adapter-identity#1",
+   "revision": 65
+  },
+  {
+   "at": "2026-11-15T05:13:14.154703Z",
+   "event": "claim",
+   "revision": 66
   }
  ],
  "locked_digest": "c44fc3203fb9bff5d77b96eecb5a4c2c58bd56bb9752bf918be4a40bb6337e70",
@@ -842,11 +918,19 @@
    },
    "host": "d3-mbp-m5.local",
    "kind": "bindings"
+  },
+  {
+   "at": "2026-11-15T05:13:13.979161Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
   }
  ],
  "plan_id": "supervised-execution",
  "planning": null,
- "revision": 62,
+ "revision": 67,
  "runs": {
   "product": {
    "created_at": "2026-11-15T04:19:29.827282Z",
@@ -859,7 +943,7 @@
       "product:adapter-identity#1"
      ],
      "cycles": 0,
-     "state": "running"
+     "state": "succeeded"
     },
     "advisory-controller": {
      "attempts": [],
@@ -926,9 +1010,11 @@
      "state": "pending"
     },
     "safety-acceptance": {
-     "attempts": [],
+     "attempts": [
+      "product:safety-acceptance#1"
+     ],
      "cycles": 0,
-     "state": "pending"
+     "state": "running"
     },
     "supervisor": {
      "attempts": [],
