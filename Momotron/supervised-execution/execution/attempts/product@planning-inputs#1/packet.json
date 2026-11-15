@@ -1,0 +1,106 @@
+{
+ "schema": "momotron-packet/1",
+ "plan_id": "supervised-execution",
+ "objective": "Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in bounded group/role sessions with a runner-validated advisory controller.",
+ "definition_digest": "c44fc3203fb9bff5d77b96eecb5a4c2c58bd56bb9752bf918be4a40bb6337e70",
+ "run": "product",
+ "run_kind": "product",
+ "phase": "product",
+ "attempt": "product:planning-inputs#1",
+ "node": {
+  "id": "planning-inputs",
+  "kind": "task",
+  "title": "Correct planning bindings, literal requests and drafting permissions",
+  "description": "Implement section 2 of execution-contract.md. Add independent planning bindings and collision/precedence semantics, literal versus file requests, and consistent candidate/result write exceptions in packets and adapter prompts. Add tests/test_planning_inputs.py covering long Unicode/newline text, existing-file-looking literals, objective-only bound investigation, publication/relocation preservation and current/command/acpx prompt consistency. Update docs. Verify actual rendered packets for this bundle's custom implementation roles have unambiguous current result/artifact permissions.",
+  "params": {},
+  "inputs": [],
+  "outputs": [
+   "inputs-checkpoint"
+  ],
+  "outcomes": [],
+  "process": null,
+  "source": {
+   "step": "planning-inputs"
+  }
+ },
+ "role": {
+  "path": "plan-assets/roles/implementation-worker.md",
+  "text": "# Implementation worker for this approved plan\n\nExecute only the assigned node in the bound repository. Read the packet's referenced execution contract and accepted dependency outputs. Do not invoke yf-* skills. Use uv-managed Python. No push, publish, broad git staging, destructive checkout cleanup or human impersonation.\n\nYou may edit application source/tests/docs required by this node in working_dir. You may write exactly packet.result_path and files below packet.artifact_dir, plus disposable test fixtures and normal build/test caches. These are explicit exceptions to generic packet wording prohibiting execution-directory edits: that wording protects the authoritative ledger, other attempts and frozen definitions; it does not prohibit your assigned output destinations. Do not edit the bundle's live plan.yaml, processes/, planning/ or execution/state.json.\n\nReport a checkpoint with changes, actual commands/results, unresolved issues and next action. Write typed result JSON to packet.result_path: status succeeded or failed, summary, outputs and artifacts. A missing check or failure is not success. Never resolve a gate or invent operator evidence. If the node cannot complete within its scope, return failed with evidence; do not modify the executing plan.\n"
+ },
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution",
+ "process_dir": null,
+ "dependency_outputs": {
+  "lifecycle-safety": {
+   "state": "succeeded",
+   "outputs": {
+    "full_suite": "267 passed",
+    "limitations": [
+     "process-kill tests do not certify power-loss durability"
+    ],
+    "safety-checkpoint": "artifacts/checkpoint.md",
+    "tests_added": "tests/test_planning_safety.py"
+   },
+   "summary": "R1 publication exclusion via durable intent checked in every definition-sensitive transaction; R2 cancel terminates bound reviews/questions; verified fsynced publication with intermediate-rename recovery; 31 new safety tests; SPEC/architecture updated. Full suite 267 passed, ruff clean.",
+   "artifacts": [
+    "artifacts/checkpoint.md",
+    "artifacts/baseline-repro.log",
+    "artifacts/post-fix-repro.log",
+    "artifacts/check-lifecycle-safety.log",
+    "artifacts/full-suite.log",
+    "artifacts/ruff.log"
+   ],
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/product@lifecycle-safety#1/artifacts"
+  }
+ },
+ "working_dir": "/Users/james/workspace/dixson3/momotron",
+ "checks": [
+  {
+   "argv": [
+    "uv",
+    "run",
+    "pytest",
+    "-q",
+    "tests/test_planning_inputs.py",
+    "tests/test_skill.py",
+    "tests/test_e2e.py"
+   ],
+   "timeout": 600,
+   "name": "inputs-and-prompts"
+  }
+ ],
+ "allowed_operations": [
+  "read-bundle",
+  "write-artifacts",
+  "edit-working-dir"
+ ],
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/product@planning-inputs#1/result.json",
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/product@planning-inputs#1/artifacts",
+ "result_schema": {
+  "type": "object",
+  "required": [
+   "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Never edit execution/, plan.yaml, processes/ or planning/, and never resolve a human gate."
+}

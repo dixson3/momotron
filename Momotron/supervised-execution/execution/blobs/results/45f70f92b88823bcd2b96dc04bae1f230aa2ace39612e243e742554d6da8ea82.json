@@ -1,0 +1,20 @@
+{
+ "artifacts": [
+  "artifacts/checkpoint.md",
+  "artifacts/baseline-repro.log",
+  "artifacts/post-fix-repro.log",
+  "artifacts/check-lifecycle-safety.log",
+  "artifacts/full-suite.log",
+  "artifacts/ruff.log"
+ ],
+ "outputs": {
+  "full_suite": "267 passed",
+  "limitations": [
+   "process-kill tests do not certify power-loss durability"
+  ],
+  "safety-checkpoint": "artifacts/checkpoint.md",
+  "tests_added": "tests/test_planning_safety.py"
+ },
+ "status": "succeeded",
+ "summary": "R1 publication exclusion via durable intent checked in every definition-sensitive transaction; R2 cancel terminates bound reviews/questions; verified fsynced publication with intermediate-rename recovery; 31 new safety tests; SPEC/architecture updated. Full suite 267 passed, ruff clean."
+}

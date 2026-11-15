@@ -1,0 +1,84 @@
+{
+ "allowed_operations": [
+  "read-bundle",
+  "write-artifacts",
+  "edit-working-dir"
+ ],
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/product@lifecycle-safety#1/artifacts",
+ "attempt": "product:lifecycle-safety#1",
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution",
+ "checks": [
+  {
+   "argv": [
+    "uv",
+    "run",
+    "pytest",
+    "-q",
+    "tests/test_planning_safety.py",
+    "tests/test_planning.py",
+    "tests/test_runner.py"
+   ],
+   "name": "lifecycle-safety",
+   "timeout": 600
+  }
+ ],
+ "definition_digest": "c44fc3203fb9bff5d77b96eecb5a4c2c58bd56bb9752bf918be4a40bb6337e70",
+ "dependency_outputs": {},
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Never edit execution/, plan.yaml, processes/ or planning/, and never resolve a human gate.",
+ "node": {
+  "description": "Read plan-assets/execution-contract.md sections 1 and shared requirements. Reproduce R1/R2, establish lock ordering/exclusion across publication and definition-sensitive transitions, cancel bound child reviews and reject stale effects. Resolve backup/fsync and intermediate rename recovery. Add tests/test_planning_safety.py with interleavings, real separate-process barriers and boundary fault injection; preserve existing manual/approval behavior. Update SPEC and architecture guarantees. Output actual regression/checkpoint evidence.",
+  "id": "lifecycle-safety",
+  "inputs": [],
+  "kind": "task",
+  "outcomes": [],
+  "outputs": [
+   "safety-checkpoint"
+  ],
+  "params": {},
+  "process": null,
+  "source": {
+   "step": "lifecycle-safety"
+  },
+  "title": "Correct publication, cancellation and crash recovery"
+ },
+ "objective": "Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in bounded group/role sessions with a runner-validated advisory controller.",
+ "phase": "product",
+ "plan_id": "supervised-execution",
+ "process_dir": null,
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/product@lifecycle-safety#1/result.json",
+ "result_schema": {
+  "additionalProperties": false,
+  "properties": {
+   "artifacts": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "status"
+  ],
+  "type": "object"
+ },
+ "role": {
+  "path": "plan-assets/roles/implementation-worker.md",
+  "text": "# Implementation worker for this approved plan\n\nExecute only the assigned node in the bound repository. Read the packet's referenced execution contract and accepted dependency outputs. Do not invoke yf-* skills. Use uv-managed Python. No push, publish, broad git staging, destructive checkout cleanup or human impersonation.\n\nYou may edit application source/tests/docs required by this node in working_dir. You may write exactly packet.result_path and files below packet.artifact_dir, plus disposable test fixtures and normal build/test caches. These are explicit exceptions to generic packet wording prohibiting execution-directory edits: that wording protects the authoritative ledger, other attempts and frozen definitions; it does not prohibit your assigned output destinations. Do not edit the bundle's live plan.yaml, processes/, planning/ or execution/state.json.\n\nReport a checkpoint with changes, actual commands/results, unresolved issues and next action. Write typed result JSON to packet.result_path: status succeeded or failed, summary, outputs and artifacts. A missing check or failure is not success. Never resolve a gate or invent operator evidence. If the node cannot complete within its scope, return failed with evidence; do not modify the executing plan.\n"
+ },
+ "run": "product",
+ "run_kind": "product",
+ "schema": "momotron-packet/1",
+ "working_dir": "/Users/james/workspace/dixson3/momotron"
+}

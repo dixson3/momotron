@@ -13,6 +13,69 @@
   }
  ],
  "attempts": {
+  "product:lifecycle-safety#1": {
+   "adapter": "current",
+   "checks": [
+    {
+     "argv": [
+      "uv",
+      "run",
+      "pytest",
+      "-q",
+      "tests/test_planning_safety.py",
+      "tests/test_planning.py",
+      "tests/test_runner.py"
+     ],
+     "exit": 0,
+     "name": "lifecycle-safety",
+     "output": "........................................................................ [ 93%]\n.....                                                                    [100%]\n77 passed in 45.17s\n",
+     "passed": true
+    }
+   ],
+   "claimant": "run:current",
+   "claimed_at": "2026-11-15T04:21:57.451327Z",
+   "decision": {
+    "at": "2026-11-15T04:48:32.211817Z",
+    "controller": "rules_controller",
+    "decision": "accept",
+    "effect": "succeeded",
+    "evidence": [
+     "lifecycle-safety: exit 0"
+    ],
+    "reason": "worker succeeded and all acceptance checks passed",
+    "revision": 55
+   },
+   "id": "product:lifecycle-safety#1",
+   "n": 1,
+   "node": "lifecycle-safety",
+   "packet": "execution/blobs/packets/a352a611e1fc7da77251920546a6da0f5eabca786e9606e881051d528d88be0a.json",
+   "receipt": {
+    "adapter": "current",
+    "phase": "handed-off",
+    "recorded_at": "2026-11-15T04:21:57.499710Z"
+   },
+   "result": "execution/blobs/results/45f70f92b88823bcd2b96dc04bae1f230aa2ace39612e243e742554d6da8ea82.json",
+   "run": "product",
+   "state": "decided"
+  },
+  "product:planning-inputs#1": {
+   "adapter": "current",
+   "claimant": "run:current",
+   "claimed_at": "2026-11-15T04:48:32.302807Z",
+   "decision": null,
+   "id": "product:planning-inputs#1",
+   "n": 1,
+   "node": "planning-inputs",
+   "packet": "execution/blobs/packets/40f7200bce72c58b4cd56eb325e9a13bc502b6815f997f6bc440a6bcb6d93764.json",
+   "receipt": {
+    "adapter": "current",
+    "phase": "handed-off",
+    "recorded_at": "2026-11-15T04:48:32.365021Z"
+   },
+   "result": null,
+   "run": "product",
+   "state": "running"
+  },
   "review-1:review/conformance#1": {
    "adapter": "internal",
    "checks": [],
@@ -322,7 +385,21 @@
    "state": "decided"
   }
  },
+ "bindings": {
+  "repo": "/Users/james/workspace/dixson3/momotron"
+ },
  "decisions": {
+  "product:lifecycle-safety#1": {
+   "at": "2026-11-15T04:48:32.211817Z",
+   "controller": "rules_controller",
+   "decision": "accept",
+   "effect": "succeeded",
+   "evidence": [
+    "lifecycle-safety: exit 0"
+   ],
+   "reason": "worker succeeded and all acceptance checks passed",
+   "revision": 55
+  },
   "review-1:review/conformance#1": {
    "at": "2026-11-15T03:48:07.251367Z",
    "controller": "rules_controller",
@@ -632,13 +709,60 @@
    "at": "2026-11-15T04:19:29.827377Z",
    "event": "gate review/approval approve by James Dixson",
    "revision": 49
+  },
+  {
+   "at": "2026-11-15T04:21:57.293177Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 50
+  },
+  {
+   "at": "2026-11-15T04:21:57.482699Z",
+   "event": "claim",
+   "revision": 51
+  },
+  {
+   "at": "2026-11-15T04:48:26.879608Z",
+   "event": "result submitted for product:lifecycle-safety#1",
+   "revision": 53
+  },
+  {
+   "at": "2026-11-15T04:48:32.026723Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 54
+  },
+  {
+   "at": "2026-11-15T04:48:32.211918Z",
+   "event": "decision for product:lifecycle-safety#1",
+   "revision": 55
+  },
+  {
+   "at": "2026-11-15T04:48:32.348986Z",
+   "event": "claim",
+   "revision": 56
   }
  ],
- "locked_digest": null,
- "observations": [],
+ "locked_digest": "c44fc3203fb9bff5d77b96eecb5a4c2c58bd56bb9752bf918be4a40bb6337e70",
+ "observations": [
+  {
+   "at": "2026-11-15T04:21:57.292881Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
+  },
+  {
+   "at": "2026-11-15T04:48:32.026270Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
+  }
+ ],
  "plan_id": "supervised-execution",
  "planning": null,
- "revision": 49,
+ "revision": 57,
  "runs": {
   "product": {
    "created_at": "2026-11-15T04:19:29.827282Z",
@@ -697,14 +821,18 @@
      "state": "pending"
     },
     "lifecycle-safety": {
-     "attempts": [],
+     "attempts": [
+      "product:lifecycle-safety#1"
+     ],
      "cycles": 0,
-     "state": "pending"
+     "state": "succeeded"
     },
     "planning-inputs": {
-     "attempts": [],
+     "attempts": [
+      "product:planning-inputs#1"
+     ],
      "cycles": 0,
-     "state": "pending"
+     "state": "running"
     },
     "progress-events": {
      "attempts": [],
