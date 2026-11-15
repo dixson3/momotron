@@ -1,0 +1,93 @@
+schema_version: 1
+id: supervised-live
+type: Process
+okf_spec: MOMOTRON-PROCESS
+version: 1.0.0
+kind: general
+title: Human-authorized live evaluation
+description: 'Outcome-bearing human authorization: reject skips all live work. Approval
+  does not imply rollout.'
+nodes:
+- id: start
+  type: start
+- id: authorize-live
+  title: Human authorization for bounded live model trials
+  type: gate
+  outcomes:
+  - approve
+  - reject
+  description: Operator chooses provider/full model ID, confirms credentials and approves
+    disposable fixtures plus prompt/time/cost limits per contract section 8. Proposed ceilings
+    are 24 total prompts and 45 minutes including smoke, workers, controller and retries;
+    lower operator limits win. No automatic extension or fabricated scope/approval answers.
+    Reject ends the trial path.
+- id: evaluate
+  title: Run bounded planning smoke and three-policy comparison
+  type: task
+  description: Only after explicit gate approval, use section 8 and the tested harness.
+    Record authorization, acknowledged model, actual lifecycle events, prompts/usage, elapsed
+    time and logs. Run a live planning smoke to final approval without product execution
+    and collect real operator decisions. Compare three policies on two matched multi-node
+    disposable fixtures within remaining budget. Write trial.json per evidence-format.md
+    with PASS/FAIL/INCONCLUSIVE, including NOT_RUN arms when budget/authority is unavailable.
+    Never claim improvement from a single uncontrolled run. A valid failed/inconclusive
+    experiment is evidence for the human decision, not adoption approval. Obey the durable
+    authorization-scoped reservation/deadline and child-gate pause interface in contract
+    section 8. Use /2 evidence; all six fixture slots exist even if NOT_RUN. Preserve and
+    recover reporting without repeating live calls.
+  executor:
+    kind: agent
+    role: agents/evaluator.md
+    cwd: repo
+  rework:
+    max_cycles: 1
+  checks:
+  - name: trial-harness
+    argv:
+    - uv
+    - run
+    - pytest
+    - -q
+    - tests/test_trial_harness.py
+    timeout: 600
+  - name: trial-evidence
+    argv:
+    - uv
+    - run
+    - python
+    - '{bundle}/plan-assets/check-evidence.py'
+    - trial
+    - '{artifacts}/trial.json'
+    - '{packet}'
+    timeout: 60
+  outputs:
+  - live-comparison-evidence
+- id: rollout
+  title: Human decision on session policy adoption
+  type: gate
+  outcomes:
+  - approve
+  - reject
+  description: Review independent acceptance and actual trial evidence. Approve documents
+    the selected policy and limitations; reject retains compatible defaults. Neither outcome
+    pushes/publishes code or enables settings globally. Inconclusive trials are not evidence
+    to change defaults.
+- id: end
+  type: end
+edges:
+- from: start
+  to: authorize-live
+- from: authorize-live
+  to: evaluate
+  outcome: approve
+- from: authorize-live
+  to: end
+  outcome: reject
+- from: evaluate
+  to: rollout
+- from: rollout
+  to: end
+  outcome: approve
+- from: rollout
+  to: end
+  outcome: reject

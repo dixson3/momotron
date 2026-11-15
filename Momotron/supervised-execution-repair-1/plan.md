@@ -1,0 +1,26 @@
+# Supervised execution — repair successor 1
+
+Status: **draft successor; requires review and approval before execution.**
+
+Predecessor `supervised-execution` (digest `c44fc320…`) completed `lifecycle-safety`,
+`planning-inputs` and `adapter-identity`, then failed independent `safety-acceptance` on two
+medium findings (F1 publication-conflict refusal for cancel/revise/adopt; F2 acpx cancel
+signalling an unverified pid) and one low (F3 status host check). The predecessor is immutable
+blocked history; its evidence is provenance under [references/predecessor/](references/predecessor/).
+
+## Changes from the predecessor definition
+
+| Change | Reason |
+| --- | --- |
+| The three implemented safety tasks are replaced by one `safety-repair` task | Their code is already in the checkout; only F1–F3 need work ([repair contract](plan-assets/repair-contract.md)) |
+| `safety-acceptance` depends on `safety-repair` and must review all of contract sections 1–3 | Fresh verdict on the whole safety area, not only the repairs |
+| Acceptance reviewers get `allowed_operations: [read-bundle, write-artifacts]` | Predecessor observation: reviewers inherited `edit-working-dir` |
+| Criteria C1–C3 trace to `safety-repair` instead of the replaced tasks | Keeps every criterion traced to an existing step |
+
+All remaining tasks (`progress-events` through `final-acceptance`), their checks, the
+execution contract and the `supervised-live` evaluation process with its authorize-live and
+rollout gates are unchanged. Live trial and rollout remain unauthorized.
+
+The schema's minimum rework budget is 1, so the one-attempt rule for acceptance nodes is
+enforced by the executing session: a failed acceptance is submitted and blocked, never
+re-dispatched, and a failure of this successor's acceptance stops for the operator.

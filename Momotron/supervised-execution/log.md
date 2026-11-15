@@ -2,6 +2,7 @@
 
 Newest first.
 
+- 2026-11-15T15:08:13.737199Z successor `supervised-execution-repair-1` created at supervised-execution-repair-1
 - 2026-11-15T04:19:29.829381Z approved by James Dixson at digest c44fc3203fb9 (run review-3)
 - 2026-11-15T04:10:43.015991Z review run `review-3` started by James Dixson for digest c44fc3203fb9
 - 2026-11-15T04:10:42.746579Z froze 2 process(es): planning-review, supervised-live; review process `planning-review`
