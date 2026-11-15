@@ -1,0 +1,48 @@
+schema_version: 1
+id: planning-with-research
+type: Process
+okf_spec: MOMOTRON-PROCESS
+version: 1.0.0
+kind: planning
+title: Planning with research
+description: Scope, then a cited research subprocess that informs the draft, then draft, publish and review.
+parameters:
+  research_question:
+    type: string
+    required: true
+    description: Question the research answers before drafting.
+  min_sources:
+    type: integer
+    default: 2
+    description: Minimum cited sources.
+nodes:
+- id: start
+  type: start
+- id: scope
+  type: subprocess
+  process: planning-scope
+- id: research
+  type: subprocess
+  process: research
+  params:
+    question: ${research_question}
+    min_sources: ${min_sources}
+- id: draft
+  type: subprocess
+  process: planning-draft
+- id: review
+  type: subprocess
+  process: planning-review-handoff
+- id: end
+  type: end
+edges:
+- from: start
+  to: scope
+- from: scope
+  to: research
+- from: research
+  to: draft
+- from: draft
+  to: review
+- from: review
+  to: end

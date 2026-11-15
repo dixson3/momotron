@@ -1,0 +1,68 @@
+schema_version: 1
+id: research
+type: Process
+okf_spec: MOMOTRON-PROCESS
+version: 1.0.0
+kind: general
+title: Research
+description: >-
+  Retrieve sources, assess and triangulate them, synthesize, critique, optionally refine, and
+  package a cited report. Inserted into a plan as a `process` step; never run standalone.
+parameters:
+  question: {type: string, required: true, description: The research question.}
+  min_sources: {type: integer, default: 3, description: Minimum independent sources to cite.}
+outputs: [report]
+nodes:
+  - id: start
+    type: start
+  - id: retrieve
+    type: task
+    title: Retrieve sources
+    executor: {kind: agent, role: agents/retriever.md}
+    outputs: [sources]
+    rework: {max_cycles: 2}
+  - id: assess
+    type: task
+    title: Assess and triangulate sources
+    executor: {kind: agent, role: agents/assessor.md}
+    outputs: [assessed-sources]
+  - id: synthesize
+    type: task
+    title: Synthesize findings
+    executor: {kind: agent, role: agents/synthesizer.md}
+    outputs: [draft]
+  - id: critique
+    type: task
+    title: Critique the synthesis
+    description: Set outputs.route to "accept" or "refine".
+    executor: {kind: agent, role: agents/critic.md}
+  - id: sufficient
+    type: gateway
+    title: Sufficient?
+    outcomes: [accept, refine]
+    default: refine
+  - id: refine
+    type: task
+    title: Refine the draft
+    executor: {kind: agent, role: agents/refiner.md}
+    rework: {max_cycles: 2}
+  - id: package
+    type: task
+    title: Package the cited report
+    executor: {kind: agent, role: agents/packager.md}
+    outputs: [report]
+    checks:
+      - name: citations
+        argv: ["{python}", "{process}/scripts/check_citations.py", "{artifacts}", "{param:min_sources}"]
+  - id: end
+    type: end
+edges:
+  - {from: start, to: retrieve}
+  - {from: retrieve, to: assess}
+  - {from: assess, to: synthesize}
+  - {from: synthesize, to: critique}
+  - {from: critique, to: sufficient}
+  - {from: sufficient, to: package, outcome: accept}
+  - {from: sufficient, to: refine, outcome: refine}
+  - {from: refine, to: package}
+  - {from: package, to: end}

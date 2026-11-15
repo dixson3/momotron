@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {},
+    "plans_root": {},
+    "review_process": {},
+    "default_adapter": {},
+    "controller": {},
+    "command_adapter": {},
+    "advisor": {},
+    "acpx": {},
+    "processes": {},
+    "max_review_cycles": {},
+    "planning_process": {},
+    "revision_process": {},
+    "max_revision_rounds": {}
+  },
+  "required": []
+}

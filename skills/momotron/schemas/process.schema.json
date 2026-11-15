@@ -1,0 +1,152 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string"
+    },
+    "type": {
+      "const": "Process"
+    },
+    "okf_spec": {
+      "const": "MOMOTRON-PROCESS"
+    },
+    "version": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "general",
+        "review",
+        "planning"
+      ]
+    },
+    "parameters": {
+      "type": "object"
+    },
+    "inputs": {
+      "type": "array"
+    },
+    "outputs": {
+      "type": "array"
+    },
+    "approval_gate": {
+      "type": "string"
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {},
+          "type": {
+            "enum": [
+              "start",
+              "end",
+              "task",
+              "subprocess",
+              "gateway",
+              "gate"
+            ]
+          },
+          "title": {},
+          "description": {},
+          "executor": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "role"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "agent"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "argv"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "script"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "op"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "builtin"
+                  },
+                  "op": {
+                    "enum": [
+                      "publish-candidate",
+                      "review-candidate"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "process": {},
+          "params": {},
+          "outcomes": {},
+          "default": {},
+          "rework": {},
+          "checks": {},
+          "outputs": {},
+          "inputs": {},
+          "phase": {
+            "enum": [
+              "planning",
+              "review",
+              "product"
+            ]
+          },
+          "candidate": {
+            "enum": [
+              "stage"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "type"
+        ]
+      }
+    },
+    "edges": {
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "id",
+    "type",
+    "okf_spec",
+    "version",
+    "title",
+    "nodes",
+    "edges"
+  ]
+}

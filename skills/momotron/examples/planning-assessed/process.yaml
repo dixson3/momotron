@@ -1,0 +1,28 @@
+schema_version: 1
+id: planning-assessed
+type: Process
+okf_spec: MOMOTRON-PROCESS
+version: 1.0.0
+kind: planning
+title: Planning with a pre-draft assessment
+description: >-
+  Wrapper example: reuses the built-in planning components by id and inserts a risk
+  assessment between scope and drafting. Its id differs from every base it references, so
+  freezing resolves it without a recursive reference.
+nodes:
+  - {id: start, type: start}
+  - {id: scope, type: subprocess, process: planning-scope}
+  - id: assess
+    type: task
+    title: Assess risks before drafting
+    executor: {kind: agent, role: agents/assessor.md}
+    outputs: [references/assessment.md]
+  - {id: draft, type: subprocess, process: planning-draft}
+  - {id: review, type: subprocess, process: planning-review-handoff}
+  - {id: end, type: end}
+edges:
+  - {from: start, to: scope}
+  - {from: scope, to: assess}
+  - {from: assess, to: draft}
+  - {from: draft, to: review}
+  - {from: review, to: end}

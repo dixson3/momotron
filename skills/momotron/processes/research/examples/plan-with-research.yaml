@@ -1,0 +1,27 @@
+schema_version: 1
+id: example-research-plan
+type: Plan
+okf_spec: MOMOTRON-PLAN
+title: Choose a storage engine
+objective: Pick a storage engine for the event log, with cited evidence.
+review_process: planning-review
+epics:
+  - {id: e1, title: Decide}
+steps:
+  - id: research
+    epic: e1
+    title: Research candidate engines
+    type: process
+    process: research
+    params: {question: "Which embedded storage engines suit an append-heavy event log?", min_sources: 3}
+  - id: decide
+    epic: e1
+    title: Write the decision record
+    type: task
+    description: Write a decision record grounded in the research report.
+    depends_on: [research]
+    executor: {kind: agent, role: worker}
+    checks:
+      - {argv: ["test", "-s", "{artifacts}/decision.md"]}
+criteria:
+  - {id: c1, text: Decision cites the research report, verified_by: [decide]}
