@@ -98,6 +98,14 @@ steps:
     - tests/test_adapters.py
     - tests/test_runner.py
     timeout: 600
+  - name: checker-selftest
+    argv:
+    - uv
+    - run
+    - python
+    - '{bundle}/plan-assets/check-repair-selftest.py'
+    - '{bundle}'
+    timeout: 120
   - name: repair-evidence
     argv:
     - uv
@@ -438,6 +446,7 @@ criteria:
   text: Planning supports pre-draft target bindings and verbatim requests with consistent worker permissions.
   verified_by:
   - safety-acceptance
+  - final-acceptance
 - id: C3
   text: Session identity is collision-safe and effective model selection is acknowledged and inspectable.
   verified_by:

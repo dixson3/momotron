@@ -61,7 +61,8 @@ Mechanically checked by `plan-assets/check-repair.py repair <artifact_dir> <bund
 - `tree-baseline.txt`: `sha256  path` lines (`shasum -a 256` format, repository-relative paths)
   taken before any edit, covering at least every path in
   `references/predecessor/failed-safety-acceptance/tree-identity.txt` (the checker enforces
-  this), followed by a note listing any hash that differs from that file. Unexplained drift from
+  this; only lines beginning with a 64-hex sha256 are read, so tool-version and commit lines
+  are ignored), followed by a note listing any hash that differs from that file. Unexplained drift from
   the reviewed tree is reported in the checkpoint, not silently absorbed.
 - `baseline-probes.log` (before editing) and `post-probes.log` (after the repair): for each of
   `probe_conflict.py`, `probe_conflict_revise.py`, `probe_conflict_followup.py` and
@@ -73,7 +74,20 @@ Mechanically checked by `plan-assets/check-repair.py repair <artifact_dir> <bund
   `<label>: refused …` line for each of adopt, cancel and revise, the unrelated process
   `alive`, and the `cancel() result:` line containing `'signalled': False`. Adapt only probe
   harness details (imports, fixture helpers), never the scenario or these output lines.
+  Wrapping a post-fix call in a probe's existing `try_` reporting helper, so that a refusal
+  prints `<label>: refused <code>` instead of raising, is an allowed harness change; the
+  scenario order and the asserted output lines stay the same.
 - F3 has no probe; its evidence is the named test below.
+- `plan-assets/check-repair-selftest.py <bundle>` runs as a check: it builds fixtures from the
+  predecessor's real files and requires the checker's positive cases (including a plain
+  `shasum` tree baseline) to pass and its negative cases to fail.
+
+Known drift (review-3 RT3-2): after the predecessor review ended, `planning.py`,
+`tests/test_planning_inputs.py`, `tests/test_acpx_sessions.py` and `tests/test_adapters.py`
+were rewritten (2026-11-14 21:24:56) and are now `ruff format` clean, which points to a
+formatter run; equivalence to the reviewed bytes cannot be proven. `safety-repair` lists the
+differing hashes in `tree-baseline.txt`, and `safety-acceptance` reviews the current files,
+not the predecessor's hashes, and records the drift it examined in `coverage`.
 
 The task's checks run these regression tests by node ID, so each must exist and pass:
 

@@ -22,6 +22,7 @@ REFUSED = re.compile(r"^\s*(adopt|cancel|revise): refused\b", re.M)
 VICTIM = re.compile(r"^unrelated local process after cancel: (.*)$", re.M)
 CANCEL_RESULT = re.compile(r"^cancel\(\) result: (.*)$", re.M)
 EXIT = re.compile(r"exit_code: (-?\d+)")
+SHA_LINE = re.compile(r"^[0-9a-f]{64}[ \t]+\*?(\S.*)$", re.M)
 FINDINGS = ("F1", "F2", "F3")
 SECTIONS = ("section-1", "section-2", "section-3")
 
@@ -71,11 +72,17 @@ def repaired(outputs, name):
     require(results and all("'signalled': False" in r for r in results), f"{name}: cancel did not report signalled False")
 
 
+def hashed_paths(text):
+    """Paths from `shasum -a 256` lines only; metadata lines (tool versions, commit IDs, notes)
+    are ignored."""
+    return [m.group(1).strip() for m in SHA_LINE.finditer(text)]
+
+
 def repair(artifacts, bundle):
     ident = bundle / "references/predecessor/failed-safety-acceptance/tree-identity.txt"
-    expected = [ln.split(None, 1)[1].strip() for ln in read(ident).splitlines() if len(ln.split(None, 1)) == 2]
-    baseline = read(artifacts / "tree-baseline.txt")
-    listed = {ln.split(None, 1)[1].strip() for ln in baseline.splitlines() if len(ln.split(None, 1)) == 2}
+    expected = hashed_paths(read(ident))
+    require(expected, "tree-identity.txt lists no hashed files")
+    listed = set(hashed_paths(read(artifacts / "tree-baseline.txt")))
     missing = [p for p in expected if p not in listed]
     require(not missing, f"tree-baseline.txt lacks reviewed files: {missing[:5]}")
     defect_reproduced(sections(read(artifacts / "baseline-probes.log"), "baseline-probes.log"), "baseline")
