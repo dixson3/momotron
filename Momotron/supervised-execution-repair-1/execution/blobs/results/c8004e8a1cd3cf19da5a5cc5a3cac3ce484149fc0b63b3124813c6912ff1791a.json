@@ -1,0 +1,8 @@
+{
+ "artifacts": [],
+ "outputs": {
+  "request": "reviews/revision-request-review-2.md"
+ },
+ "status": "succeeded",
+ "summary": "Recorded definition changes for RT2-1..RT2-8 (6 requiring changes, 2 documented limits)."
+}

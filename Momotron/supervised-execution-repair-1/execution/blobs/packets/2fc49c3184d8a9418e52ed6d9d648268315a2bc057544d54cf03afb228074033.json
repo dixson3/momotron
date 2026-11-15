@@ -1,0 +1,174 @@
+{
+ "allowed_operations": [
+  "read-bundle",
+  "write-reviews"
+ ],
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/review-2@review~verdict#1/artifacts",
+ "attempt": "review-2:review/verdict#1",
+ "bindings": {},
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1",
+ "checks": [],
+ "definition_digest": "56326952052a27933599572c6d3f0b961746df38bf97fc9f0f9bfe7f96c14d82",
+ "dependency_outputs": {
+  "review/conformance": {
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/review-2@review~conformance#1/artifacts",
+   "artifacts": [
+    "reviews/conformance-20261115T151837419303Z.md"
+   ],
+   "outputs": {
+    "concerns": [],
+    "review": "reviews/conformance-20261115T151837419303Z.md",
+    "route": "pass"
+   },
+   "state": "succeeded",
+   "summary": "0 concern(s); verdict pass"
+  },
+  "review/red-team": {
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/review-2@review~red-team#1/artifacts",
+   "artifacts": [
+    "reviews/red-team-review-2-1.md"
+   ],
+   "outputs": {
+    "concerns": [
+     {
+      "evidence": "repair-contract.md 'Evidence required from safety-acceptance' vs check-evidence.py review mode severity rule (steps[safety-acceptance].checks[independent-evidence]); predecessor acceptance.json F1/F2 severity medium; fixture acc1",
+      "id": "RT2-1",
+      "resolution": "Specify the record shape: residual severity (info once resolved) plus a separate predecessor_severity field, with a JSON example",
+      "severity": "high"
+     },
+     {
+      "evidence": "check-repair.py acceptance(): any argv containing 'probe' with exit 0; predecessor probes exit 0 in the defect state; fixtures acc2/acc3",
+      "id": "RT2-2",
+      "resolution": "Require all four probe checks with logs and apply the repair() post-log rules to them",
+      "severity": "medium"
+     },
+     {
+      "evidence": "check-repair.py repair(): F1 post check is absence-only; crashed/import-failing probes pass (fixture C1); the probes import repair-touched test helpers",
+      "id": "RT2-3",
+      "resolution": "Require refused lines for adopt/cancel/revise, the probe exit lines, and signalled false in cancel() result",
+      "severity": "medium"
+     },
+     {
+      "evidence": "check-repair.py VICTIM substring 'KILLED' matches 'NOT KILLED' (fixture C2)",
+      "id": "RT2-4",
+      "resolution": "Match 'KILLED rc=' or fix the wording",
+      "severity": "low"
+     },
+     {
+      "evidence": "check-repair.py repair() only checks tree-baseline.txt exists; the contract claims a comparison with tree-identity.txt",
+      "id": "RT2-5",
+      "resolution": "Check the comparison mechanically or reword the contract",
+      "severity": "low"
+     },
+     {
+      "evidence": "check-repair.py acceptance(): coverage is any non-empty string; disposition only needs the prefix 'resolved' (fixture acc3)",
+      "id": "RT2-6",
+      "resolution": "Accept as structural or require named probes/tests in coverage",
+      "severity": "low"
+     },
+     {
+      "evidence": "No F3 before/after probe evidence at safety-repair; only the named test",
+      "id": "RT2-7",
+      "resolution": "Add a status() line to the probe run or accept the named test",
+      "severity": "low"
+     },
+     {
+      "evidence": "steps[safety-acceptance].executor cwd repo without edit-working-dir; pytest/probes write caches into the checkout",
+      "id": "RT2-8",
+      "resolution": "Use PYTHONDONTWRITEBYTECODE=1 and -p no:cacheprovider, or exempt caches",
+      "severity": "low"
+     }
+    ],
+    "review": "reviews/red-team-review-2-1.md",
+    "route": "revise"
+   },
+   "state": "succeeded",
+   "summary": "Red-team review-2 #1: route revise. 1 high, 2 medium, 5 low. High: check-evidence.py review rejects any medium/high finding regardless of disposition, while repair-contract requires F1/F2 records (predecessor severity medium); a correct acceptance can fail spuriously under the one-attempt stop policy. Remaining tasks, criteria text, contract, evidence format, processes and live gates are unchanged from the predecessor; reviewer permissions are correct; no scope expansion."
+  }
+ },
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Write permissions are exactly those in write_scope (allowed destinations; protected paths stay read-only), and never resolve a human gate.",
+ "node": {
+  "description": "",
+  "id": "review/verdict",
+  "inputs": [],
+  "kind": "gateway",
+  "outcomes": [
+   "pass",
+   "revise"
+  ],
+  "outputs": [],
+  "params": {},
+  "process": "planning-review",
+  "source": {
+   "node": "verdict",
+   "process": "planning-review"
+  },
+  "title": "Verdict"
+ },
+ "objective": "Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in bounded group/role sessions with a runner-validated advisory controller.",
+ "permissions": "You may write only these destinations:\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/review-2@review~verdict#1/result.json \u2014 result JSON (this attempt)\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/review-2@review~verdict#1/artifacts/ \u2014 files you produce (this attempt)\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/reviews/ \u2014 bundle reviews\nThese are the only paths under execution/ you may write. Everything below stays read-only, even where it lies inside an allowed directory:\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/plan.yaml\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/plan-assets/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/processes/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/planning/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/state.json\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/blobs/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/ (every other attempt, and this attempt's packet.json)\nNever resolve a human gate or invent operator evidence.",
+ "phase": "review",
+ "plan_id": "supervised-execution-repair-1",
+ "process_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/processes/planning-review",
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/review-2@review~verdict#1/result.json",
+ "result_schema": {
+  "additionalProperties": false,
+  "properties": {
+   "artifacts": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "status"
+  ],
+  "type": "object"
+ },
+ "role": {
+  "path": null,
+  "text": null
+ },
+ "run": "review-2",
+ "run_kind": "review",
+ "schema": "momotron-packet/1",
+ "working_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1",
+ "write_scope": {
+  "allowed": [
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/review-2@review~verdict#1/result.json",
+    "what": "result JSON (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/review-2@review~verdict#1/artifacts/",
+    "what": "files you produce (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/reviews/",
+    "what": "bundle reviews"
+   }
+  ],
+  "protected": [
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/plan.yaml",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/plan-assets/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/processes/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/planning/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/state.json",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/blobs/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/ (every other attempt, and this attempt's packet.json)"
+  ]
+ }
+}
