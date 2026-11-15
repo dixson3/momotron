@@ -1,0 +1,34 @@
+{
+ "artifacts": [
+  "reviews/red-team-review-6-1.md"
+ ],
+ "outputs": {
+  "concerns": [
+   {
+    "class": "NONBLOCKING",
+    "evidence": "plan.yaml safety-acceptance.description; application tree untracked in git so no git diff of the patch",
+    "fix": "optional: safety-repair saves a diff of touched files in its artifacts",
+    "id": "RT6-1",
+    "severity": "low"
+   },
+   {
+    "class": "NONBLOCKING",
+    "evidence": "plan-assets/deferred-live-cases.md L1-L3/L6 not referenced by frozen processes/supervised-live evaluator or integration.description",
+    "fix": "optional: integration harness emits L1-L6 rows; else operator checks at authorize-live/rollout",
+    "id": "RT6-2",
+    "severity": "low"
+   },
+   {
+    "class": "DEFERRED",
+    "evidence": "repair-contract.md F2 fingerprint (process start time) portability macOS/Linux",
+    "fix": "named later checks: final-acceptance supported-platform checks and live cases L1/L2",
+    "id": "RT6-3",
+    "severity": "low"
+   }
+  ],
+  "review": "reviews/red-team-review-6-1.md",
+  "route": "pass"
+ },
+ "status": "succeeded",
+ "summary": "Red-team review 6: no BLOCKING finding. A correct repair can satisfy safety-repair and safety-acceptance (ruff exclusion resolves RT5-1; check-evidence review severities match the policy mapping). No credible path for ordinary execution to accept F1-F3 unfixed. Original tasks, criteria C1-C8, and the authorize-live and rollout gates are retained unchanged. The review-policy task is bounded and testable. 2 NONBLOCKING, 1 DEFERRED."
+}
