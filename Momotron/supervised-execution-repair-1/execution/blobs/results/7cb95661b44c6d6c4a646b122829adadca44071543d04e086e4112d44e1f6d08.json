@@ -1,0 +1,14 @@
+{
+ "artifacts": [
+  "artifacts/checkpoint.md",
+  "artifacts/check-deterministic-supervisor.log",
+  "artifacts/full-suite.log",
+  "artifacts/ruff.log"
+ ],
+ "outputs": {
+  "full_suite": "333 passed",
+  "supervisor-checkpoint": "artifacts/checkpoint.md"
+ },
+ "status": "succeeded",
+ "summary": "Foreground deterministic supervisor (REQ-MOMO-016): fenced lease, health classification from progress clocks with injectable clock, idempotent revision-checked actions (report/request-checkpoint/escalate), observe default, stop/resume, never dispatches/cancels/retries. Check 27 passed, full suite 333 passed, ruff clean."
+}

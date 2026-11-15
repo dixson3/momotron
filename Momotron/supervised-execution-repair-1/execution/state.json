@@ -13,6 +13,24 @@
   }
  ],
  "attempts": {
+  "product:bounded-sessions#1": {
+   "adapter": "current",
+   "claimant": "run:current",
+   "claimed_at": "2026-11-15T17:43:40.696629Z",
+   "decision": null,
+   "id": "product:bounded-sessions#1",
+   "n": 1,
+   "node": "bounded-sessions",
+   "packet": "execution/blobs/packets/748bdb2d536d4baa21aecbdf8345f431a36db6ed911b178d104db03452a0d0db.json",
+   "receipt": {
+    "adapter": "current",
+    "phase": "handed-off",
+    "recorded_at": "2026-11-15T17:43:40.817930Z"
+   },
+   "result": null,
+   "run": "product",
+   "state": "running"
+  },
   "product:progress-events#1": {
    "adapter": "current",
    "checks": [
@@ -244,9 +262,35 @@
   },
   "product:supervisor#1": {
    "adapter": "current",
+   "checks": [
+    {
+     "argv": [
+      "uv",
+      "run",
+      "pytest",
+      "-q",
+      "tests/test_supervisor.py",
+      "tests/test_progress.py"
+     ],
+     "exit": 0,
+     "name": "deterministic-supervisor",
+     "output": "...........................                                              [100%]\n27 passed in 4.18s\n",
+     "passed": true
+    }
+   ],
    "claimant": "run:current",
    "claimed_at": "2026-11-15T17:35:58.658297Z",
-   "decision": null,
+   "decision": {
+    "at": "2026-11-15T17:43:40.609952Z",
+    "controller": "rules_controller",
+    "decision": "accept",
+    "effect": "succeeded",
+    "evidence": [
+     "deterministic-supervisor: exit 0"
+    ],
+    "reason": "worker succeeded and all acceptance checks passed",
+    "revision": 125
+   },
    "id": "product:supervisor#1",
    "n": 1,
    "node": "supervisor",
@@ -256,9 +300,9 @@
     "phase": "handed-off",
     "recorded_at": "2026-11-15T17:35:58.769400Z"
    },
-   "result": null,
+   "result": "execution/blobs/results/7cb95661b44c6d6c4a646b122829adadca44071543d04e086e4112d44e1f6d08.json",
    "run": "product",
-   "state": "running"
+   "state": "decided"
   },
   "review-1:review/conformance#1": {
    "adapter": "internal",
@@ -926,6 +970,17 @@
    ],
    "reason": "worker succeeded and all acceptance checks passed",
    "revision": 103
+  },
+  "product:supervisor#1": {
+   "at": "2026-11-15T17:43:40.609952Z",
+   "controller": "rules_controller",
+   "decision": "accept",
+   "effect": "succeeded",
+   "evidence": [
+    "deterministic-supervisor: exit 0"
+   ],
+   "reason": "worker succeeded and all acceptance checks passed",
+   "revision": 125
   },
   "review-1:review/conformance#1": {
    "at": "2026-11-15T15:12:03.466929Z",
@@ -1634,6 +1689,31 @@
    "at": "2026-11-15T17:35:58.752921Z",
    "event": "claim",
    "revision": 120
+  },
+  {
+   "at": "2026-11-15T17:43:35.605596Z",
+   "event": "progress checkpoint for product:supervisor#1",
+   "revision": 122
+  },
+  {
+   "at": "2026-11-15T17:43:40.234956Z",
+   "event": "result submitted for product:supervisor#1",
+   "revision": 123
+  },
+  {
+   "at": "2026-11-15T17:43:40.435413Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 124
+  },
+  {
+   "at": "2026-11-15T17:43:40.610022Z",
+   "event": "decision for product:supervisor#1",
+   "revision": 125
+  },
+  {
+   "at": "2026-11-15T17:43:40.801688Z",
+   "event": "claim",
+   "revision": 126
   }
  ],
  "locked_digest": "47dd6999c8dbc42f2d24d80bbccfa3309854d181cb28d48134181593dbb563de",
@@ -1672,6 +1752,14 @@
   },
   {
    "at": "2026-11-15T17:35:58.391597Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
+  },
+  {
+   "at": "2026-11-15T17:43:40.435014Z",
    "bindings": {
     "repo": "/Users/james/workspace/dixson3/momotron"
    },
@@ -1740,9 +1828,68 @@
      "durable-progress"
     ]
    }
+  },
+  "product:supervisor#1": {
+   "archives": [],
+   "asserted": {
+    "at": "2026-11-15T17:43:35.605242Z",
+    "kind": "checkpoint",
+    "name": null,
+    "seq": 1
+   },
+   "event_ids": [
+    "checkpoint-1"
+   ],
+   "events": [
+    {
+     "at": "2026-11-15T17:43:35.605242Z",
+     "data": {
+      "artifact": "checkpoint.md",
+      "message": "supervisor implemented; check 27, suite 333, ruff clean"
+     },
+     "event_id": "checkpoint-1",
+     "fingerprint": "9e1c6000284984cf38c2e814bcd6104adf5357ea63a397c0094f0b11b6e6467f",
+     "kind": "checkpoint",
+     "seq": 1,
+     "source": "worker",
+     "verified": {
+      "artifact": "checkpoint.md",
+      "sha256": "fd1c71b6b068d7b49416d15ae3718addee303bd3e18c6bcb0b29cafbc3c387ec"
+     }
+    },
+    {
+     "at": "2026-11-15T17:43:40.234461Z",
+     "data": {
+      "checks": [
+       {
+        "exit": 0,
+        "name": "deterministic-supervisor",
+        "passed": true
+       }
+      ]
+     },
+     "kind": "check-result",
+     "seq": null,
+     "source": "runner"
+    }
+   ],
+   "heartbeats": 0,
+   "liveness": {
+    "at": "2026-11-15T17:43:35.605242Z",
+    "kind": "checkpoint",
+    "seq": 1
+   },
+   "seq": 1,
+   "verified": {
+    "at": "2026-11-15T17:43:40.234461Z",
+    "by": "runner-checks",
+    "checks": [
+     "deterministic-supervisor"
+    ]
+   }
   }
  },
- "revision": 121,
+ "revision": 127,
  "runs": {
   "product": {
    "created_at": "2026-11-15T16:56:32.561819Z",
@@ -1756,9 +1903,11 @@
      "state": "pending"
     },
     "bounded-sessions": {
-     "attempts": [],
+     "attempts": [
+      "product:bounded-sessions#1"
+     ],
      "cycles": 0,
-     "state": "pending"
+     "state": "running"
     },
     "evaluation/authorize-live": {
      "attempts": [],
@@ -1828,7 +1977,7 @@
       "product:supervisor#1"
      ],
      "cycles": 0,
-     "state": "running"
+     "state": "succeeded"
     }
    },
    "process_digest": null,

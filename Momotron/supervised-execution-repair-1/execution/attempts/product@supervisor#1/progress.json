@@ -1,0 +1,44 @@
+{
+ "checkpoint_requested": null,
+ "attempt": "product:supervisor#1",
+ "state": "running",
+ "seq": 1,
+ "liveness": {
+  "at": "2026-11-15T17:43:35.605242Z",
+  "kind": "checkpoint",
+  "seq": 1
+ },
+ "asserted": {
+  "at": "2026-11-15T17:43:35.605242Z",
+  "kind": "checkpoint",
+  "name": null,
+  "seq": 1
+ },
+ "verified": {
+  "artifact": "checkpoint.md",
+  "at": "2026-11-15T17:43:35.605242Z",
+  "by": "artifact",
+  "seq": 1,
+  "sha256": "fd1c71b6b068d7b49416d15ae3718addee303bd3e18c6bcb0b29cafbc3c387ec"
+ },
+ "heartbeats": 0,
+ "events": [
+  {
+   "at": "2026-11-15T17:43:35.605242Z",
+   "data": {
+    "artifact": "checkpoint.md",
+    "message": "supervisor implemented; check 27, suite 333, ruff clean"
+   },
+   "event_id": "checkpoint-1",
+   "kind": "checkpoint",
+   "seq": 1,
+   "source": "worker",
+   "verified": {
+    "artifact": "checkpoint.md",
+    "sha256": "fd1c71b6b068d7b49416d15ae3718addee303bd3e18c6bcb0b29cafbc3c387ec"
+   }
+  }
+ ],
+ "events_inline": 1,
+ "archives": []
+}
