@@ -1,0 +1,17 @@
+{
+ "status": "succeeded",
+ "summary": "Integration (REQ-MOMO-019): status supervision view with evidence source/age, session identity and usage availability; budgeted trial harness (durable authorization, never-refunded reservations, segments, operator-only child decisions, manifest) verified against the frozen live graph and the plan frozen /2 checker; bounded repair successors with human re-scope; two bugs fixed (successor-of-successor crash, view limit 0). Full suite 383 passed, ruff clean. No live calls.",
+ "outputs": {
+  "integration-checkpoint": "artifacts/checkpoint.md",
+  "trial-harness": "skills/momotron/scripts/momotron_lib/trial.py",
+  "full_suite": "383 passed",
+  "limitations": [
+   "no live trial or live acpx/advisor probe"
+  ]
+ },
+ "artifacts": [
+  "artifacts/checkpoint.md",
+  "artifacts/full-suite.log",
+  "artifacts/ruff.log"
+ ]
+}

@@ -1,0 +1,44 @@
+{
+ "checkpoint_requested": null,
+ "attempt": "product:integration#1",
+ "state": "running",
+ "seq": 1,
+ "liveness": {
+  "at": "2026-11-15T18:16:52.359624Z",
+  "kind": "checkpoint",
+  "seq": 1
+ },
+ "asserted": {
+  "at": "2026-11-15T18:16:52.359624Z",
+  "kind": "checkpoint",
+  "name": null,
+  "seq": 1
+ },
+ "verified": {
+  "artifact": "checkpoint.md",
+  "at": "2026-11-15T18:16:52.359624Z",
+  "by": "artifact",
+  "seq": 1,
+  "sha256": "37424aae6ab7a06197125d5d6fcddbb82718a965b88fde72e9109dfdc7b20620"
+ },
+ "heartbeats": 0,
+ "events": [
+  {
+   "at": "2026-11-15T18:16:52.359624Z",
+   "data": {
+    "artifact": "checkpoint.md",
+    "message": "integration and trial harness implemented; suite 383"
+   },
+   "event_id": "checkpoint-1",
+   "kind": "checkpoint",
+   "seq": 1,
+   "source": "worker",
+   "verified": {
+    "artifact": "checkpoint.md",
+    "sha256": "37424aae6ab7a06197125d5d6fcddbb82718a965b88fde72e9109dfdc7b20620"
+   }
+  }
+ ],
+ "events_inline": 1,
+ "archives": []
+}
