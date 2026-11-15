@@ -1,0 +1,126 @@
+{
+ "plan_id": "supervised-execution-repair-1",
+ "locked_digest": "47dd6999c8dbc42f2d24d80bbccfa3309854d181cb28d48134181593dbb563de",
+ "approvals": [
+  {
+   "actor": "James Dixson",
+   "at": "2026-11-15T16:56:32.543140Z",
+   "authority": "designated-gate",
+   "digest": "47dd6999c8dbc42f2d24d80bbccfa3309854d181cb28d48134181593dbb563de",
+   "evidence": "Operator instructions: 'lets fix things so the plan can continue' (create, review, approve and execute repair successor 1) and the 2026-11-15 criteria change ('find a good enough solution ... we are over-fitting'), authorizing approval after one fresh definition review following simplification. Review-6 red-team: pass, no BLOCKING findings. Live-trial and rollout gates remain separate and unauthorized.",
+   "gate": "review/approval",
+   "review_process": "planning-review",
+   "review_process_digest": "86473dcbff13adba4b23692127582deea8e7165ff8e93d66a88231633faf3726",
+   "review_run": "review-6"
+  }
+ ],
+ "runs": {
+  "product": {
+   "kind": "product",
+   "status": "active",
+   "nodes": {
+    "advisory-controller": "succeeded",
+    "bounded-sessions": "succeeded",
+    "evaluation/authorize-live": "pending",
+    "evaluation/end": "pending",
+    "evaluation/evaluate": "pending",
+    "evaluation/rollout": "pending",
+    "evaluation/start": "pending",
+    "final-acceptance": "blocked",
+    "integration": "succeeded",
+    "progress-events": "succeeded",
+    "review-policy": "succeeded",
+    "safety-acceptance": "succeeded",
+    "safety-repair": "succeeded",
+    "supervisor": "succeeded"
+   }
+  },
+  "review-1": {
+   "kind": "review",
+   "status": "superseded",
+   "nodes": {
+    "review/approval": "pending",
+    "review/conformance": "succeeded",
+    "review/end": "pending",
+    "review/portability": "succeeded",
+    "review/red-team": "succeeded",
+    "review/revise": "skipped",
+    "review/start": "succeeded",
+    "review/verdict": "succeeded"
+   }
+  },
+  "review-2": {
+   "kind": "review",
+   "status": "revision-required",
+   "nodes": {
+    "review/approval": "skipped",
+    "review/conformance": "succeeded",
+    "review/end": "succeeded",
+    "review/portability": "skipped",
+    "review/red-team": "succeeded",
+    "review/revise": "succeeded",
+    "review/start": "succeeded",
+    "review/verdict": "succeeded"
+   }
+  },
+  "review-3": {
+   "kind": "review",
+   "status": "revision-required",
+   "nodes": {
+    "review/approval": "skipped",
+    "review/conformance": "succeeded",
+    "review/end": "succeeded",
+    "review/portability": "skipped",
+    "review/red-team": "succeeded",
+    "review/revise": "succeeded",
+    "review/start": "succeeded",
+    "review/verdict": "succeeded"
+   }
+  },
+  "review-4": {
+   "kind": "review",
+   "status": "superseded",
+   "nodes": {
+    "review/approval": "pending",
+    "review/conformance": "succeeded",
+    "review/end": "pending",
+    "review/portability": "succeeded",
+    "review/red-team": "succeeded",
+    "review/revise": "skipped",
+    "review/start": "succeeded",
+    "review/verdict": "succeeded"
+   }
+  },
+  "review-5": {
+   "kind": "review",
+   "status": "revision-required",
+   "nodes": {
+    "review/approval": "skipped",
+    "review/conformance": "succeeded",
+    "review/end": "succeeded",
+    "review/portability": "skipped",
+    "review/red-team": "succeeded",
+    "review/revise": "succeeded",
+    "review/start": "succeeded",
+    "review/verdict": "succeeded"
+   }
+  },
+  "review-6": {
+   "kind": "review",
+   "status": "approved",
+   "nodes": {
+    "review/approval": "succeeded",
+    "review/conformance": "succeeded",
+    "review/end": "succeeded",
+    "review/portability": "succeeded",
+    "review/red-team": "succeeded",
+    "review/revise": "skipped",
+    "review/start": "succeeded",
+    "review/verdict": "succeeded"
+   }
+  }
+ },
+ "planning": null,
+ "copied_at": "2026-11-15T18:36:49.432257Z",
+ "note": "historical evidence only; no result, gate or planning state is reused"
+}

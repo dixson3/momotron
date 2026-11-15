@@ -1,0 +1,85 @@
+{
+ "plan_id": "supervised-execution",
+ "locked_digest": "c44fc3203fb9bff5d77b96eecb5a4c2c58bd56bb9752bf918be4a40bb6337e70",
+ "approvals": [
+  {
+   "actor": "James Dixson",
+   "at": "2026-11-15T04:19:29.800116Z",
+   "authority": "designated-gate",
+   "digest": "c44fc3203fb9bff5d77b96eecb5a4c2c58bd56bb9752bf918be4a40bb6337e70",
+   "evidence": "User instruction: execute the plan using acpx. Approves the reviewed implementation candidate; later live-trial and adoption gates remain separate.",
+   "gate": "review/approval",
+   "review_process": "planning-review",
+   "review_process_digest": "86473dcbff13adba4b23692127582deea8e7165ff8e93d66a88231633faf3726",
+   "review_run": "review-3"
+  }
+ ],
+ "runs": {
+  "product": {
+   "kind": "product",
+   "status": "active",
+   "nodes": {
+    "adapter-identity": "succeeded",
+    "advisory-controller": "pending",
+    "bounded-sessions": "pending",
+    "evaluation/authorize-live": "pending",
+    "evaluation/end": "pending",
+    "evaluation/evaluate": "pending",
+    "evaluation/rollout": "pending",
+    "evaluation/start": "pending",
+    "final-acceptance": "pending",
+    "integration": "pending",
+    "lifecycle-safety": "succeeded",
+    "planning-inputs": "succeeded",
+    "progress-events": "pending",
+    "safety-acceptance": "blocked",
+    "supervisor": "pending"
+   }
+  },
+  "review-1": {
+   "kind": "review",
+   "status": "revision-required",
+   "nodes": {
+    "review/approval": "skipped",
+    "review/conformance": "succeeded",
+    "review/end": "succeeded",
+    "review/portability": "skipped",
+    "review/red-team": "succeeded",
+    "review/revise": "succeeded",
+    "review/start": "succeeded",
+    "review/verdict": "succeeded"
+   }
+  },
+  "review-2": {
+   "kind": "review",
+   "status": "revision-required",
+   "nodes": {
+    "review/approval": "skipped",
+    "review/conformance": "succeeded",
+    "review/end": "succeeded",
+    "review/portability": "skipped",
+    "review/red-team": "succeeded",
+    "review/revise": "succeeded",
+    "review/start": "succeeded",
+    "review/verdict": "succeeded"
+   }
+  },
+  "review-3": {
+   "kind": "review",
+   "status": "approved",
+   "nodes": {
+    "review/approval": "succeeded",
+    "review/conformance": "succeeded",
+    "review/end": "succeeded",
+    "review/portability": "succeeded",
+    "review/red-team": "succeeded",
+    "review/revise": "skipped",
+    "review/start": "succeeded",
+    "review/verdict": "succeeded"
+   }
+  }
+ },
+ "planning": null,
+ "copied_at": "2026-11-15T15:08:13.656265Z",
+ "note": "historical evidence only; no result, gate or planning state is reused"
+}

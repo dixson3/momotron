@@ -1,0 +1,208 @@
+schema_version: 1
+id: supervised-execution-repair-2
+type: Plan
+okf_spec: MOMOTRON-PLAN
+title: Reliable supervised agent execution
+objective: Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in
+  bounded group/role sessions with a runner-validated advisory controller.
+motivation: 'The configurable planning implementation passes its existing suite but fails independent
+  acceptance probes. A persistent implementation session also repeatedly reconstructed context. Fix correctness
+  first, then measure supervised session policies rather than assuming reuse helps. Repair successor 1:
+  the predecessor''s independent safety acceptance failed on two medium findings; this plan repairs them
+  and re-runs fresh acceptance. Repair successor 2: repair-1''s independent final acceptance failed on
+  one blocking advisor-probe defect (B1); this plan repairs it and re-runs fresh final acceptance.'
+review_process: planning-review
+scope:
+  include:
+  - Six confirmed acceptance findings and publication rename-boundary recovery
+  - Runner-owned progress events and deterministic foreground supervision
+  - Collision-safe adapter identity and acknowledged model selection
+  - Opt-in bounded epic/group-and-role sessions with verified successor checkpoints
+  - Separate optional persistent acpx advisory controller
+  - Compatibility, documentation, independent acceptance and bounded live comparison
+  exclude:
+  - General graph cycles or parallel execution
+  - Database, Herdr adapter, installed daemon or scheduled jobs
+  - Automatic human approvals or retries of ambiguous external effects
+  - Global policy enablement, publishing, pushing or automatic application commits
+bindings:
+  repo:
+    description: Momotron source checkout with the reviewed implementation and uv development environment.
+epics:
+- id: safety
+  title: Restore acceptance guarantees
+- id: visibility
+  title: Structured progress and deterministic supervision
+- id: sessions
+  title: Bounded worker sessions and advisory controller
+- id: certification
+  title: Integration and independent acceptance
+- id: evaluation
+  title: Human-authorized live comparison
+inputs:
+- references/request.md
+- references/acceptance-review.md
+- references/acceptance-reproductions.md
+- references/process-observations.md
+outputs:
+- Corrected runtime and compatibility tests
+- Structured progress and supervision APIs
+- Optional session policies and advisory controller
+- Updated specifications and architecture
+- Independent acceptance and live-comparison evidence
+steps:
+- id: probe-fix
+  title: Fail closed when the advisor capability probe does not complete
+  type: task
+  epic: sessions
+  description: 'Read plan-assets/repair-2-contract.md. All other implementation is predecessor provenance
+    (references/predecessor/). Repair only B1 in advisor.py: certify only when the probe ran to exit 0
+    with no backend_error and wrote parseable {"proposals": [...]} output, then apply the canary/denial
+    checks. Add direct regression tests for timeout, crash/non-zero exit, no output, malformed output
+    and a valid denying backend. Update SPEC 018.b and architecture as needed. Report a checkpoint with
+    actual commands and exit codes.'
+  attachments:
+  - plan-assets/repair-2-contract.md
+  - references/predecessor/failed-final-acceptance/acceptance.json
+  executor:
+    kind: agent
+    role: plan-assets/roles/implementation-worker.md
+    cwd: repo
+  rework:
+    max_cycles: 2
+  checks:
+  - name: advisor-regressions
+    argv:
+    - uv
+    - run
+    - pytest
+    - -q
+    - tests/test_controller_supervision.py
+    timeout: 600
+  - name: full-suite
+    argv:
+    - uv
+    - run
+    - pytest
+    - -q
+    timeout: 1200
+  - name: lint
+    argv:
+    - uv
+    - run
+    - ruff
+    - check
+    - .
+    timeout: 120
+  outputs:
+  - probe-fix-checkpoint
+- id: final-acceptance
+  title: Independently accept the integrated implementation
+  type: task
+  epic: certification
+  depends_on:
+  - probe-fix
+  description: Fresh independent session following plan-assets/review-policy.md. Verify B1 is fixed against
+    the real code and tests (the predecessor reviewer probe in references/predecessor/failed-final-acceptance/
+    is reference evidence), and that criteria C1-C9 still hold (predecessor acceptance evidence is context,
+    never this verdict). Run full suite, lint and install checks. Write acceptance.json and logs per evidence-format.md;
+    any unresolved BLOCKING finding means failed. Document nonblocking N1-N3 and deferred D1-D3 rather
+    than blocking on them. On failure stop for the operator; no further successor is authorized.
+  attachments:
+  - plan-assets/execution-contract.md
+  - plan-assets/evidence-format.md
+  - plan-assets/repair-2-contract.md
+  - plan-assets/review-policy.md
+  executor:
+    kind: agent
+    role: plan-assets/roles/implementation-reviewer.md
+    cwd: repo
+    allowed_operations:
+    - read-bundle
+    - write-artifacts
+  rework:
+    max_cycles: 1
+  checks:
+  - name: full-suite
+    argv:
+    - uv
+    - run
+    - pytest
+    - -q
+    timeout: 1200
+  - name: lint
+    argv:
+    - uv
+    - run
+    - ruff
+    - check
+    - .
+    timeout: 120
+  - name: acceptance-evidence
+    argv:
+    - uv
+    - run
+    - python
+    - '{bundle}/plan-assets/check-evidence.py'
+    - review
+    - '{artifacts}/acceptance.json'
+    timeout: 60
+  outputs:
+  - independent-final-review
+- id: evaluation
+  title: Human-authorized live evaluation and adoption decision
+  type: process
+  epic: evaluation
+  process: supervised-live
+  depends_on:
+  - final-acceptance
+  description: Frozen outcome-bearing live process. Reject skips evaluator and rollout. See execution
+    contract section 8. Cases deferred from synthetic testing are listed in plan-assets/deferred-live-cases.md
+    and are reported PASS/FAIL/NOT_RUN there, never inferred.
+criteria:
+- id: C1
+  text: Publication cannot overwrite a locked definition and cancellation invalidates bound review authority.
+  verified_by:
+  - final-acceptance
+- id: C2
+  text: Planning supports pre-draft target bindings and verbatim requests with consistent worker permissions.
+  verified_by:
+  - final-acceptance
+- id: C3
+  text: Session identity is collision-safe and effective model selection is acknowledged and inspectable.
+  verified_by:
+  - final-acceptance
+- id: C4
+  text: Progress distinguishes liveness from verified milestones without altering definitions or authorizing
+    completion.
+  verified_by:
+  - final-acceptance
+- id: C5
+  text: Supervision and controller actions are fenced and idempotent and never bypass human authority
+    or recovery.
+  verified_by:
+  - probe-fix
+  - final-acceptance
+- id: C6
+  text: Group-role reuse is optional and bounded with independent reviewers and portable verified checkpoints.
+  verified_by:
+  - final-acceptance
+- id: C7
+  text: Existing workflows and installed distributions work and specifications agree with behavior.
+  verified_by:
+  - final-acceptance
+- id: C8
+  text: Live evidence is budgeted and comparable and uncertainty is explicit before human adoption.
+  verified_by:
+  - final-acceptance
+  - evaluation
+- id: C9
+  text: Reviews classify findings proportionately (blocking, nonblocking, deferred) and bounded review
+    loops stop for the operator instead of expanding scope.
+  verified_by:
+  - final-acceptance
+successor_of:
+  plan: supervised-execution-repair-1
+  run: product
+  digest: 47dd6999c8dbc42f2d24d80bbccfa3309854d181cb28d48134181593dbb563de
+  repairs: '2'

@@ -1,0 +1,30 @@
+{
+  "status": "failed",
+  "summary": "Independent acceptance verdict FAIL. Unresolved medium findings: F1 plan cancel/revise/adopt are allowed during publication-conflict although SPEC REQ-MOMO-014.c1 says they refuse (planning.py:1107,1146,1226 check only a pending intent); adopt recorded a mixed definition as a candidate and revise started a new round on it. F2 AcpxAdapter.cancel SIGTERMs the recorded pid's process group without the host/identity check probe() applies (adapters_ext.py:414); a foreign-host receipt killed an unrelated local process. Low: status process_alive ignores host (adapters_ext.py:383). R1/R2/A1/A2/A4 no longer reproduce. Checks: targeted 58 passed (0), full suite 294 passed (0), ruff clean (0), all reproductions/probes exit 0; check-evidence review exit 1 because the verdict is FAIL. Source untracked; file hashes in tree-identity.txt; uv 0.13.7, Python 3.13.11. Successor repair plan required.",
+  "outputs": {
+    "independent-safety-review": "artifacts/acceptance.json",
+    "verdict": "FAIL",
+    "unresolved_medium_findings": ["F1", "F2"]
+  },
+  "artifacts": [
+    "artifacts/acceptance.json",
+    "artifacts/independent-evidence.log",
+    "artifacts/tree-identity.txt",
+    "artifacts/remediation-tests.log",
+    "artifacts/full-suite.log",
+    "artifacts/ruff.log",
+    "artifacts/repro_runtime.py",
+    "artifacts/repro-runtime.log",
+    "artifacts/repro_inputs.py",
+    "artifacts/repro-inputs.log",
+    "artifacts/repro-a1-remedy.log",
+    "artifacts/probe_conflict.py",
+    "artifacts/probe-conflict.log",
+    "artifacts/probe_conflict_followup.py",
+    "artifacts/probe-conflict-followup.log",
+    "artifacts/probe_conflict_revise.py",
+    "artifacts/probe-conflict-revise.log",
+    "artifacts/probe_cancel_host.py",
+    "artifacts/probe-cancel-host.log"
+  ]
+}
