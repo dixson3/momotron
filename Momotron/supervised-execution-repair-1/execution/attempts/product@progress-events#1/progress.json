@@ -1,0 +1,43 @@
+{
+ "attempt": "product:progress-events#1",
+ "state": "running",
+ "seq": 1,
+ "liveness": {
+  "at": "2026-11-15T17:33:20.104561Z",
+  "kind": "checkpoint",
+  "seq": 1
+ },
+ "asserted": {
+  "at": "2026-11-15T17:33:20.104561Z",
+  "kind": "checkpoint",
+  "name": null,
+  "seq": 1
+ },
+ "verified": {
+  "artifact": "checkpoint.md",
+  "at": "2026-11-15T17:33:20.104561Z",
+  "by": "artifact",
+  "seq": 1,
+  "sha256": "0509d86cd680a3016f92975ddf2c0cea4b12e8910a6efc7f0ffb29d8c45fdb6a"
+ },
+ "heartbeats": 0,
+ "events": [
+  {
+   "at": "2026-11-15T17:33:20.104561Z",
+   "data": {
+    "artifact": "checkpoint.md",
+    "message": "progress API implemented; full suite running"
+   },
+   "event_id": "checkpoint-1",
+   "kind": "checkpoint",
+   "seq": 1,
+   "source": "worker",
+   "verified": {
+    "artifact": "checkpoint.md",
+    "sha256": "0509d86cd680a3016f92975ddf2c0cea4b12e8910a6efc7f0ffb29d8c45fdb6a"
+   }
+  }
+ ],
+ "events_inline": 1,
+ "archives": []
+}

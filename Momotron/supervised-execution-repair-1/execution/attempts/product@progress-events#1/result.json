@@ -1,0 +1,13 @@
+{
+ "status": "succeeded",
+ "summary": "Runner-owned progress API (REQ-MOMO-015): ordered idempotent ledger events, identity checks, allowlisted redacted payloads, separate liveness/asserted/verified clocks, bounded retention with blob audit links, CLI progress emit/show, schema export. Checkpoint emitted through the API (verified). Check 41 passed, full suite 324 passed, ruff clean.",
+ "outputs": {
+  "progress-checkpoint": "artifacts/checkpoint.md",
+  "full_suite": "324 passed"
+ },
+ "artifacts": [
+  "artifacts/checkpoint.md",
+  "artifacts/check-durable-progress.log",
+  "artifacts/full-suite.log"
+ ]
+}

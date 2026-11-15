@@ -15,9 +15,35 @@
  "attempts": {
   "product:progress-events#1": {
    "adapter": "current",
+   "checks": [
+    {
+     "argv": [
+      "uv",
+      "run",
+      "pytest",
+      "-q",
+      "tests/test_progress.py",
+      "tests/test_schema.py"
+     ],
+     "exit": 0,
+     "name": "durable-progress",
+     "output": ".........................................                                [100%]\n41 passed in 3.39s\n",
+     "passed": true
+    }
+   ],
    "claimant": "run:current",
    "claimed_at": "2026-11-15T17:29:53.565934Z",
-   "decision": null,
+   "decision": {
+    "at": "2026-11-15T17:35:58.569833Z",
+    "controller": "rules_controller",
+    "decision": "accept",
+    "effect": "succeeded",
+    "evidence": [
+     "durable-progress: exit 0"
+    ],
+    "reason": "worker succeeded and all acceptance checks passed",
+    "revision": 119
+   },
    "id": "product:progress-events#1",
    "n": 1,
    "node": "progress-events",
@@ -27,9 +53,9 @@
     "phase": "handed-off",
     "recorded_at": "2026-11-15T17:29:53.660095Z"
    },
-   "result": null,
+   "result": "execution/blobs/results/68bd921176637d29d8bccaf71b2398709731051b70260551a27e355f68f427eb.json",
    "run": "product",
-   "state": "running"
+   "state": "decided"
   },
   "product:review-policy#1": {
    "adapter": "current",
@@ -215,6 +241,24 @@
    "result": "execution/blobs/results/ed4a4549e8e7add1b84cbed3fcfd97ef9047933d0285901a2bb0466f26098583.json",
    "run": "product",
    "state": "decided"
+  },
+  "product:supervisor#1": {
+   "adapter": "current",
+   "claimant": "run:current",
+   "claimed_at": "2026-11-15T17:35:58.658297Z",
+   "decision": null,
+   "id": "product:supervisor#1",
+   "n": 1,
+   "node": "supervisor",
+   "packet": "execution/blobs/packets/35806a8112de37dbace0385e99df25b93ad9103344881dad3ecad368d505d647.json",
+   "receipt": {
+    "adapter": "current",
+    "phase": "handed-off",
+    "recorded_at": "2026-11-15T17:35:58.769400Z"
+   },
+   "result": null,
+   "run": "product",
+   "state": "running"
   },
   "review-1:review/conformance#1": {
    "adapter": "internal",
@@ -836,6 +880,17 @@
   "repo": "/Users/james/workspace/dixson3/momotron"
  },
  "decisions": {
+  "product:progress-events#1": {
+   "at": "2026-11-15T17:35:58.569833Z",
+   "controller": "rules_controller",
+   "decision": "accept",
+   "effect": "succeeded",
+   "evidence": [
+    "durable-progress: exit 0"
+   ],
+   "reason": "worker succeeded and all acceptance checks passed",
+   "revision": 119
+  },
   "product:review-policy#1": {
    "at": "2026-11-15T17:29:53.479414Z",
    "controller": "rules_controller",
@@ -1554,6 +1609,31 @@
    "at": "2026-11-15T17:29:53.643641Z",
    "event": "claim",
    "revision": 114
+  },
+  {
+   "at": "2026-11-15T17:33:20.104832Z",
+   "event": "progress checkpoint for product:progress-events#1",
+   "revision": 116
+  },
+  {
+   "at": "2026-11-15T17:35:58.188629Z",
+   "event": "result submitted for product:progress-events#1",
+   "revision": 117
+  },
+  {
+   "at": "2026-11-15T17:35:58.391979Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 118
+  },
+  {
+   "at": "2026-11-15T17:35:58.569915Z",
+   "event": "decision for product:progress-events#1",
+   "revision": 119
+  },
+  {
+   "at": "2026-11-15T17:35:58.752921Z",
+   "event": "claim",
+   "revision": 120
   }
  ],
  "locked_digest": "47dd6999c8dbc42f2d24d80bbccfa3309854d181cb28d48134181593dbb563de",
@@ -1589,11 +1669,80 @@
    },
    "host": "d3-mbp-m5.local",
    "kind": "bindings"
+  },
+  {
+   "at": "2026-11-15T17:35:58.391597Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
   }
  ],
  "plan_id": "supervised-execution-repair-1",
  "planning": null,
- "revision": 115,
+ "progress": {
+  "product:progress-events#1": {
+   "archives": [],
+   "asserted": {
+    "at": "2026-11-15T17:33:20.104561Z",
+    "kind": "checkpoint",
+    "name": null,
+    "seq": 1
+   },
+   "event_ids": [
+    "checkpoint-1"
+   ],
+   "events": [
+    {
+     "at": "2026-11-15T17:33:20.104561Z",
+     "data": {
+      "artifact": "checkpoint.md",
+      "message": "progress API implemented; full suite running"
+     },
+     "event_id": "checkpoint-1",
+     "fingerprint": "3b467cd866ada19015649398ddeb0d8fbadfb0a8056d92ee0e8369234743c106",
+     "kind": "checkpoint",
+     "seq": 1,
+     "source": "worker",
+     "verified": {
+      "artifact": "checkpoint.md",
+      "sha256": "0509d86cd680a3016f92975ddf2c0cea4b12e8910a6efc7f0ffb29d8c45fdb6a"
+     }
+    },
+    {
+     "at": "2026-11-15T17:35:58.188121Z",
+     "data": {
+      "checks": [
+       {
+        "exit": 0,
+        "name": "durable-progress",
+        "passed": true
+       }
+      ]
+     },
+     "kind": "check-result",
+     "seq": null,
+     "source": "runner"
+    }
+   ],
+   "heartbeats": 0,
+   "liveness": {
+    "at": "2026-11-15T17:33:20.104561Z",
+    "kind": "checkpoint",
+    "seq": 1
+   },
+   "seq": 1,
+   "verified": {
+    "at": "2026-11-15T17:35:58.188121Z",
+    "by": "runner-checks",
+    "checks": [
+     "durable-progress"
+    ]
+   }
+  }
+ },
+ "revision": 121,
  "runs": {
   "product": {
    "created_at": "2026-11-15T16:56:32.561819Z",
@@ -1651,7 +1800,7 @@
       "product:progress-events#1"
      ],
      "cycles": 0,
-     "state": "running"
+     "state": "succeeded"
     },
     "review-policy": {
      "attempts": [
@@ -1675,9 +1824,11 @@
      "state": "succeeded"
     },
     "supervisor": {
-     "attempts": [],
+     "attempts": [
+      "product:supervisor#1"
+     ],
      "cycles": 0,
-     "state": "pending"
+     "state": "running"
     }
    },
    "process_digest": null,

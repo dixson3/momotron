@@ -1,0 +1,189 @@
+{
+ "allowed_operations": [
+  "read-bundle",
+  "write-artifacts",
+  "edit-working-dir"
+ ],
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/product@supervisor#1/artifacts",
+ "attempt": "product:supervisor#1",
+ "bindings": {
+  "repo": "/Users/james/workspace/dixson3/momotron"
+ },
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1",
+ "checks": [
+  {
+   "argv": [
+    "uv",
+    "run",
+    "pytest",
+    "-q",
+    "tests/test_supervisor.py",
+    "tests/test_progress.py"
+   ],
+   "name": "deterministic-supervisor",
+   "timeout": 600
+  }
+ ],
+ "definition_digest": "47dd6999c8dbc42f2d24d80bbccfa3309854d181cb28d48134181593dbb563de",
+ "dependency_outputs": {
+  "progress-events": {
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/product@progress-events#1/artifacts",
+   "artifacts": [
+    "artifacts/checkpoint.md",
+    "artifacts/check-durable-progress.log",
+    "artifacts/full-suite.log"
+   ],
+   "outputs": {
+    "full_suite": "324 passed",
+    "progress-checkpoint": "artifacts/checkpoint.md"
+   },
+   "state": "succeeded",
+   "summary": "Runner-owned progress API (REQ-MOMO-015): ordered idempotent ledger events, identity checks, allowlisted redacted payloads, separate liveness/asserted/verified clocks, bounded retention with blob audit links, CLI progress emit/show, schema export. Checkpoint emitted through the API (verified). Check 41 passed, full suite 324 passed, ruff clean."
+  },
+  "review-policy": {
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/product@review-policy#1/artifacts",
+   "artifacts": [
+    "artifacts/checkpoint.md",
+    "artifacts/review-policy.patch",
+    "artifacts/check-review-policy.log",
+    "artifacts/full-suite.log",
+    "artifacts/ruff.log"
+   ],
+   "outputs": {
+    "full_suite": "306 passed",
+    "patch": "artifacts/review-policy.patch",
+    "review-policy-checkpoint": "artifacts/checkpoint.md"
+   },
+   "state": "succeeded",
+   "summary": "Shipped proportionate-review policy in red-team and reviewer roles, SKILL, SPEC 014.g1 and architecture; tests/test_review_policy.py. Check 31 passed, full suite 306 passed, ruff clean."
+  },
+  "safety-acceptance": {
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/product@safety-acceptance#1/artifacts",
+   "artifacts": [
+    "artifacts/acceptance.json",
+    "artifacts/independent-evidence.log",
+    "artifacts/tree-identity.txt",
+    "artifacts/remediation-tests.log",
+    "artifacts/full-suite.log",
+    "artifacts/ruff.log",
+    "artifacts/rerun-probe-cancel-host.log",
+    "artifacts/rerun-probe-conflict.log",
+    "artifacts/rerun-probe-conflict-followup.log",
+    "artifacts/rerun-probe-conflict-revise.log",
+    "artifacts/rerun-repro-runtime.log",
+    "artifacts/rerun-repro-inputs.log",
+    "artifacts/probe_f2_independent.py",
+    "artifacts/probe-f2-independent.log"
+   ],
+   "outputs": {
+    "independent-safety-review": "artifacts/acceptance.json"
+   },
+   "state": "succeeded",
+   "summary": "Independent acceptance PASS. F1 (cancel/revise/adopt refuse under pending or conflicted publication before any change; recovery works), F2 (acpx cancel signals only a verified local fingerprint-matching group leader), F3 (status/probe liveness only when verified) and the ruff plan-bundle exclusion are fixed. No regression found in contract sections 1-3. Targeted suites 160 passed (exit 0), full suite 302 passed (exit 0), ruff clean (exit 0). Predecessor probes and an independent F2 probe confirm the fixes. No BLOCKING findings. NONBLOCKING: N1 recover retry|fail lifts a conflict without verifying the restore; N2 CommandAdapter.probe uses bare pid liveness; N3 same-second pid reuse is a documented limitation. DEFERRED to the live trial: D1 live acpx cancel/status (L1/L2) and D2 power-loss durability. Evidence validated by check-evidence.py review (exit 0). Environment: uv 0.13.8, Python 3.13.11; tree identity in artifacts/tree-identity.txt."
+  },
+  "safety-repair": {
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/product@safety-repair#1/artifacts",
+   "artifacts": [
+    "artifacts/checkpoint.md",
+    "artifacts/repair.patch",
+    "artifacts/pre-repair-direct-tests.log",
+    "artifacts/repair-regressions.log",
+    "artifacts/full-suite.log",
+    "artifacts/ruff.log"
+   ],
+   "outputs": {
+    "full_suite": "302 passed",
+    "limitations": [
+     "no live acpx run (deferred L1/L2)"
+    ],
+    "patch": "artifacts/repair.patch",
+    "repair-checkpoint": "artifacts/checkpoint.md"
+   },
+   "state": "succeeded",
+   "summary": "F1: cancel/revise/adopt refuse during pending or conflicted publication before any change; conflict message names the working recovery. F2: acpx cancel signals only a verified local launched process group (host + fingerprint). F3: status/probe report liveness only when verified. Ruff excludes plan bundles. Direct tests fail on pre-repair code (8 failed) and pass now; regressions 119 passed, full suite 302 passed, ruff clean."
+  }
+ },
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Write permissions are exactly those in write_scope (allowed destinations; protected paths stay read-only), and never resolve a human gate.",
+ "node": {
+  "description": "Implement section 5 with observe/report default, testable clocks, explicit stop/resume, ownership leases/fencing, idempotent action IDs and conservative unknown-outcome handling. Distinguish healthy/quiet/stalled/blocked/unknown; queued prompts are not interrupts. Add tests/test_supervisor.py for dead owner, two supervisors, clock changes, missing telemetry, provider delays, budget exhaustion and duplicate-dispatch prevention. No automatic ambiguous retry.",
+  "id": "supervisor",
+  "inputs": [],
+  "kind": "task",
+  "outcomes": [],
+  "outputs": [
+   "supervisor-checkpoint"
+  ],
+  "params": {},
+  "process": null,
+  "source": {
+   "step": "supervisor"
+  },
+  "title": "Add deterministic foreground supervision and fenced actions"
+ },
+ "objective": "Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in bounded group/role sessions with a runner-validated advisory controller.",
+ "permissions": "You may write only these destinations:\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/product@supervisor#1/result.json \u2014 result JSON (this attempt)\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/product@supervisor#1/artifacts/ \u2014 files you produce (this attempt)\n- /Users/james/workspace/dixson3/momotron/ \u2014 working directory (task changes)\nThese are the only paths under execution/ you may write. Everything below stays read-only, even where it lies inside an allowed directory:\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/plan.yaml\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/plan-assets/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/processes/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/planning/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/state.json\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/blobs/\n- /Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/ (every other attempt, and this attempt's packet.json)\nNever resolve a human gate or invent operator evidence.",
+ "phase": "product",
+ "plan_id": "supervised-execution-repair-1",
+ "process_dir": null,
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/product@supervisor#1/result.json",
+ "result_schema": {
+  "additionalProperties": false,
+  "properties": {
+   "artifacts": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "status"
+  ],
+  "type": "object"
+ },
+ "role": {
+  "path": "plan-assets/roles/implementation-worker.md",
+  "text": "# Implementation worker for this approved plan\n\nExecute only the assigned node in the bound repository. Read the packet's referenced execution contract and accepted dependency outputs. Do not invoke yf-* skills. Use uv-managed Python. No push, publish, broad git staging, destructive checkout cleanup or human impersonation.\n\nYou may edit application source/tests/docs required by this node in working_dir. You may write exactly packet.result_path and files below packet.artifact_dir, plus disposable test fixtures and normal build/test caches. These are explicit exceptions to generic packet wording prohibiting execution-directory edits: that wording protects the authoritative ledger, other attempts and frozen definitions; it does not prohibit your assigned output destinations. Do not edit the bundle's live plan.yaml, processes/, planning/ or execution/state.json.\n\nReport a checkpoint with changes, actual commands/results, unresolved issues and next action. Write typed result JSON to packet.result_path: status succeeded or failed, summary, outputs and artifacts. A missing check or failure is not success. Never resolve a gate or invent operator evidence. If the node cannot complete within its scope, return failed with evidence; do not modify the executing plan.\n"
+ },
+ "run": "product",
+ "run_kind": "product",
+ "schema": "momotron-packet/1",
+ "working_dir": "/Users/james/workspace/dixson3/momotron",
+ "write_scope": {
+  "allowed": [
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/product@supervisor#1/result.json",
+    "what": "result JSON (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/product@supervisor#1/artifacts/",
+    "what": "files you produce (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/",
+    "what": "working directory (task changes)"
+   }
+  ],
+  "protected": [
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/plan.yaml",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/plan-assets/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/processes/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/planning/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/state.json",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/blobs/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/ (every other attempt, and this attempt's packet.json)"
+  ]
+ }
+}
