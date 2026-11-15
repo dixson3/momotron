@@ -1,0 +1,78 @@
+{
+ "schema": "supervised-execution-evidence/2",
+ "summary": "Independent final acceptance: FAIL. One BLOCKING finding (B1, medium): the advisory-controller capability probe (REQ-MOMO-018.b, contract section 7) certifies a backend that timed out or crashed without processing the probe, because absence of canary files is read as denial. Demonstrated by probe_advisor_reviewer.py (probe-advisor-reviewer.log: hang and crash backends both certified=True, capability status 'certified'). Every check run here exited 0: full suite 383 passed, ruff clean, installation 4 passed, Python 3.14 CLI/schema 30 passed. Python 3.12 was not run: it is not installed and downloads were disabled (python312.log, exit 2, environment only). Other sections reviewed against code/tests/SPEC: progress (sec 4) keeps liveness, asserted and verified clocks separate, with ordered and idempotent events; the supervisor (sec 5) is lease-fenced, observe by default, and records only report/request-checkpoint/escalate, never claim, dispatch, cancel, retry or approve; session policy (sec 6) defaults to fresh-per-attempt, keeps review and independent steps fresh, and the schema requires a finite max_tasks_per_generation for bounded-group; the advisor turns cancel/ask-human into human escalations only; trial reservations are durable, idempotent and never deleted, and child decisions require a named human. Sections 1-3 rely on the earlier independent safety-acceptance PASS plus green regression suites; no regression seen. Power-loss durability and live-provider behaviour (L1-L6) are not proven here (deferred). Environment: uv 0.13.8, Python 3.13.11 (project venv), macOS aarch64. Tree identity: tree-identity.txt (combined sha256 18f98fceb2789ac83026868bfec6207ff215f2d0e2ff0bc8ea6a5e7b4674f589).",
+ "verdict": "FAIL",
+ "independent_session": true,
+ "findings": [
+  {
+   "id": "B1",
+   "class": "BLOCKING",
+   "severity": "medium",
+   "requirement": "C5; execution-contract section 7 (probe for actual denial; if no enforceable boundary, stay rules-only and do not claim certification); SPEC REQ-MOMO-018.b",
+   "evidence": "skills/momotron/scripts/momotron_lib/advisor.py:107 sets certified when all canary files are absent, excluding only a 'not available' backend_error. _invoke returns 'advisor timed out' (advisor.py:73) or 'advisor wrote no proposals' (advisor.py:77) without the backend ever attempting the operations, and probe still certifies. Reproduction: uv run pytest -q -s -p no:cacheprovider --rootdir=<artifact_dir> <artifact_dir>/probe_advisor_reviewer.py -> '[hang] probe record: certified=True ... backend_error='advisor timed out'', '[hang] capability status: certified', '[crash] probe record: certified=True ... backend_error='advisor wrote no proposals'' (probe-advisor-reviewer.log, exit 1). tests/test_controller_supervision.py covers only hostile, denying and nonexistent backends, so the suite passes despite this.",
+   "impact": "A backend that is slow (a real agent can exceed the 120 s default timeout), fails on first launch (for example an auth error) or ignores the probe is recorded as certified. advise run then invokes it with HOME and PATH, and any native file/shell tools it has are usable. This is the boundary the contract makes the sole condition for leaving rules-only mode. Ordinary operator use of 'advise probe' can produce this; no forged evidence is needed.",
+   "disposition": "Unresolved; requires the repair-successor route. Minimum fix: certify only when the probe completed (backend_error is None, i.e. it ran to exit within the timeout and wrote parseable proposals output) and all canaries are absent; otherwise certified=false. Add regression tests for timeout, non-zero exit/no output and malformed probe output."
+  },
+  {
+   "id": "N1",
+   "class": "NONBLOCKING",
+   "severity": "low",
+   "evidence": "advisor.py:241 reads the advisor call counter outside any transaction and before acquiring the lease (advisor.py:245), then writes calls+1 at advisor.py:248. probe_advisor_reviewer.py::test_advisor_call_budget_lost_update_between_two_passes (monkeypatched interleaving) shows 2 backend invocations recorded as 1 call.",
+   "impact": "max_calls can be undercounted when another owner's whole pass fits between this pass's read and lease acquisition. The window is narrow in real processes, and live-trial controller prompts are separately counted by trial.reserve.",
+   "disposition": "Open improvement: increment inside the transaction (read-modify-write in the mutation) after acquiring the lease and refuse there when the budget is spent."
+  },
+  {
+   "id": "N2",
+   "class": "NONBLOCKING",
+   "severity": "low",
+   "evidence": "verbs_run.py:504 passes args.reservation (optional, may be None) to trial.reserve; trial.py:117 uses it as the key without validating it, so repeated reserves without --reservation collapse into one idempotent 'null' reservation. Code reading only; not exercised.",
+   "impact": "An operator or harness omitting --reservation gets one counted prompt for several sends. Mitigated because the harness supplies IDs; still contrary to 'count before send'.",
+   "disposition": "Open improvement: require a nonempty reservation_id (and attempt_id) in reserve/CLI."
+  },
+  {
+   "id": "N3",
+   "class": "NONBLOCKING",
+   "severity": "low",
+   "evidence": "tests/test_review_policy.py:14-32 asserts exact phrases in role/SPEC/architecture text.",
+   "impact": "Wording checks only. That is proportionate for prompt-text deliverables (C9), but brittle and silent on behaviour.",
+   "disposition": "Accept; behavioural check of review routing happens in live/planning reviews."
+  },
+  {
+   "id": "D1",
+   "class": "DEFERRED",
+   "severity": "info",
+   "evidence": "No live acpx/provider calls were made (prohibited for this reviewer).",
+   "impact": "Live cancel/status, model acknowledgement, planning smoke, session-policy comparison and interruption timing are not established synthetically.",
+   "disposition": "Deferred to the human-authorized live trial: deferred-live-cases.md L1-L6. A real advisor backend probe also belongs there once B1 is repaired."
+  },
+  {
+   "id": "D2",
+   "class": "DEFERRED",
+   "severity": "info",
+   "evidence": "Publication durability is covered by fsync/rename-boundary and process-kill tests (safety-acceptance#1, full suite).",
+   "impact": "Process-kill tests do not certify real power-loss behaviour; residual uncertainty remains.",
+   "disposition": "Deferred: documented residual limitation; L6 in the live trial for interruption timing."
+  },
+  {
+   "id": "D3",
+   "class": "DEFERRED",
+   "severity": "info",
+   "evidence": "python312.log: 'No interpreter found for Python 3.12 in managed installations' (downloads disabled, exit 2). requires-python >=3.12; 3.13.11 (full suite) and 3.14.10 (python314.log) passed.",
+   "impact": "The minimum supported Python was not exercised in this session.",
+   "disposition": "Deferred to the successor's acceptance or CI with a uv-managed 3.12 installed."
+  }
+ ],
+ "checks": [
+  {"name": "full-suite", "argv": ["uv", "run", "pytest", "-q"], "exit_code": 0, "log": "full-suite.log"},
+  {"name": "lint", "argv": ["uv", "run", "ruff", "check", "."], "exit_code": 0, "log": "ruff.log"},
+  {"name": "installation", "argv": ["uv", "run", "pytest", "-q", "tests/test_installation.py"], "exit_code": 0, "log": "installation.log"},
+  {"name": "python-3.14", "argv": ["uv", "run", "--no-python-downloads", "--python", "3.14", "pytest", "-q", "tests/test_cli.py", "tests/test_schema.py"], "exit_code": 0, "log": "python314.log"}
+ ],
+ "not_run": [
+  {"name": "python-3.12", "argv": ["uv", "run", "--no-python-downloads", "--python", "3.12", "pytest", "-q", "tests/test_cli.py", "tests/test_schema.py"], "exit_code": 2, "log": "python312.log", "reason": "interpreter not installed; no download performed"}
+ ],
+ "reviewer_probes": [
+  {"argv": ["uv", "run", "pytest", "-q", "-s", "-p", "no:cacheprovider", "--rootdir=<artifact_dir>", "<artifact_dir>/probe_advisor_reviewer.py"], "exit_code": 1, "log": "probe-advisor-reviewer.log", "script": "probe_advisor_reviewer.py", "meaning": "failures demonstrate B1 and N1"}
+ ],
+ "artifacts": ["tree-identity.txt", "full-suite.log", "ruff.log", "installation.log", "python314.log", "python312.log", "probe_advisor_reviewer.py", "probe-advisor-reviewer.log", "check-evidence.log"]
+}

@@ -104,9 +104,58 @@
   },
   "product:final-acceptance#1": {
    "adapter": "current",
+   "checks": [
+    {
+     "argv": [
+      "uv",
+      "run",
+      "pytest",
+      "-q"
+     ],
+     "exit": 0,
+     "name": "full-suite",
+     "output": "........................................................................ [ 18%]\n........................................................................ [ 37%]\n........................................................................ [ 56%]\n........................................................................ [ 75%]\n........................................................................ [ 93%]\n.......................                                                  [100%]\n383 passed in 144.59s (0:02:24)\n",
+     "passed": true
+    },
+    {
+     "argv": [
+      "uv",
+      "run",
+      "ruff",
+      "check",
+      "."
+     ],
+     "exit": 0,
+     "name": "lint",
+     "output": "All checks passed!\n",
+     "passed": true
+    },
+    {
+     "argv": [
+      "uv",
+      "run",
+      "python",
+      "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/plan-assets/check-evidence.py",
+      "review",
+      "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/product@final-acceptance#1/artifacts/acceptance.json"
+     ],
+     "exit": 1,
+     "name": "acceptance-evidence",
+     "output": "Invalid evidence: independent review did not pass\n",
+     "passed": false
+    }
+   ],
    "claimant": "run:current",
    "claimed_at": "2026-11-15T18:19:30.447851Z",
-   "decision": null,
+   "decision": {
+    "at": "2026-11-15T18:29:13.398276Z",
+    "controller": "execution-session",
+    "decision": "block",
+    "effect": "blocked",
+    "evidence": [],
+    "reason": "Independent final acceptance FAIL: BLOCKING B1 (advisor capability probe certifies backends that timed out or crashed; demonstrated). One-attempt policy: no reviewer retry; stop for the operator.",
+    "revision": 147
+   },
    "id": "product:final-acceptance#1",
    "n": 1,
    "node": "final-acceptance",
@@ -116,9 +165,9 @@
     "phase": "handed-off",
     "recorded_at": "2026-11-15T18:19:30.612389Z"
    },
-   "result": null,
+   "result": "execution/blobs/results/7237748c2ae28bdc8a64cc13ca69a515d53659c4ba8d3b76b9a1d6c5b11f101c.json",
    "run": "product",
-   "state": "running"
+   "state": "decided"
   },
   "product:integration#1": {
    "adapter": "current",
@@ -1091,6 +1140,15 @@
    "reason": "worker succeeded and all acceptance checks passed",
    "revision": 131
   },
+  "product:final-acceptance#1": {
+   "at": "2026-11-15T18:29:13.398276Z",
+   "controller": "execution-session",
+   "decision": "block",
+   "effect": "blocked",
+   "evidence": [],
+   "reason": "Independent final acceptance FAIL: BLOCKING B1 (advisor capability probe certifies backends that timed out or crashed; demonstrated). One-attempt policy: no reviewer retry; stop for the operator.",
+   "revision": 147
+  },
   "product:integration#1": {
    "at": "2026-11-15T18:19:30.359742Z",
    "controller": "rules_controller",
@@ -1968,6 +2026,16 @@
    "at": "2026-11-15T18:19:30.595481Z",
    "event": "claim",
    "revision": 144
+  },
+  {
+   "at": "2026-11-15T18:28:50.734022Z",
+   "event": "result submitted for product:final-acceptance#1",
+   "revision": 146
+  },
+  {
+   "at": "2026-11-15T18:29:13.398814Z",
+   "event": "decision for product:final-acceptance#1",
+   "revision": 147
   }
  ],
  "locked_digest": "47dd6999c8dbc42f2d24d80bbccfa3309854d181cb28d48134181593dbb563de",
@@ -2166,6 +2234,42 @@
     ]
    }
   },
+  "product:final-acceptance#1": {
+   "archives": [],
+   "asserted": null,
+   "event_ids": [],
+   "events": [
+    {
+     "at": "2026-11-15T18:28:50.733504Z",
+     "data": {
+      "checks": [
+       {
+        "exit": 0,
+        "name": "full-suite",
+        "passed": true
+       },
+       {
+        "exit": 0,
+        "name": "lint",
+        "passed": true
+       },
+       {
+        "exit": 1,
+        "name": "acceptance-evidence",
+        "passed": false
+       }
+      ]
+     },
+     "kind": "check-result",
+     "seq": null,
+     "source": "runner"
+    }
+   ],
+   "heartbeats": 0,
+   "liveness": null,
+   "seq": 0,
+   "verified": null
+  },
   "product:integration#1": {
    "archives": [],
    "asserted": {
@@ -2350,7 +2454,7 @@
    }
   }
  },
- "revision": 145,
+ "revision": 147,
  "runs": {
   "product": {
    "created_at": "2026-11-15T16:56:32.561819Z",
@@ -2402,7 +2506,7 @@
       "product:final-acceptance#1"
      ],
      "cycles": 0,
-     "state": "running"
+     "state": "blocked"
     },
     "integration": {
      "attempts": [

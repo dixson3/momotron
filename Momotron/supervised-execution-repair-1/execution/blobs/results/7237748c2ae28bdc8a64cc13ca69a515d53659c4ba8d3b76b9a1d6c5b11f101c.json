@@ -1,0 +1,19 @@
+{
+ "artifacts": [
+  "artifacts/acceptance.json",
+  "artifacts/tree-identity.txt",
+  "artifacts/full-suite.log",
+  "artifacts/ruff.log",
+  "artifacts/installation.log",
+  "artifacts/python314.log",
+  "artifacts/python312.log",
+  "artifacts/probe_advisor_reviewer.py",
+  "artifacts/probe-advisor-reviewer.log",
+  "artifacts/check-evidence.log"
+ ],
+ "outputs": {
+  "independent-final-review": "artifacts/acceptance.json"
+ },
+ "status": "failed",
+ "summary": "Independent final acceptance FAIL. BLOCKING B1 (medium): advisor.probe (advisor.py:107) certifies a backend that timed out (advisor.py:73) or exited without output (advisor.py:77), because absent canary files are read as denial; demonstrated by artifacts/probe_advisor_reviewer.py (probe-advisor-reviewer.log: hang and crash backends certified=True, capability 'certified'). This violates execution-contract section 7 and REQ-MOMO-018.b (C5). Minimum fix: certify only when the probe completed without backend_error and wrote parseable output, and add timeout/crash/malformed regression tests. NONBLOCKING: N1 advisor call counter lost update (advisor.py:241-248, demonstrated); N2 trial reserve accepts a None reservation id (verbs_run.py:504, trial.py:117); N3 review-policy tests check wording only. DEFERRED: D1 live cases L1-L6; D2 power-loss durability; D3 Python 3.12 not installed, so not run. Checks: full suite 383 passed (exit 0), ruff (exit 0), installation 4 passed (exit 0), Python 3.14 CLI/schema 30 passed (exit 0); check-evidence review exit 1, as expected for a FAIL verdict. Sections 4-6 and 8 bookkeeping showed no other defects: supervisor and advisor never claim, dispatch, cancel, retry or approve; the default policy is fresh-per-attempt and reviewers stay fresh; trial reservations are never refunded; child decisions need a human. Per the stop policy, this needs an operator-approved repair successor with fresh acceptance and must not be retried. Environment: uv 0.13.8, Python 3.13.11; tree identity in artifacts/tree-identity.txt."
+}

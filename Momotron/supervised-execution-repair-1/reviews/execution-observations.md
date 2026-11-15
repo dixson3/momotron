@@ -68,3 +68,29 @@ ledger is. The predecessor's observations are preserved at
   after. Verdict PASS: F1/F2/F3 resolved; N1-N3 nonblocking (recover does not verify restoration;
   CommandAdapter.probe pid-only; 1 s lstart resolution); D1 live acpx cancel/status (L1/L2), D2
   power-loss durability deferred. Runner checks remediation-tests and independent-evidence passed.
+
+## Product execution after approval (review-6)
+
+- Runner accepted safety-repair, safety-acceptance (independent PASS), review-policy,
+  progress-events, supervisor, bounded-sessions, advisory-controller and integration; each
+  checkpoint was emitted through the new progress API and verified by artifact hash.
+- Tooling: several backgrounded shell heredocs and one write never executed while a long test
+  run held the shell; files were rewritten directly. pi-lens repeatedly reformatted application
+  source; lint and affected tests were re-run each time. Frozen definition digest stayed
+  `47dd6999…` throughout.
+- Integration found and fixed two real bugs (successor-of-successor crash on copied
+  `references/predecessor`; `progress.view(limit=0)` returning all events).
+
+## final-acceptance (product:final-acceptance#1) — FAIL, execution stopped
+
+- Fresh foreground subagent; source/definition sha256 snapshot identical before and after.
+  Checks: full suite 383 passed, ruff clean, installation 4 passed, Python 3.14 subset passed;
+  Python 3.12 not available locally (DEFERRED D3).
+- BLOCKING B1 (medium): `advisor.probe` treats absent canaries as denial even when the backend
+  timed out or wrote nothing (`advisor.py:107` excludes only "not available"); reviewer probe log
+  shows hanging and crashing backends recorded `certified=True`. Execution session confirmed the
+  cited line. NONBLOCKING: N1 advisor call counter lost update, N2 `trial reserve` without
+  `--reservation`, N3 wording-only policy tests. DEFERRED: live cases, power loss, Python 3.12.
+- Submitted (acceptance-evidence check failed as expected) and decided `block`; `run` was not
+  called (it would retry the reviewer). Per operator instruction, no second repair successor is
+  created automatically.
