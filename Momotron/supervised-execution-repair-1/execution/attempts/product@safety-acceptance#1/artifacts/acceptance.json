@@ -1,0 +1,93 @@
+{
+  "schema": "supervised-execution-evidence/2",
+  "verdict": "PASS",
+  "independent_session": true,
+  "summary": "Independent acceptance of safety-repair (product:safety-repair#1) for supervised-execution-repair-1. F1, F2, F3 and the ruff plan-bundle exclusion are fixed in the current checkout. I found no regression in contract sections 1-3. Targeted suites: 160 passed (exit 0). Full suite: 302 passed (exit 0). ruff check: clean (exit 0). Predecessor probes rerun: cancel/revise/adopt are refused with publication-conflict and the ledger is unchanged; a foreign-host cancel leaves the victim process alive with signalled false; R1/R2/A1/A2 still do not reproduce. My own F2 probe: an owned local group leader is signalled (rc -15); a non-leader, a reused pid, a foreign host and an exited process are not signalled. No BLOCKING findings. Tree identity: sha256 of the 15 reviewed files in tree-identity.txt (e.g. planning.py 58f52c08..., adapters_ext.py a350c715..., ledger.py 44a427d5...; git HEAD aead657a, application source untracked). Environment: uv 0.13.8, Python 3.13.11 (uv-managed), macOS arm64.",
+  "findings": [
+    {
+      "id": "F1",
+      "class": "RESOLVED",
+      "severity": "info",
+      "title": "cancel/revise/adopt refuse during pending or conflicted publication",
+      "evidence": "planning.py:1106 (revise), :1150 (cancel) and :1222/:1230 (adopt) call L.require_no_publication before any context build or mutation; adopt also checks before bundle.validate(). ledger.py:377-398: the conflict message names restoring <dir>/old and then `recover --action retry|fail`; it no longer names `plan adopt`. rerun-probe-conflict.log and rerun-probe-conflict-revise.log: all three are refused with publication-conflict, candidate rev 0, block still in force. tests/test_planning_safety.py checks that revision and digest are unchanged and that the operations work after recovery.",
+      "impact": "The SPEC 014.c1 exclusion now holds for these transitions.",
+      "disposition": "resolved"
+    },
+    {
+      "id": "F2",
+      "class": "RESOLVED",
+      "severity": "info",
+      "title": "acpx cancel signals only a verified local fingerprint-matching group",
+      "evidence": "adapters_ext.py:151-193 process_fingerprint and verify_owned_process (host, pid, fingerprint, alive, pgid==pid, lstart). The launch receipt records the fingerprint at :384. cancel at :461-468 re-verifies, then calls killpg on the recorded pgid only when verified, and otherwise returns signalled false with signal_reason. rerun-probe-cancel-host.log: victim alive, signalled False. probe-f2-independent.log: owned leader terminated rc=-15; non-leader, reused pid, foreign host: alive and not signalled.",
+      "impact": "Cancellation can no longer SIGTERM an unrelated or relocated process group.",
+      "disposition": "resolved"
+    },
+    {
+      "id": "F3",
+      "class": "RESOLVED",
+      "severity": "info",
+      "title": "acpx status/probe report liveness only when verified",
+      "evidence": "adapters_ext.py:401-406 (probe) and :430-432 (status: process_alive True/False/None plus process_check). probe-f2-independent.log: exited process gives (False, 'launched process has exited'). tests/test_acpx_sessions.py checks foreign/no-host/no-fingerprint/mismatch as null and exited as false.",
+      "impact": "Diagnostics no longer show foreign or reused pids as alive.",
+      "disposition": "resolved"
+    },
+    {
+      "id": "N1",
+      "class": "NONBLOCKING",
+      "severity": "low",
+      "title": "recover retry|fail lifts a publication conflict without checking that the definition was restored",
+      "evidence": "runner.py:1122-1134 lifts the block on recovery of the publish attempt regardless of on-disk state. rerun-probe-conflict-followup.log: recover retry/fail is ALLOWED with the mixed definition still on disk, and the block becomes None. SPEC.md 014.c1 says recovery happens 'normally after restoring the preserved old/ copy', and the error message names that step.",
+      "impact": "A human who skips the restore step can then adopt a mixed definition. This needs a deliberate, documented human action, and run/publish digest checks still apply. It is not an ordinary-execution failure.",
+      "disposition": "open improvement: optionally have recover verify the disk digest against base/staged before lifting the conflict"
+    },
+    {
+      "id": "N2",
+      "class": "NONBLOCKING",
+      "severity": "low",
+      "title": "CommandAdapter.probe still uses bare pid liveness",
+      "evidence": "adapters_ext.py:139-141 returns running if _alive(pid), with no host or fingerprint check. The patch did not touch this. CommandAdapter is foreground, and it signals only its own live child at :132.",
+      "impact": "After a parent crash and pid reuse, resume could report a command attempt as running. Diagnostic/resume only, and nothing is signalled. Outside the F2/F3 scope, which is acpx.",
+      "disposition": "open improvement: reuse verify_owned_process for command receipts"
+    },
+    {
+      "id": "N3",
+      "class": "NONBLOCKING",
+      "severity": "low",
+      "title": "Same-second pid reuse as group leader is indistinguishable",
+      "evidence": "ps lstart has one-second resolution (adapters_ext.py:151-166). The safety-repair checkpoint documents this limitation.",
+      "impact": "Narrow residual race. A reused pid would also have to lead its own group and match the start second.",
+      "disposition": "accepted documented limitation"
+    },
+    {
+      "id": "D1",
+      "class": "DEFERRED",
+      "severity": "info",
+      "title": "Live acpx cancellation/status behavior not exercised",
+      "evidence": "All F2/F3 evidence uses fake acpx and disposable local processes. No live model calls were allowed.",
+      "impact": "Real acpx process-tree behavior is unverified.",
+      "disposition": "deferred to live trial, plan-assets/deferred-live-cases.md L1/L2"
+    },
+    {
+      "id": "D2",
+      "class": "DEFERRED",
+      "severity": "info",
+      "title": "Power-loss durability of publication not certified",
+      "evidence": "SPEC.md 014.c1: process-kill tests do not certify power loss. The limitation is stated accurately.",
+      "impact": "Residual limitation.",
+      "disposition": "accepted limitation; deferred to live trial / operator rollout review"
+    }
+  ],
+  "checks": [
+    {"name": "remediation-tests", "argv": ["uv", "run", "pytest", "-q", "tests/test_planning_safety.py", "tests/test_planning_inputs.py", "tests/test_acpx_sessions.py", "tests/test_planning.py", "tests/test_runner.py", "tests/test_adapters.py", "tests/test_skill.py", "tests/test_e2e.py", "tests/test_schema.py"], "exit_code": 0, "log": "remediation-tests.log"},
+    {"name": "full-suite", "argv": ["uv", "run", "pytest", "-q"], "exit_code": 0, "log": "full-suite.log"},
+    {"name": "ruff", "argv": ["uv", "run", "ruff", "check", "."], "exit_code": 0, "log": "ruff.log"},
+    {"name": "probe-cancel-host", "argv": ["uv", "run", "python", "references/predecessor/failed-safety-acceptance/probe_cancel_host.py"], "exit_code": 0, "log": "rerun-probe-cancel-host.log"},
+    {"name": "probe-conflict", "argv": ["uv", "run", "python", "references/predecessor/failed-safety-acceptance/probe_conflict.py"], "exit_code": 0, "log": "rerun-probe-conflict.log"},
+    {"name": "probe-conflict-followup", "argv": ["uv", "run", "python", "references/predecessor/failed-safety-acceptance/probe_conflict_followup.py"], "exit_code": 0, "log": "rerun-probe-conflict-followup.log"},
+    {"name": "probe-conflict-revise", "argv": ["uv", "run", "python", "references/predecessor/failed-safety-acceptance/probe_conflict_revise.py"], "exit_code": 0, "log": "rerun-probe-conflict-revise.log"},
+    {"name": "repro-runtime", "argv": ["uv", "run", "python", "references/predecessor/failed-safety-acceptance/repro_runtime.py"], "exit_code": 0, "log": "rerun-repro-runtime.log"},
+    {"name": "repro-inputs", "argv": ["uv", "run", "python", "references/predecessor/failed-safety-acceptance/repro_inputs.py"], "exit_code": 0, "log": "rerun-repro-inputs.log"},
+    {"name": "probe-f2-independent", "argv": ["uv", "run", "python", "probe_f2_independent.py"], "exit_code": 0, "log": "probe-f2-independent.log"}
+  ],
+  "artifacts": ["tree-identity.txt", "probe_f2_independent.py"]
+}

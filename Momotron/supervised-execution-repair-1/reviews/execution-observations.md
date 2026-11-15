@@ -60,3 +60,11 @@ ledger is. The predecessor's observations are preserved at
   snapshot first broke `test_no_runtime_file_outside_skill_tree` (it contained a `momotron_lib`
   directory); flattened. A shell heredoc queued behind a long test run silently never executed;
   files were rewritten with the write tool.
+
+## safety-acceptance (product:safety-acceptance#1) — PASS
+
+- Fresh general-purpose subagent, foreground, read-only source authority; sha256 snapshot of
+  skills/, tests/, docs, SPEC/README, pyproject and the frozen definition identical before and
+  after. Verdict PASS: F1/F2/F3 resolved; N1-N3 nonblocking (recover does not verify restoration;
+  CommandAdapter.probe pid-only; 1 s lstart resolution); D1 live acpx cancel/status (L1/L2), D2
+  power-loss durability deferred. Runner checks remediation-tests and independent-evidence passed.

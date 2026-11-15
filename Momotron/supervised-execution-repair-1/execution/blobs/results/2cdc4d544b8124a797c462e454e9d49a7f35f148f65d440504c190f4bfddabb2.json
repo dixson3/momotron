@@ -1,0 +1,23 @@
+{
+ "artifacts": [
+  "artifacts/acceptance.json",
+  "artifacts/independent-evidence.log",
+  "artifacts/tree-identity.txt",
+  "artifacts/remediation-tests.log",
+  "artifacts/full-suite.log",
+  "artifacts/ruff.log",
+  "artifacts/rerun-probe-cancel-host.log",
+  "artifacts/rerun-probe-conflict.log",
+  "artifacts/rerun-probe-conflict-followup.log",
+  "artifacts/rerun-probe-conflict-revise.log",
+  "artifacts/rerun-repro-runtime.log",
+  "artifacts/rerun-repro-inputs.log",
+  "artifacts/probe_f2_independent.py",
+  "artifacts/probe-f2-independent.log"
+ ],
+ "outputs": {
+  "independent-safety-review": "artifacts/acceptance.json"
+ },
+ "status": "succeeded",
+ "summary": "Independent acceptance PASS. F1 (cancel/revise/adopt refuse under pending or conflicted publication before any change; recovery works), F2 (acpx cancel signals only a verified local fingerprint-matching group leader), F3 (status/probe liveness only when verified) and the ruff plan-bundle exclusion are fixed. No regression found in contract sections 1-3. Targeted suites 160 passed (exit 0), full suite 302 passed (exit 0), ruff clean (exit 0). Predecessor probes and an independent F2 probe confirm the fixes. No BLOCKING findings. NONBLOCKING: N1 recover retry|fail lifts a conflict without verifying the restore; N2 CommandAdapter.probe uses bare pid liveness; N3 same-second pid reuse is a documented limitation. DEFERRED to the live trial: D1 live acpx cancel/status (L1/L2) and D2 power-loss durability. Evidence validated by check-evidence.py review (exit 0). Environment: uv 0.13.8, Python 3.13.11; tree identity in artifacts/tree-identity.txt."
+}

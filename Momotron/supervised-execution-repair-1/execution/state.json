@@ -13,11 +13,77 @@
   }
  ],
  "attempts": {
-  "product:safety-acceptance#1": {
+  "product:review-policy#1": {
    "adapter": "current",
    "claimant": "run:current",
-   "claimed_at": "2026-11-15T17:13:45.291396Z",
+   "claimed_at": "2026-11-15T17:24:31.343084Z",
    "decision": null,
+   "id": "product:review-policy#1",
+   "n": 1,
+   "node": "review-policy",
+   "packet": "execution/blobs/packets/89c6d8acbafc9d7f3e269b5f33ccfe3bf2bc6be635d5247d71f43720fd75a74f.json",
+   "receipt": {
+    "adapter": "current",
+    "phase": "handed-off",
+    "recorded_at": "2026-11-15T17:24:31.420031Z"
+   },
+   "result": null,
+   "run": "product",
+   "state": "running"
+  },
+  "product:safety-acceptance#1": {
+   "adapter": "current",
+   "checks": [
+    {
+     "argv": [
+      "uv",
+      "run",
+      "pytest",
+      "-q",
+      "tests/test_planning_safety.py",
+      "tests/test_planning_inputs.py",
+      "tests/test_acpx_sessions.py",
+      "tests/test_planning.py",
+      "tests/test_runner.py",
+      "tests/test_adapters.py",
+      "tests/test_skill.py",
+      "tests/test_e2e.py",
+      "tests/test_schema.py"
+     ],
+     "exit": 0,
+     "name": "remediation-tests",
+     "output": "........................................................................ [ 45%]\n........................................................................ [ 90%]\n................                                                         [100%]\n160 passed in 86.37s (0:01:26)\n",
+     "passed": true
+    },
+    {
+     "argv": [
+      "uv",
+      "run",
+      "python",
+      "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/plan-assets/check-evidence.py",
+      "review",
+      "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-1/execution/attempts/product@safety-acceptance#1/artifacts/acceptance.json"
+     ],
+     "exit": 0,
+     "name": "independent-evidence",
+     "output": "Evidence structure valid; interpretation and rollout remain subject to human review.\n",
+     "passed": true
+    }
+   ],
+   "claimant": "run:current",
+   "claimed_at": "2026-11-15T17:13:45.291396Z",
+   "decision": {
+    "at": "2026-11-15T17:24:31.256010Z",
+    "controller": "rules_controller",
+    "decision": "accept",
+    "effect": "succeeded",
+    "evidence": [
+     "remediation-tests: exit 0",
+     "independent-evidence: exit 0"
+    ],
+    "reason": "worker succeeded and all acceptance checks passed",
+    "revision": 108
+   },
    "id": "product:safety-acceptance#1",
    "n": 1,
    "node": "safety-acceptance",
@@ -27,9 +93,9 @@
     "phase": "handed-off",
     "recorded_at": "2026-11-15T17:13:45.351232Z"
    },
-   "result": null,
+   "result": "execution/blobs/results/2cdc4d544b8124a797c462e454e9d49a7f35f148f65d440504c190f4bfddabb2.json",
    "run": "product",
-   "state": "running"
+   "state": "decided"
   },
   "product:safety-repair#1": {
    "adapter": "current",
@@ -725,6 +791,18 @@
   "repo": "/Users/james/workspace/dixson3/momotron"
  },
  "decisions": {
+  "product:safety-acceptance#1": {
+   "at": "2026-11-15T17:24:31.256010Z",
+   "controller": "rules_controller",
+   "decision": "accept",
+   "effect": "succeeded",
+   "evidence": [
+    "remediation-tests: exit 0",
+    "independent-evidence: exit 0"
+   ],
+   "reason": "worker succeeded and all acceptance checks passed",
+   "revision": 108
+  },
   "product:safety-repair#1": {
    "at": "2026-11-15T17:13:45.204060Z",
    "controller": "rules_controller",
@@ -1380,6 +1458,26 @@
    "at": "2026-11-15T17:13:45.335043Z",
    "event": "claim",
    "revision": 104
+  },
+  {
+   "at": "2026-11-15T17:24:00.640090Z",
+   "event": "result submitted for product:safety-acceptance#1",
+   "revision": 106
+  },
+  {
+   "at": "2026-11-15T17:24:31.074005Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 107
+  },
+  {
+   "at": "2026-11-15T17:24:31.256091Z",
+   "event": "decision for product:safety-acceptance#1",
+   "revision": 108
+  },
+  {
+   "at": "2026-11-15T17:24:31.403799Z",
+   "event": "claim",
+   "revision": 109
   }
  ],
  "locked_digest": "47dd6999c8dbc42f2d24d80bbccfa3309854d181cb28d48134181593dbb563de",
@@ -1399,11 +1497,19 @@
    },
    "host": "d3-mbp-m5.local",
    "kind": "bindings"
+  },
+  {
+   "at": "2026-11-15T17:24:31.073633Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
   }
  ],
  "plan_id": "supervised-execution-repair-1",
  "planning": null,
- "revision": 105,
+ "revision": 110,
  "runs": {
   "product": {
    "created_at": "2026-11-15T16:56:32.561819Z",
@@ -1462,16 +1568,18 @@
      "state": "pending"
     },
     "review-policy": {
-     "attempts": [],
+     "attempts": [
+      "product:review-policy#1"
+     ],
      "cycles": 0,
-     "state": "pending"
+     "state": "running"
     },
     "safety-acceptance": {
      "attempts": [
       "product:safety-acceptance#1"
      ],
      "cycles": 0,
-     "state": "running"
+     "state": "succeeded"
     },
     "safety-repair": {
      "attempts": [
