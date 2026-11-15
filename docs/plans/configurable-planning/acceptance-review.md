@@ -1,10 +1,63 @@
 # Acceptance review and orchestration recommendations
 
-Status: review in progress; final verdict follows verification of the runtime review.
+Status: **acceptance blocked; corrections required before live acceptance**. Six confirmed findings are recorded below. Review completed with no application edits.
+
+## Verdict
+
+The implementation provides the intended configurable planning structure and passes the existing 236-test suite, but two independently reproduced runtime defects violate publication immutability and cancellation isolation. Additional bootstrap, prompt and adapter identity defects undermine live use. Automated suite success therefore does not constitute acceptance.
+
+| Criterion | Review result |
+| --- | --- |
+| Publication / product immutability | Fail: a prepared publication can overwrite a newly locked product definition. |
+| Cancellation / phase isolation | Fail: cancelling planning leaves its bound review active and able to approve. |
+| Objective-only planning / investigation | Partial: bootstrap works; pre-draft target bindings fail and long literal requests crash. |
+| Configurability / composition | Implemented and covered by focused tests; no new blocker found in catalog override/composition. |
+| Worker instructions / live adapters | Fail for instruction consistency; live behavior remains uncertified. |
+| Approval designation / revision budgets | Focused tests and source support intended ordinary behavior; concurrent publication and cancellation exceptions remain. |
+| Compatibility / relocation / packaging | Existing tests support manual flow, schema-1 approval preservation, relocation and installed bootstrap; not every historical in-flight shape is certified. |
+| Crash durability | Partial: between-member recovery is tested; rename-boundary/power-loss behavior remains unverified. |
+| Spec and architecture | Updated to describe the feature, but implementation does not yet satisfy all stated guarantees. |
+
+## Runtime acceptance blockers
+
+### R1. Publication can overwrite a product definition after it is locked
+
+Priority: high; acceptance areas Publication, Product safety and Durability.
+
+`planning.py:639` checks approval/locking during preparation, but releases the ledger lock before file replacement at `planning.py:711`. Review/approval/product-claim operations do not share the publication exclusion or refuse the pending publication (`runner.py:610`, `runner.py:731`). A second caller can approve the old candidate and claim product work in that gap. Publication then replaces the files before finalization raises `definition-changed`.
+
+Both runtime reviewer and parent reproduced this using a deterministic API interleaving at `_apply` in a temporary bundle. Parent output:
+
+```text
+publication error: definition-changed
+locked digest matches disk: False
+publication pending: True
+```
+
+This reproduces the concurrent-operation ordering without relying on timing; it is not a full multi-process stress test. The failure occurs after the locked definition has already been overwritten. Correction: coordinate all definition-sensitive transitions with publication, reject incompatible operations while intent is pending, and preserve exclusion through recovery. Add an interleaving regression and a simultaneous-process test.
+
+### R2. Cancelling planning leaves its bound review active
+
+Priority: high; acceptance areas cancellation, authority and phase isolation.
+
+`planning.py:958` cancels/abandons the planning run but does not cancel the bound child review. `runner.py:111` can still select that review, and its designated approval gate can create product execution (`runner.py:919`). Both reviewer and parent reproduced:
+
+```text
+child after cancel: active
+approved after cancel: True
+planning status: cancelled
+```
+
+Correction: cancellation must terminate the bound review and invalidate its outstanding results/gate capability. A later explicit standalone review may be allowed, but must be a new lifecycle action. Extend the cancellation test beyond a planning worker to a running bound review and reject stale completion/approval.
+
+### Additional durability gap, not a reproduced crash
+
+Source inspection found unsynced backup copies and a two-rename directory replacement (`planning.py:476`, `planning.py:502`). Recovery checks visible old/new members but does not account for `.pubold`/`.pubtmp` intermediates (`planning.py:571`). A crash between renames and power-loss durability remain unverified; existing injection tests interrupt between members. Add boundary-specific fault injection and verify directory/file fsync guarantees. Do not claim a reproduced data-loss outcome from this source-level concern.
+
 
 ## Scope and evidence
 
-Read-only review against plan.md, SPEC.md, the implementation and process-observations.md. No application changes or live model prompts were made during this review. Temporary CLI probes ran outside the repository. The parent previously verified the final formatted tree with 236 passing tests and clean Ruff; that result is evidence of suite health, not proof of every acceptance criterion.
+Read-only review against plan.md, SPEC.md, the implementation and process-observations.md. No application changes or live adapter trial were made during this review. Temporary CLI probes ran outside the repository. Runtime source references below are relative to `skills/momotron/scripts/momotron_lib/`. Runnable probes are saved in [acceptance-reproductions.md](acceptance-reproductions.md). The parent previously verified the final formatted tree with 236 passing tests and clean Ruff; that result is evidence of suite health, not proof of every acceptance criterion.
 
 ## Confirmed integration findings
 
@@ -63,6 +116,10 @@ Use bounded persistence by **bundle + epic/group + role**, not one session for t
 Each node still has a distinct attempt ID, packet digest, result path and acceptance check. Session reuse must not reuse results or allow an older node's output to complete a newer attempt. The packet and accepted artifacts remain authoritative; prior conversation is a cache of context, not an undeclared dependency. Replace the adapter's absolute “use nothing from prior conversation” rule with this explicit contract when reuse is implemented.
 
 Freeze the policy with the workflow and record effective agent, full model ID, provider and configuration provenance. Current `schema.py:360` allows acpx agent/timeout/permission but no model or session policy; parent confirmed `acpx.model` is rejected as an unknown key. Add explicit model/config selection and verify adapter acknowledgement rather than assuming a global default.
+
+Define a stable `session_group` (or equivalent) in the process contract rather than deriving an epic from task titles. Nodes sharing a session must dispatch serially; separate groups may use separate sessions if concurrency is supported later. A session identity should include bundle ID, group ID, role and a generation number, with actual ACP/native IDs retained in the receipt. Rotation increments the generation and records the predecessor and checkpoint digest. A resumed session must not receive a second in-flight attempt until the first has a known outcome.
+
+A checkpoint should contain the current node and candidate/workflow digests, accepted decisions, changed-file references, checks already run with results, unresolved issues and one concrete next action. Verify referenced artifacts before handing it to a successor. This is bounded context restoration, not wholesale transcript replay.
 
 Do not pick a universal context threshold yet. Benchmark fresh-per-attempt, unbounded persistent and bounded persistent groups on comparable work. Candidate rotation signals include context growth, repeated reads of unchanged material, time since a verified milestone, repeated settled decisions and tool output dominating context. Language such as “previous session” is a diagnostic hint, not sufficient reason to cancel work.
 

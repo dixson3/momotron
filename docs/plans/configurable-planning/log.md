@@ -1,5 +1,14 @@
 # Execution log
 
+## Independent acceptance review — corrections required
+
+The implementation is not yet accepted despite the parent-confirmed 236 passing tests and clean Ruff. See [acceptance-review.md](acceptance-review.md) for the verdict, source references and recommendations, and [acceptance-reproductions.md](acceptance-reproductions.md) for temporary-bundle probes.
+
+Parent independently reproduced publication overwriting a newly locked product definition, bound-review approval surviving planning cancellation, long-request CLI failure and rejection of a pre-draft repository binding. Source review also confirmed conflicting staged-draft instructions and collision-prone acpx session names. Publication rename-boundary/power-loss durability is an additional unverified concern. No application fixes were made during review.
+
+Session investigation confirmed one retained ACP prompt/load and no recorded Pi compactions in the implementation turn; repeated reorientation was not evidence of actual restarts. Updated [process-observations.md](process-observations.md) with final tests, lifecycle counts and reported context usage. Recommended follow-on: acceptance fixes, live trial, structured progress/supervision, bounded group/role session reuse, then an optional persistent acpx advisory controller behind runner-enforced authority. Review agents completed; no implementation session was started.
+
+
 ## Implementation complete — certification
 
 All six stages are implemented; application changes remain **uncommitted** (no push, no publish).
