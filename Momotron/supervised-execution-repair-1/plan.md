@@ -15,9 +15,11 @@ blocked history; its evidence is provenance under [references/predecessor/](refe
 | The three implemented safety tasks are replaced by one `safety-repair` task | Their code is already in the checkout; only F1–F3 need work ([repair contract](plan-assets/repair-contract.md)) |
 | `safety-acceptance` depends on `safety-repair` and must review all of contract sections 1–3 | Fresh verdict on the whole safety area, not only the repairs |
 | Acceptance reviewers get `allowed_operations: [read-bundle, write-artifacts]` | Predecessor observation: reviewers inherited `edit-working-dir` |
-| Criteria C1–C3 trace to `safety-repair` instead of the replaced tasks | Keeps every criterion traced to an existing step |
+| Criteria C1 and C3 trace to `safety-repair`; C2 to `safety-acceptance` only | Keeps every criterion traced to an existing step |
+| `safety-repair` checks run the six named F1–F3 regression tests, `plan-assets/check-repair.py repair` (before/after probe evidence), the full suite and lint | Review-1 red-team RT1/RT4: success must be able to fail without the repair |
+| `safety-acceptance` adds `check-repair.py acceptance` (F1–F3 resolved, sections 1–3 coverage, probes rerun) and the predecessor's broader suites | Review-1 RT2/RT3/RT4 |
 
-All remaining tasks (`progress-events` through `final-acceptance`), their checks, the
+All remaining tasks (`progress-events` through `final-acceptance`, except `final-acceptance`'s reviewer permissions), their checks, the
 execution contract and the `supervised-live` evaluation process with its authorize-live and
 rollout gates are unchanged. Live trial and rollout remain unauthorized.
 

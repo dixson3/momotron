@@ -56,6 +56,38 @@ verified.
 - Update SPEC.md (014.c1, 008.d1) and docs/architecture.md to match.
 - No other behavior changes. Remaining work (progress events onward) belongs to its own tasks.
 
+Mechanically checked by `plan-assets/check-repair.py repair <artifact_dir>`:
+
+- `tree-baseline.txt`: sha256 of every file under `skills/` and `tests/` before any edit,
+  compared against `references/predecessor/failed-safety-acceptance/tree-identity.txt` with any
+  difference listed. Unexplained drift from the reviewed tree is reported, not silently absorbed.
+- `baseline-probes.log` and `post-probes.log`: the four probes' outputs, each preceded by a
+  line `### <probe file name>`. The baseline must show `adopt: ALLOWED`, `cancel: ALLOWED`,
+  `revise: ALLOWED` and the unrelated process `KILLED`; the post log must show none of those
+  mutations allowed and the unrelated process not killed. If the baseline does not reproduce
+  the defects, the task returns failed with the evidence rather than editing.
+
+The task's checks run these regression tests by node ID, so each must exist and pass:
+
+- `tests/test_planning_safety.py::test_f1_pending_publication_refuses_cancel_revise_adopt`
+- `tests/test_planning_safety.py::test_f1_conflict_refuses_cancel_revise_adopt_without_mutation`
+- `tests/test_planning_safety.py::test_f1_recovery_still_lifts_conflict`
+- `tests/test_acpx_sessions.py::test_f2_cancel_refuses_unverified_receipts`
+- `tests/test_acpx_sessions.py::test_f2_cancel_signals_verified_local_process`
+- `tests/test_acpx_sessions.py::test_f3_status_process_alive_requires_verification`
+
+The full suite and lint also run at this task, not only at integration.
+
+## Evidence required from `safety-acceptance`
+
+In addition to evidence-format.md, `acceptance.json` carries (checked by
+`check-repair.py acceptance`): one finding per predecessor finding with `predecessor` set to
+`F1`, `F2` or `F3` and a `disposition` beginning `resolved` (F3 included, although low);
+`coverage` with non-empty `section-1`, `section-2` and `section-3` entries describing what was
+reviewed for each contract section; and at least one check whose argv runs the predecessor
+probes, with exit code 0. The reviewer also confirms that its own packet's `write_scope` grants
+only its result path and artifact directory (no working-directory edits).
+
 ## Stop policy
 
 `safety-acceptance` and `final-acceptance` allow one attempt each. The schema's minimum rework
