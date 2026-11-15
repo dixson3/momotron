@@ -1,10 +1,10 @@
 """Repair-specific evidence checks for supervised-execution-repair-1 (see repair-contract.md).
 
 Structural only: these checks make the repair and its acceptance able to fail when the
-required evidence is absent. They do not prove the evidence true; tests and the independent
-reviewer remain the substance.
+required evidence is absent or shows the defect. They do not prove the evidence true; tests
+and the independent reviewer remain the substance.
 
-    check-repair.py repair <artifact_dir>
+    check-repair.py repair <artifact_dir> <bundle>
     check-repair.py acceptance <artifact_dir>/acceptance.json
 """
 
@@ -13,9 +13,15 @@ import re
 import sys
 from pathlib import Path
 
-PROBES = ("probe_conflict.py", "probe_conflict_revise.py", "probe_conflict_followup.py", "probe_cancel_host.py")
-ALLOWED_MUTATION = re.compile(r"^\s*(adopt|cancel|revise): ALLOWED", re.M)
+CONFLICT_PROBES = ("probe_conflict.py", "probe_conflict_revise.py", "probe_conflict_followup.py")
+CANCEL_PROBE = "probe_cancel_host.py"
+PROBES = (*CONFLICT_PROBES, CANCEL_PROBE)
+F1_LABELS = {"adopt", "cancel", "revise"}
+ALLOWED = re.compile(r"^\s*(adopt|cancel|revise): ALLOWED\b", re.M)
+REFUSED = re.compile(r"^\s*(adopt|cancel|revise): refused\b", re.M)
 VICTIM = re.compile(r"^unrelated local process after cancel: (.*)$", re.M)
+CANCEL_RESULT = re.compile(r"^cancel\(\) result: (.*)$", re.M)
+EXIT = re.compile(r"exit_code: (-?\d+)")
 FINDINGS = ("F1", "F2", "F3")
 SECTIONS = ("section-1", "section-2", "section-3")
 
@@ -30,49 +36,86 @@ def read(path):
     return path.read_text(errors="replace")
 
 
-def probe_sections(text, name):
+def sections(text, name):
+    """Split a probe log into {probe: (output, exit_code)} using `### <probe>` headers and a
+    final `exit_code: <n>` line per section written by the harness."""
+    out = {}
+    parts = re.split(r"^### (\S+)\s*$", text, flags=re.M)
+    for i in range(1, len(parts), 2):
+        lines = parts[i + 1].rstrip().splitlines()
+        m = EXIT.fullmatch(lines[-1].strip()) if lines else None
+        if m is None:
+            raise ValueError(f"{name}: {parts[i]} lacks a final `exit_code: <n>` line")
+        out[parts[i]] = ("\n".join(lines[:-1]), int(m.group(1)))
     for probe in PROBES:
-        require(f"### {probe}" in text, f"{name} lacks the output of {probe}")
+        require(probe in out, f"{name} lacks the output of {probe}")
+        require(out[probe][1] == 0, f"{name}: {probe} exited {out[probe][1]} (crashed probes prove nothing)")
+    return {k: v[0] for k, v in out.items()}
 
 
-def repair(artifacts):
-    base = read(artifacts / "baseline-probes.log")
-    post = read(artifacts / "post-probes.log")
-    read(artifacts / "tree-baseline.txt")
-    probe_sections(base, "baseline-probes.log")
-    probe_sections(post, "post-probes.log")
-    mutated = {m.group(1) for m in ALLOWED_MUTATION.finditer(base)}
-    require(mutated == {"adopt", "cancel", "revise"}, f"baseline did not reproduce F1 for all of adopt/cancel/revise: {sorted(mutated)}")
-    victims = VICTIM.findall(base)
-    require(victims and all("KILLED" in v for v in victims), "baseline did not reproduce F2")
-    require(not ALLOWED_MUTATION.search(post), "after repair a mutation is still allowed during a publication conflict")
-    victims = VICTIM.findall(post)
-    require(victims and not any("KILLED" in v for v in victims), "after repair cancel still signals the unrelated process")
+def defect_reproduced(outputs, name):
+    allowed = {m.group(1) for p in CONFLICT_PROBES for m in ALLOWED.finditer(outputs[p])}
+    require(allowed == F1_LABELS, f"{name}: F1 not reproduced for all of adopt/cancel/revise: {sorted(allowed)}")
+    victims = VICTIM.findall(outputs[CANCEL_PROBE])
+    require(victims and all(v.startswith("KILLED rc=") for v in victims), f"{name}: F2 not reproduced")
+
+
+def repaired(outputs, name):
+    allowed = {m.group(1) for p in CONFLICT_PROBES for m in ALLOWED.finditer(outputs[p])}
+    require(not allowed, f"{name}: still allowed during a publication conflict: {sorted(allowed)}")
+    refused = {m.group(1) for p in CONFLICT_PROBES for m in REFUSED.finditer(outputs[p])}
+    require(refused >= F1_LABELS, f"{name}: no refusal shown for {sorted(F1_LABELS - refused)}")
+    victims = VICTIM.findall(outputs[CANCEL_PROBE])
+    require(victims and all(v.strip() == "alive" for v in victims), f"{name}: unrelated process not shown alive")
+    results = CANCEL_RESULT.findall(outputs[CANCEL_PROBE])
+    require(results and all("'signalled': False" in r for r in results), f"{name}: cancel did not report signalled False")
+
+
+def repair(artifacts, bundle):
+    ident = bundle / "references/predecessor/failed-safety-acceptance/tree-identity.txt"
+    expected = [ln.split(None, 1)[1].strip() for ln in read(ident).splitlines() if len(ln.split(None, 1)) == 2]
+    baseline = read(artifacts / "tree-baseline.txt")
+    listed = {ln.split(None, 1)[1].strip() for ln in baseline.splitlines() if len(ln.split(None, 1)) == 2}
+    missing = [p for p in expected if p not in listed]
+    require(not missing, f"tree-baseline.txt lacks reviewed files: {missing[:5]}")
+    defect_reproduced(sections(read(artifacts / "baseline-probes.log"), "baseline-probes.log"), "baseline")
+    repaired(sections(read(artifacts / "post-probes.log"), "post-probes.log"), "post-probes.log")
 
 
 def acceptance(path):
+    root = path.parent
     doc = json.loads(read(path))
     findings = doc.get("findings")
     require(isinstance(findings, list), "missing findings")
     for fid in FINDINGS:
         hits = [f for f in findings if isinstance(f, dict) and f.get("predecessor") == fid]
-        require(hits, f"no finding records the disposition of predecessor {fid}")
-        require(all(str(f.get("disposition", "")).startswith("resolved") for f in hits), f"{fid} is not resolved")
+        require(len(hits) == 1, f"need exactly one finding recording predecessor {fid}")
+        f = hits[0]
+        require(str(f.get("disposition", "")).startswith("resolved"), f"{fid} is not resolved")
+        require(f.get("severity") == "info", f"{fid}: a resolved predecessor finding has residual severity info")
+        require(f.get("predecessor_severity") in ("low", "medium", "high"), f"{fid}: missing predecessor_severity")
     coverage = doc.get("coverage")
     require(isinstance(coverage, dict), "missing coverage")
     for section in SECTIONS:
         require(isinstance(coverage.get(section), str) and coverage[section].strip(), f"coverage lacks {section}")
-    probes = [c for c in doc.get("checks") or [] if isinstance(c, dict) and any("probe" in str(a) for a in c.get("argv") or [])]
-    require(probes and all(c.get("exit_code") == 0 for c in probes), "predecessor probes were not rerun successfully")
+    outputs = {}
+    for probe in PROBES:
+        runs = [c for c in doc.get("checks") or [] if isinstance(c, dict) and any(probe in str(a) for a in c.get("argv") or [])]
+        require(len(runs) == 1, f"need exactly one check running {probe}")
+        require(runs[0].get("exit_code") == 0, f"{probe} check exited {runs[0].get('exit_code')}")
+        log = (root / str(runs[0].get("log") or "")).resolve()
+        require(log.is_relative_to(root) and log.is_file(), f"{probe}: missing local log")
+        outputs[probe] = log.read_text(errors="replace")
+    repaired(outputs, "acceptance probe logs")
 
 
 def main():
-    mode, target = sys.argv[1:3]
-    path = Path(target).resolve()
+    mode, target, *extra = sys.argv[1:]
     if mode == "repair":
-        repair(path)
+        require(len(extra) == 1, "repair mode needs <artifact_dir> <bundle>")
+        repair(Path(target).resolve(), Path(extra[0]).resolve())
     elif mode == "acceptance":
-        acceptance(path)
+        acceptance(Path(target).resolve())
     else:
         raise ValueError(f"unknown mode {mode}")
     print(f"{mode} evidence ok")

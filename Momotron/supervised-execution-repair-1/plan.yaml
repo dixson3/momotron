@@ -106,6 +106,7 @@ steps:
     - '{bundle}/plan-assets/check-repair.py'
     - repair
     - '{artifacts}'
+    - '{bundle}'
     timeout: 60
   - name: full-suite
     argv:

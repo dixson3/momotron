@@ -18,6 +18,7 @@ blocked history; its evidence is provenance under [references/predecessor/](refe
 | Criteria C1 and C3 trace to `safety-repair`; C2 to `safety-acceptance` only | Keeps every criterion traced to an existing step |
 | `safety-repair` checks run the six named F1–F3 regression tests, `plan-assets/check-repair.py repair` (before/after probe evidence), the full suite and lint | Review-1 red-team RT1/RT4: success must be able to fail without the repair |
 | `safety-acceptance` adds `check-repair.py acceptance` (F1–F3 resolved, sections 1–3 coverage, probes rerun) and the predecessor's broader suites | Review-1 RT2/RT3/RT4 |
+| Acceptance records carry residual `severity` plus `predecessor_severity`; probe logs need exit codes, explicit refusals and `signalled: False`; tree baseline must cover the reviewed files | Review-2 red-team RT2-1..RT2-8 ([revision request](reviews/revision-request-review-2.md)) |
 
 All remaining tasks (`progress-events` through `final-acceptance`, except `final-acceptance`'s reviewer permissions), their checks, the
 execution contract and the `supervised-live` evaluation process with its authorize-live and

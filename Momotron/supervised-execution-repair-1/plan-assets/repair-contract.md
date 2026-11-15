@@ -56,16 +56,24 @@ verified.
 - Update SPEC.md (014.c1, 008.d1) and docs/architecture.md to match.
 - No other behavior changes. Remaining work (progress events onward) belongs to its own tasks.
 
-Mechanically checked by `plan-assets/check-repair.py repair <artifact_dir>`:
+Mechanically checked by `plan-assets/check-repair.py repair <artifact_dir> <bundle>`:
 
-- `tree-baseline.txt`: sha256 of every file under `skills/` and `tests/` before any edit,
-  compared against `references/predecessor/failed-safety-acceptance/tree-identity.txt` with any
-  difference listed. Unexplained drift from the reviewed tree is reported, not silently absorbed.
-- `baseline-probes.log` and `post-probes.log`: the four probes' outputs, each preceded by a
-  line `### <probe file name>`. The baseline must show `adopt: ALLOWED`, `cancel: ALLOWED`,
-  `revise: ALLOWED` and the unrelated process `KILLED`; the post log must show none of those
-  mutations allowed and the unrelated process not killed. If the baseline does not reproduce
-  the defects, the task returns failed with the evidence rather than editing.
+- `tree-baseline.txt`: `sha256  path` lines (`shasum -a 256` format, repository-relative paths)
+  taken before any edit, covering at least every path in
+  `references/predecessor/failed-safety-acceptance/tree-identity.txt` (the checker enforces
+  this), followed by a note listing any hash that differs from that file. Unexplained drift from
+  the reviewed tree is reported in the checkpoint, not silently absorbed.
+- `baseline-probes.log` (before editing) and `post-probes.log` (after the repair): for each of
+  `probe_conflict.py`, `probe_conflict_revise.py`, `probe_conflict_followup.py` and
+  `probe_cancel_host.py`, a header line `### <probe file name>`, the probe's output, then a
+  final line `exit_code: <n>` written by the harness. Every probe must exit 0 (a crashed probe
+  proves nothing). The baseline must show `adopt: ALLOWED`, `cancel: ALLOWED` and
+  `revise: ALLOWED` and the unrelated process `KILLED rc=…`; otherwise the task returns failed
+  with that evidence instead of editing. The post log must show no such ALLOWED line, a
+  `<label>: refused …` line for each of adopt, cancel and revise, the unrelated process
+  `alive`, and the `cancel() result:` line containing `'signalled': False`. Adapt only probe
+  harness details (imports, fixture helpers), never the scenario or these output lines.
+- F3 has no probe; its evidence is the named test below.
 
 The task's checks run these regression tests by node ID, so each must exist and pass:
 
@@ -80,13 +88,31 @@ The full suite and lint also run at this task, not only at integration.
 
 ## Evidence required from `safety-acceptance`
 
-In addition to evidence-format.md, `acceptance.json` carries (checked by
-`check-repair.py acceptance`): one finding per predecessor finding with `predecessor` set to
-`F1`, `F2` or `F3` and a `disposition` beginning `resolved` (F3 included, although low);
-`coverage` with non-empty `section-1`, `section-2` and `section-3` entries describing what was
-reviewed for each contract section; and at least one check whose argv runs the predecessor
-probes, with exit code 0. The reviewer also confirms that its own packet's `write_scope` grants
-only its result path and artifact directory (no working-directory edits).
+`acceptance.json` follows evidence-format.md and must also pass
+`check-repair.py acceptance`. Because `check-evidence.py review` rejects any finding whose
+`severity` is medium or high, `severity` always records the **residual** severity after this
+review, and the predecessor's rating goes in `predecessor_severity`. Exactly one finding per
+predecessor finding:
+
+```json
+{"predecessor": "F1", "predecessor_severity": "medium", "severity": "info",
+ "evidence": "probe-conflict-followup.log: adopt refused publication-conflict; test …",
+ "impact": "none remaining", "disposition": "resolved: cancel/revise/adopt refuse during conflict"}
+```
+
+A predecessor finding that is not resolved keeps its real residual severity (for example
+`medium`), which correctly fails acceptance. Also required: `coverage` with non-empty
+`section-1`, `section-2` and `section-3` entries naming what was reviewed for each contract
+section (source files, tests and probes); and exactly one check per predecessor probe whose
+argv names the probe file, with exit code 0 and a local log holding that probe's output. The
+checker applies the same after-repair rules as for `post-probes.log` to those logs. The reviewer
+also confirms its own packet's `write_scope` grants only its result path and artifact directory.
+
+Accepted structural limits: the checker cannot judge whether coverage text or a `resolved`
+disposition is truthful; that remains the reviewer's responsibility. Running pytest and the
+probes in the checkout may write `__pycache__`/pytest cache files there; these normal test
+caches are exempt from the reviewer's no-edit rule (as the reviewer role states), and the
+reviewer may set `PYTHONDONTWRITEBYTECODE=1` and `-p no:cacheprovider` to avoid them.
 
 ## Stop policy
 
