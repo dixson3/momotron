@@ -150,9 +150,48 @@
   },
   "product:safety-acceptance#1": {
    "adapter": "current",
+   "checks": [
+    {
+     "argv": [
+      "uv",
+      "run",
+      "pytest",
+      "-q",
+      "tests/test_planning_safety.py",
+      "tests/test_planning_inputs.py",
+      "tests/test_acpx_sessions.py"
+     ],
+     "exit": 0,
+     "name": "remediation-tests",
+     "output": "..........................................................               [100%]\n58 passed in 20.35s\n",
+     "passed": true
+    },
+    {
+     "argv": [
+      "uv",
+      "run",
+      "python",
+      "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/plan-assets/check-evidence.py",
+      "review",
+      "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/product@safety-acceptance#1/artifacts/acceptance.json"
+     ],
+     "exit": 1,
+     "name": "independent-evidence",
+     "output": "Invalid evidence: independent review did not pass\n",
+     "passed": false
+    }
+   ],
    "claimant": "run:current",
    "claimed_at": "2026-11-15T05:13:14.114793Z",
-   "decision": null,
+   "decision": {
+    "at": "2026-11-15T05:24:27.270976Z",
+    "controller": "execution-session",
+    "decision": "block",
+    "effect": "blocked",
+    "evidence": [],
+    "reason": "Independent acceptance verdict FAIL with unresolved medium findings F1/F2; plan policy (max_cycles 1) forbids retrying the read-only reviewer \u2014 stop for an operator-approved repair successor.",
+    "revision": 69
+   },
    "id": "product:safety-acceptance#1",
    "n": 1,
    "node": "safety-acceptance",
@@ -162,9 +201,9 @@
     "phase": "handed-off",
     "recorded_at": "2026-11-15T05:13:14.162985Z"
    },
-   "result": null,
+   "result": "execution/blobs/results/566b376c0d1f5d43f0d6d2f355e53028ec33152f02e4338cf20c81b3f140712b.json",
    "run": "product",
-   "state": "running"
+   "state": "decided"
   },
   "review-1:review/conformance#1": {
    "adapter": "internal",
@@ -511,6 +550,15 @@
    ],
    "reason": "worker succeeded and all acceptance checks passed",
    "revision": 60
+  },
+  "product:safety-acceptance#1": {
+   "at": "2026-11-15T05:24:27.270976Z",
+   "controller": "execution-session",
+   "decision": "block",
+   "effect": "blocked",
+   "evidence": [],
+   "reason": "Independent acceptance verdict FAIL with unresolved medium findings F1/F2; plan policy (max_cycles 1) forbids retrying the read-only reviewer \u2014 stop for an operator-approved repair successor.",
+   "revision": 69
   },
   "review-1:review/conformance#1": {
    "at": "2026-11-15T03:48:07.251367Z",
@@ -891,6 +939,16 @@
    "at": "2026-11-15T05:13:14.154703Z",
    "event": "claim",
    "revision": 66
+  },
+  {
+   "at": "2026-11-15T05:24:27.171110Z",
+   "event": "result submitted for product:safety-acceptance#1",
+   "revision": 68
+  },
+  {
+   "at": "2026-11-15T05:24:27.271184Z",
+   "event": "decision for product:safety-acceptance#1",
+   "revision": 69
   }
  ],
  "locked_digest": "c44fc3203fb9bff5d77b96eecb5a4c2c58bd56bb9752bf918be4a40bb6337e70",
@@ -930,7 +988,7 @@
  ],
  "plan_id": "supervised-execution",
  "planning": null,
- "revision": 67,
+ "revision": 69,
  "runs": {
   "product": {
    "created_at": "2026-11-15T04:19:29.827282Z",
@@ -1014,7 +1072,7 @@
       "product:safety-acceptance#1"
      ],
      "cycles": 0,
-     "state": "running"
+     "state": "blocked"
     },
     "supervisor": {
      "attempts": [],

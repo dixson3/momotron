@@ -1,0 +1,192 @@
+{
+  "schema": "supervised-execution-evidence/2",
+  "summary": "Independent acceptance of lifecycle-safety, planning-inputs and adapter-identity. Verdict FAIL: two unresolved medium findings (F1 publication-conflict exclusion missing in plan cancel/revise/adopt contrary to SPEC REQ-MOMO-014.c1; F2 acpx cancel SIGTERMs the recorded pid's group without host/identity check). All command checks exit 0: targeted 58 passed, full suite 294 passed, ruff clean; R1/R2/A1/A2 no longer reproduce. Tree identity: application source is untracked in git (HEAD b5727889469a6d50b392bbe72bef588de5f949e4); sha256 of reviewed files in tree-identity.txt. Environment: uv 0.13.7, Python 3.13.11, darwin aarch64. No application edits, no live model calls.",
+  "verdict": "FAIL",
+  "independent_session": true,
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "publication-conflict exclusion not enforced by plan cancel/revise/adopt (SPEC REQ-MOMO-014.c1 contradiction)",
+      "evidence": "SPEC.md:368-375 lists revise, adopt and cancel among transitions that refuse during publication-conflict. planning.py:1146-1147 (cancel), :1107-1108 (revise) and :1226-1227 (adopt) test only pl['publication'] (pending), not L.publication_block()/require_no_publication. probe-conflict.log: cancel ALLOWED and adopt ALLOWED while block=conflict. probe-conflict-followup.log: adopt records the mixed on-disk definition (digest equals neither base nor staged) as candidate revision 1 with the conflict still in force. probe-conflict-revise.log: conflict -> cancel -> revise starts planning-2 while the mixed definition (foreign.txt) remains on disk. tests/test_planning_safety.py:462-468 checks only start_review/claim/gate/freeze under conflict.",
+      "impact": "The documented single exclusion rule is false for three human transitions. A mixed, unreconciled definition can be adopted as a candidate and a new planning round started on it. run still reports blocked-human, so no product effect was observed, but the spec/runtime contradiction (the conflict message also directs `plan adopt`) leaves operators without a reliable reconciliation contract.",
+      "disposition": "unresolved; successor repair: decide whether adopt is the sanctioned reconciliation (then amend SPEC and make adopt lift/verify the conflict) and make cancel/revise call require_no_publication; add conflict-state regressions"
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "acpx cancel signals the receipt pid's process group without host/identity verification",
+      "evidence": "adapters_ext.py:401-417: cancel() calls with_group(r['pid'], SIGTERM) (line 414) whenever a pid is recorded, regardless of session_target or identity.host; probe() at adapters_ext.py:358-359 does check host. probe-cancel-host.log: with a receipt whose identity.host is another machine, probe() returns 'unknown' but cancel() returns cancelled with session_target 'missing' and the unrelated local process is KILLED rc=-15. test_acpx_sessions.py:160 covers only probe for foreign hosts.",
+      "impact": "Contract section 3 requires cancellation to target the intended session. After bundle relocation (a supported portability path) or pid reuse, `momotron cancel` can SIGTERM an unrelated local process group.",
+      "disposition": "unresolved; successor repair: skip pid signalling unless host matches and the pid is verifiably the launched child (e.g. recorded start time/pgid), and add a regression"
+    },
+    {
+      "id": "F3",
+      "severity": "low",
+      "title": "acpx status reports process_alive without host check",
+      "evidence": "adapters_ext.py:383 process_alive=_alive(r.get('pid')) ignores identity.host, unlike probe().",
+      "impact": "Diagnostic only; may show a foreign receipt as alive. No state transition depends on it.",
+      "disposition": "recorded for successor; fix alongside F2"
+    },
+    {
+      "id": "F4",
+      "severity": "info",
+      "title": "R1, R2, A1, A2, A4 reproductions no longer reproduce",
+      "evidence": "repro-runtime.log: all interleaved transitions refused publish-pending, no approval/product run; child review cancelled and approve refused no-review. repro-inputs.log: long request exit 0. repro-a1-remedy.log: with --planning-binding repo, run --bind repo=... reaches work-ready (without it, binding-unknown JSON error naming the remedy). sessions.py:58-62 hashes unsanitized bundle uid+location+group+role+generation (80-bit suffix); plan_selection (sessions.py:116-166) refuses unadvertised/unverifiable models with no default fallback, and dispatch refuses unacknowledged selections (adapters_ext.py:283-296). The first R1 line 'locked digest matches disk: False' compares a None locked_digest because no approval occurred; that is the intended outcome.",
+      "impact": "Original blockers are remediated as reproduced.",
+      "disposition": "resolved"
+    },
+    {
+      "id": "F5",
+      "severity": "info",
+      "title": "Power-loss durability not certified",
+      "evidence": "SPEC.md:383-385 and lifecycle-safety limitations: process-kill tests only.",
+      "impact": "Residual limitation is accurately stated.",
+      "disposition": "accepted limitation"
+    }
+  ],
+  "checks": [
+    {
+      "name": "remediation-tests",
+      "argv": [
+        "uv",
+        "run",
+        "pytest",
+        "-q",
+        "tests/test_planning_safety.py",
+        "tests/test_planning_inputs.py",
+        "tests/test_acpx_sessions.py"
+      ],
+      "exit_code": 0,
+      "log": "remediation-tests.log"
+    },
+    {
+      "name": "full-suite",
+      "argv": [
+        "uv",
+        "run",
+        "pytest",
+        "-q"
+      ],
+      "exit_code": 0,
+      "log": "full-suite.log"
+    },
+    {
+      "name": "ruff",
+      "argv": [
+        "uv",
+        "run",
+        "ruff",
+        "check",
+        "skills",
+        "tests"
+      ],
+      "exit_code": 0,
+      "log": "ruff.log"
+    },
+    {
+      "name": "repro-R1-R2",
+      "argv": [
+        "env",
+        "PYTHONPATH=skills/momotron/scripts:tests",
+        "uv",
+        "run",
+        "python",
+        "artifacts/repro_runtime.py"
+      ],
+      "exit_code": 0,
+      "log": "repro-runtime.log"
+    },
+    {
+      "name": "repro-A1-A2",
+      "argv": [
+        "uv",
+        "run",
+        "python",
+        "artifacts/repro_inputs.py"
+      ],
+      "exit_code": 0,
+      "log": "repro-inputs.log"
+    },
+    {
+      "name": "repro-A1-remedy",
+      "argv": [
+        "uv",
+        "run",
+        "python",
+        "-",
+        "(inline: init; plan start --planning-binding repo; run --bind repo=...)"
+      ],
+      "exit_code": 0,
+      "log": "repro-a1-remedy.log"
+    },
+    {
+      "name": "probe-conflict",
+      "argv": [
+        "env",
+        "PYTHONPATH=skills/momotron/scripts:tests",
+        "uv",
+        "run",
+        "python",
+        "artifacts/probe_conflict.py"
+      ],
+      "exit_code": 0,
+      "log": "probe-conflict.log"
+    },
+    {
+      "name": "probe-conflict-followup",
+      "argv": [
+        "env",
+        "PYTHONPATH=skills/momotron/scripts:tests",
+        "uv",
+        "run",
+        "python",
+        "artifacts/probe_conflict_followup.py"
+      ],
+      "exit_code": 0,
+      "log": "probe-conflict-followup.log"
+    },
+    {
+      "name": "probe-conflict-revise",
+      "argv": [
+        "env",
+        "PYTHONPATH=skills/momotron/scripts:tests",
+        "uv",
+        "run",
+        "python",
+        "artifacts/probe_conflict_revise.py"
+      ],
+      "exit_code": 0,
+      "log": "probe-conflict-revise.log"
+    },
+    {
+      "name": "probe-cancel-host",
+      "argv": [
+        "env",
+        "PYTHONPATH=skills/momotron/scripts",
+        "uv",
+        "run",
+        "python",
+        "artifacts/probe_cancel_host.py"
+      ],
+      "exit_code": 0,
+      "log": "probe-cancel-host.log"
+    },
+    {
+      "name": "independent-evidence",
+      "argv": [
+        "uv",
+        "run",
+        "python",
+        "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/plan-assets/check-evidence.py",
+        "review",
+        "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/product@safety-acceptance#1/artifacts/acceptance.json"
+      ],
+      "exit_code": 1,
+      "log": "independent-evidence.log"
+    }
+  ],
+  "artifacts": [
+    "tree-identity.txt"
+  ]
+}

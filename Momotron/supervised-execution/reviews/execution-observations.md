@@ -52,3 +52,24 @@ ledger is.
 - A test raced the background prompt launch (StopIteration); fixed with an explicit wait and
   re-run three times.
 - pi-lens reformatted `adapters_ext.py` (application source). Frozen files unchanged.
+
+## safety-acceptance (product:safety-acceptance#1) — FAIL, execution stopped
+
+- Reviewer: a fresh general-purpose subagent with no inherited conversation context,
+  launched with read-only source authority and explicit write permission for result_path and
+  artifact_dir only. It ran ~576 s, 61 tool uses. A sha256 snapshot of skills/, tests/, docs,
+  SPEC/README and the frozen plan files was identical before and after the review; the ledger
+  was untouched by the reviewer.
+- Verdict FAIL: F1 (medium) cancel/revise/adopt are not refused during an unreconciled
+  publication conflict, contrary to SPEC 014.c1 (planning.py:1107/1146/1226 check only
+  `publication`); F2 (medium) acpx cancel signals the recorded pid without a host check
+  (adapters_ext.py:414); F3 (low) status reports process_alive without a host check.
+  R1/R2/A1/A2/A4 confirmed fixed. Execution session spot-checked the cited lines exist; this
+  is not a substitute review.
+- Runner mechanics: the rules controller would decide `retry` for this failed result
+  (max_cycles 1, cycles 0) and re-claim the reviewer, which the plan forbids. The execution
+  session therefore submitted the result and applied controller decision `block` instead of
+  calling `run`. The node is blocked; no further `momotron run` was issued.
+- Gap for the successor: the frozen graph gives acceptance nodes rework budget 1, which the
+  default controller treats as an automatic retry — the stop policy is enforced only by the
+  executing session's discipline.
