@@ -1,0 +1,434 @@
+--- a/skills/momotron/scripts/momotron_lib/planning.py
++++ b/skills/momotron/scripts/momotron_lib/planning.py
+@@ -1102,6 +1102,8 @@
+     _human(actor, "starting a revision round")
+ 
+     def mut(state):
++        # F1: refuse before building a context on a possibly mixed definition or mutating anything
++        L.require_no_publication(state, "starting a revision round")
+         R = _R()
+         pl = _planning(state)
+         ctx = R._ctx_in_txn(bundle, state, 5)
+@@ -1109,8 +1111,6 @@
+             raise MomoError(
+                 "already-approved", "the definition is approved or locked; amend with a successor"
+             )
+-        if pl.get("publication"):
+-            raise MomoError("publish-pending", "a publication is pending; run `momotron resume` first")
+         run = _latest_run(state)
+         if pl["status"] == "active":
+             if run is None or run["status"] != "active" or R.classify_run(ctx, run)["result"] != "failed":
+@@ -1147,9 +1147,8 @@
+     _human(actor, "cancelling planning")
+ 
+     def mut(state):
++        L.require_no_publication(state, "cancelling planning")  # F1: before any change
+         pl = _planning(state)
+-        if pl.get("publication"):
+-            raise MomoError("publish-pending", "a publication is pending; run `momotron resume` first")
+         if pl["status"] != "active":
+             raise MomoError("not-active", f"planning is {pl['status']}")
+         run = _latest_run(state)
+@@ -1218,6 +1217,9 @@
+ def adopt(bundle: Bundle, actor: str, evidence: str) -> dict:
+     """Record a manual definition edit as the next candidate revision (explicit, human)."""
+     _human(actor, "adopting a manual edit")
++    # F1: a mixed definition left by an interrupted publication is never adopted; checked before
++    # validation (which reads that definition) and again inside the transaction.
++    L.require_no_publication(bundle.ledger().read(), "adopting a manual edit")
+     v = bundle.validate()
+     if not v["valid"]:
+         raise MomoError(
+@@ -1225,12 +1227,11 @@
+         )
+ 
+     def mut(state):
++        L.require_no_publication(state, "adopting a manual edit")
+         pl = _planning(state)
+         ctx = _R()._ctx_in_txn(bundle, state, 5)
+         if state.get("locked_digest") or ctx.approval["state"] == "current":
+             raise MomoError("already-approved", "the definition is approved or locked")
+-        if pl.get("publication"):
+-            raise MomoError("publish-pending", "a publication is pending; run `momotron resume` first")
+         if ctx.digest == pl["candidate"]["digest"]:
+             return {"unchanged": True, "candidate": pl["candidate"]}
+         cand = {
+--- a/skills/momotron/scripts/momotron_lib/adapters_ext.py
++++ b/skills/momotron/scripts/momotron_lib/adapters_ext.py
+@@ -148,6 +148,52 @@
+         pass
+ 
+ 
++def process_fingerprint(pid: int | None) -> dict | None:
++    """Identity of a live local process: its process group and start time (``ps -o lstart``,
++    available on macOS and Linux). ``None`` when it cannot be read."""
++    if not pid:
++        return None
++    try:
++        pgid = os.getpgid(pid)
++        p = subprocess.run(
++            ["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=10
++        )
++    except (ProcessLookupError, PermissionError, OSError, subprocess.TimeoutExpired):
++        return None
++    started = p.stdout.strip()
++    if p.returncode != 0 or not started:
++        return None
++    return {"pgid": pgid, "started": started}
++
++
++def verify_owned_process(r: dict) -> tuple[bool | None, str]:
++    """Whether a receipt's pid is still the process this host launched (F2/F3).
++
++    Returns ``(True, "verified")`` only for a receipt recorded on this host whose pid is alive,
++    leads its own process group and has the recorded start time. ``(False, reason)`` means the
++    launched process is known to have exited; ``(None, reason)`` means it cannot be verified
++    (foreign host, no fingerprint, reused pid, unreadable) and must not be signalled.
++    """
++    host = (r.get("identity") or {}).get("host")
++    if not host:
++        return None, "receipt records no host"
++    if host != platform.node():
++        return None, f"receipt recorded on another host ({host})"
++    pid, fp = r.get("pid"), r.get("process")
++    if not pid:
++        return None, "receipt records no pid"
++    if not fp:
++        return None, "receipt records no process fingerprint"
++    if not _alive(pid):
++        return False, "launched process has exited"
++    now = process_fingerprint(pid)
++    if now is None:
++        return None, "process fingerprint unreadable"
++    if now != fp or fp.get("pgid") != pid:
++        return None, "pid now belongs to a different process (fingerprint mismatch)"
++    return True, "verified"
++
++
+ class AcpxAdapter(Adapter):
+     """Background acpx dispatch, one fresh named session per attempt (REQ-MOMO-008.d, .e).
+ 
+@@ -335,6 +381,7 @@
+             lambda s: L.attempt(s, aid)["receipt"].update(
+                 phase="launched",
+                 pid=proc.pid,
++                process=process_fingerprint(proc.pid),
+                 launched_at=L.now(),
+                 deadline=time.time() + self.cfg["timeout"],
+             )
+@@ -355,10 +402,8 @@
+         r = att.get("receipt") or {}
+         if r.get("adapter") != "acpx":
+             return "unknown"
+-        host = (r.get("identity") or {}).get("host")
+-        if host and host != platform.node():
+-            return "unknown"  # a pid recorded on another machine proves nothing here
+-        return "running" if _alive(r.get("pid")) else "unknown"
++        ok, _ = verify_owned_process(r)
++        return "running" if ok else "unknown"  # unverifiable pids prove nothing here
+ 
+     def _target(self, r: dict) -> tuple[str, dict | None]:
+         """Whether the recorded session is still the one acpx would address by name:
+@@ -380,9 +425,11 @@
+             "state": att["state"],
+             "receipt": r,
+             "identity": r.get("identity"),
+-            "process_alive": _alive(r.get("pid")),
+             "result_present": (L.attempt_dir(bundle.path, att["id"]) / "result.json").is_file(),
+         }
++        alive, why = verify_owned_process(r)
++        out["process_alive"] = alive  # None when it cannot be verified (F3)
++        out["process_check"] = why
+         if r.get("deadline"):
+             out["overdue"] = time.time() > r["deadline"]
+         target, show = self._target(r)
+@@ -410,11 +457,25 @@
+                 text=True,
+                 timeout=60,
+             )
+-        if r.get("pid"):
+-            with_group(r["pid"], signal.SIGTERM)
++        # F2: signal only a verified local process group; re-verified immediately before signalling
++        ok, why = verify_owned_process(r)
++        signalled = False
++        if ok:
++            try:
++                os.killpg(r["process"]["pgid"], signal.SIGTERM)
++                signalled = True
++            except (ProcessLookupError, PermissionError):
++                why = "process exited before it could be signalled"
+         note = "" if target in ("verified", "unverified") else f"; acpx session {target}, not addressed"
+-        _interrupt(bundle, att["id"], f"cancelled by {actor}; side effects so far are unknown{note}")
+-        return {"attempt": att["id"], "cancelled": True, "session_target": target}
++        sig = "" if signalled else f"; process not signalled: {why}"
++        _interrupt(bundle, att["id"], f"cancelled by {actor}; side effects so far are unknown{note}{sig}")
++        return {
++            "attempt": att["id"],
++            "cancelled": True,
++            "session_target": target,
++            "signalled": signalled,
++            "signal_reason": why,
++        }
+ 
+ 
+ def extended_adapters(cfg_values: dict, provenance: dict | None = None) -> dict[str, Adapter]:
+--- a/skills/momotron/scripts/momotron_lib/ledger.py
++++ b/skills/momotron/scripts/momotron_lib/ledger.py
+@@ -393,8 +393,8 @@
+     raise MomoError(
+         "publication-conflict",
+         f"{op} is refused: interrupted publication {blk['attempt']} needs human reconciliation "
+-        f"(restore the definition or `momotron plan adopt`, then `momotron recover --attempt "
+-        f"{blk['attempt']}`)",
++        f"(restore the definition from the preserved {blk.get('dir') or 'publication'}/old copy, then "
++        f"`momotron recover --attempt {blk['attempt']} --action retry|fail`)",
+         attempt=blk["attempt"],
+     )
+ 
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -46,6 +46,9 @@
+ [tool.ruff]
+ line-length = 110
+ target-version = "py312"
++# Plan bundles are data: reviewers' fixture scripts saved there as review evidence are not
++# application code and must not be edited. Application code and tests stay linted.
++extend-exclude = ["Momotron", ".momotron"]
+ 
+ [tool.ruff.lint]
+ select = ["E", "F", "W", "I", "B", "UP"]
+--- a/tests/test_planning_safety.py
++++ b/tests/test_planning_safety.py
+@@ -522,3 +522,69 @@
+     staged = b.ledger().read()["planning"]["publication"]["staged_digest"]
+     assert must(P.recover_publication(b))["recovered"] == "rolled-forward"
+     assert b.definition_digest() == staged
++
++
++# ----------------------------------------- F1: lifecycle edits during publication
++
++
++def _ledger_and_definition(b):
++    return b.ledger().read()["revision"], b.definition_digest()
++
++
++def test_f1_cancel_revise_adopt_refused_while_publication_pending_or_conflicted(proj):
++    import shutil
++
++    b, cfg = start(proj)
++    publish_ready(b, cfg, asset_worker())
++    P.FAULT_HOOK = crash_at("plan-assets:moved-old")
++    with pytest.raises(Crash):
++        P.publish(b, cfg)
++    P.FAULT_HOOK = None
++    pub = b.ledger().read()["planning"]["publication"]
++    ops = (
++        lambda: P.cancel(b, "alice", "cancel"),
++        lambda: P.revise(b, "alice", "revise"),
++        lambda: P.adopt(b, "alice", "adopt"),
++    )
++    before = _ledger_and_definition(b)
++    assert codes(*ops) == ["publish-pending"] * 3
++    assert _ledger_and_definition(b) == before  # nothing changed
++    # an unresolvable mixture becomes a conflict that blocks for a human
++    os.replace(b.path / ".plan-assets.pubold", b.path / "plan-assets")
++    (b.path / "plan-assets" / "foreign.txt").write_text("neither old nor new")
++    rec = must(P.recover_publication(b))
++    assert rec["recovered"] == "conflict"
++    before = _ledger_and_definition(b)
++    assert codes(*ops) == ["publication-conflict"] * 3
++    assert _ledger_and_definition(b) == before
++    assert "plan adopt" not in str(codes(lambda: P.cancel(b, "alice", "x")))
++    with pytest.raises(MomoError) as ei:
++        P.cancel(b, "alice", "x")
++    assert "/old copy" in ei.value.message and "recover" in ei.value.message
++    # the documented recovery still works: restore the preserved prior definition, then recover
++    old = b.path / pub["dir"] / "old"
++    for m in MEMBERS:
++        if (b.path / m).is_dir():
++            shutil.rmtree(b.path / m)
++        elif (b.path / m).exists():
++            (b.path / m).unlink()
++        if (old / m).is_dir():
++            shutil.copytree(old / m, b.path / m)
++        elif (old / m).is_file():
++            shutil.copy2(old / m, b.path / m)
++    R.recover(b, rec["attempt"], "retry", "alice", "restored the prior definition")
++    assert L.publication_block(b.ledger().read()) is None
++    assert P.adopt(b, "alice", "nothing to adopt").get("unchanged") is True
++    assert P.cancel(b, "alice", "stop after recovery") is not None
++    assert b.ledger().read()["planning"]["status"] == "cancelled"
++    assert P.revise(b, "alice", "new round")["run"]
++
++
++def test_f1_lifecycle_operations_still_work_without_a_publication(proj):
++    b, cfg = start(proj)
++    A.run(b, cfg=cfg)
++    assert P.cancel(b, "alice", "wrong objective")["abandoned"]
++    assert P.revise(b, "alice", "restart")["run"] == "planning-2"
++    doc = (b.path / "plan.yaml").read_text().replace("Build the thing", "Build the thing well")
++    (b.path / "plan.yaml").write_text(doc)
++    assert P.adopt(b, "alice", "manual edit")["candidate"]["source"] == "adopted"
+--- a/tests/test_acpx_sessions.py
++++ b/tests/test_acpx_sessions.py
+@@ -3,7 +3,6 @@
+ 
+ import json
+ import os
+-import platform
+ 
+ import pytest
+ from helpers import approve_plan, make_bundle, make_project, plan_doc
+@@ -164,14 +163,6 @@
+         reap(r)
+ 
+ 
+-def test_receipt_from_another_host_is_not_live(fake):
+-    ad = acpx()["acpx"]
+-    att = {"receipt": {"adapter": "acpx", "pid": os.getpid(), "identity": {"host": platform.node()}}}
+-    assert ad.probe(att) == "running"
+-    att["receipt"]["identity"]["host"] = "elsewhere.invalid"
+-    assert ad.probe(att) == "unknown"
+-
+-
+ # --------------------------------------------------------- model selection
+ 
+ 
+@@ -244,3 +235,90 @@
+         validate_config({"acpx": {"config": {"effort": 3}}}, "t")
+     with pytest.raises(MomoError):
+         validate_config({"acpx": {"models": ["m"]}}, "t")
++
++
++# ------------------------- F2/F3: signal and report only verified local processes
++
++
++def _launch_hanging(fake, monkeypatch):
++    monkeypatch.setenv("FAKE_ACPX_MODE", "hang")
++    b = fake["bundle"]()
++    assert A.run(b, "acpx", adapters=acpx())["result"] == "in-progress"
++    assert wait_for(lambda: len(calls(fake, "prompt")) == 1)
++    return b
++
++
++def _edit_receipt(b, **changes):
++    b.ledger().transact(lambda s: L.attempt(s, "product:s1#1")["receipt"].update(changes))
++    return b.ledger().read()["attempts"]["product:s1#1"]
++
++
++def test_f2_owned_local_process_is_cancelled(fake, monkeypatch):
++    b = _launch_hanging(fake, monkeypatch)
++    r = receipt(b)
++    try:
++        assert r["process"]["pgid"] == r["pid"]  # launched as its own group leader
++        assert acpx()["acpx"].status(b, b.ledger().read()["attempts"]["product:s1#1"])["process_alive"] is True
++        out = acpx()["acpx"].cancel(b, b.ledger().read()["attempts"]["product:s1#1"], "james")
++        assert out["signalled"] is True and out["signal_reason"] == "verified"
++        assert wait_for(lambda: not X._alive(r["pid"]))
++        assert b.ledger().read()["attempts"]["product:s1#1"]["state"] == "interrupted"
++    finally:
++        reap(r)
++
++
++@pytest.mark.parametrize(
++    "change,reason",
++    [
++        ({"identity": {"host": "elsewhere.invalid"}}, "another host"),
++        ({"identity": {}}, "no host"),
++        ({"process": None}, "no process fingerprint"),
++        ({"process": {"pgid": 1, "started": "Thu Jan  1 00:00:00 1970"}}, "fingerprint mismatch"),
++    ],
++)
++def test_f2_f3_unverified_receipts_are_never_signalled_or_reported_alive(fake, monkeypatch, change, reason):
++    b = _launch_hanging(fake, monkeypatch)
++    r = receipt(b)
++    try:
++        identity = dict(r["identity"], **change.get("identity", {})) if "identity" in change else r["identity"]
++        if change.get("identity") == {}:
++            identity = {k: v for k, v in r["identity"].items() if k != "host"}
++        att = _edit_receipt(b, **{**change, "identity": identity})
++        ad = acpx()["acpx"]
++        st = ad.status(b, att)
++        assert st["process_alive"] is None and reason in st["process_check"]
++        assert ad.probe(att) == "unknown"
++        out = ad.cancel(b, att, "james")
++        assert out["signalled"] is False and reason in out["signal_reason"]
++        assert X._alive(r["pid"])  # the process was left alone
++        assert "not signalled" in b.ledger().read()["attempts"]["product:s1#1"]["interrupted"]["reason"]
++    finally:
++        reap(r)
++
++
++def test_f2_reused_pid_is_not_signalled(fake, monkeypatch):
++    import subprocess
++    import sys
++
++    b = _launch_hanging(fake, monkeypatch)
++    r = receipt(b)
++    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
++    try:
++        # the receipt's pid now names a different (disposable, test-owned) process
++        att = _edit_receipt(b, pid=other.pid)
++        out = acpx()["acpx"].cancel(b, att, "james")
++        assert out["signalled"] is False and "mismatch" in out["signal_reason"]
++        assert other.poll() is None
++    finally:
++        other.kill()
++        other.wait(timeout=10)
++        reap(r)
++
++
++def test_f3_status_reports_exited_process_as_not_alive(fake, monkeypatch):
++    b = _launch_hanging(fake, monkeypatch)
++    r = receipt(b)
++    reap(r)
++    assert wait_for(lambda: not X._alive(r["pid"]))
++    st = acpx()["acpx"].status(b, b.ledger().read()["attempts"]["product:s1#1"])
++    assert st["process_alive"] is False and "exited" in st["process_check"]
+--- a/SPEC.md
++++ b/SPEC.md
+@@ -243,8 +243,13 @@
+   no fallback to a default model. Without a requested model the agent default is recorded as
+   `effective_model` and not claimed acknowledged. `status` and `cancel` re-read the session:
+   `verified` / `unverified` sessions are addressed; a `replaced` (different ACP ID) or
+-  `missing` session is reported and never cancelled by name. A receipt from another host is
+-  never treated as live.
++  `missing` session is reported and never cancelled by name. At launch the receipt records a
++  process fingerprint (process group and start time). `probe`, `status` and `cancel` trust a
++  pid only when the receipt was recorded on this host and the live process still leads its
++  group with the recorded start time; `cancel` then signals that group. A foreign, relocated,
++  fingerprint-less, mismatched (reused pid) or unreadable receipt is never signalled
++  (`signalled: false` with `signal_reason`; the attempt is still interrupted) and `status`
++  reports `process_alive: null` with `process_check`; an exited process reports `false`.
+ - **.e** A crash between launch and receipt commit is an ambiguous dispatch requiring human
+   `recover`. Timeouts never imply safe retry.
+ - **.f** Herdr is documented as a future adapter; no code depends on it.
+@@ -378,8 +383,11 @@
+   directory fsync after each rename. Recovery resolves `.<member>.pubtmp`/`.pubold`
+   intermediates only against recorded digests, then commits or rolls forward exactly once;
+   any unresolvable member, or a damaged staged copy, records a conflict that `run` reports
+-  `blocked-human` and preserves the intermediates. The conflict lifts only by human `recover
+-  --action retry|fail` of the publish attempt (`accept-with-evidence` is refused). Tests kill
++  `blocked-human` and preserves the intermediates. `plan cancel`, `revise` and `adopt` check
++  the exclusion before any ledger or definition change (adopt also before validating the
++  mixed definition). The conflict lifts only by human `recover --action retry|fail` of the
++  publish attempt (`accept-with-evidence` is refused), normally after restoring the preserved
++  `old/` copy, which the error message names. Tests kill
+   real processes at each boundary; that does not certify power-loss durability, which depends
+   on the filesystem honouring fsync.
+ - **.d** `review-candidate` starts a review run bound to the published candidate (candidate
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -124,7 +124,11 @@
+ session name (derived by hashing those), and the acpx record, ACP session and native session
+ IDs, which are observed after creation and recorded rather than assumed. Cancellation and
+ status compare the live ACP session ID with the recorded one, so a name reused by a different
+-session is never cancelled. A bundle moved to another machine has a different location and
++session is never cancelled. Process signals follow the same rule: a pid is signalled only when
++the receipt's host is this host and the process still matches the fingerprint (group leader,
++start time) recorded at launch, because a bare pid can be reused by an unrelated process. When
++ownership cannot be verified the safe outcome is not signalling and reporting liveness as
++unknown. A bundle moved to another machine has a different location and
+ host: it gets new session names and its old pids are not treated as live, so continuing
+ requires an explicit checkpoint or successor policy, not a same-session claim. Model and
+ config selection is acknowledged by re-reading the session, never inferred from a successful

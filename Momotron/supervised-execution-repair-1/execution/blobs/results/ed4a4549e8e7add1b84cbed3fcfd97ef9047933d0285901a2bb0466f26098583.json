@@ -1,0 +1,20 @@
+{
+ "artifacts": [
+  "artifacts/checkpoint.md",
+  "artifacts/repair.patch",
+  "artifacts/pre-repair-direct-tests.log",
+  "artifacts/repair-regressions.log",
+  "artifacts/full-suite.log",
+  "artifacts/ruff.log"
+ ],
+ "outputs": {
+  "full_suite": "302 passed",
+  "limitations": [
+   "no live acpx run (deferred L1/L2)"
+  ],
+  "patch": "artifacts/repair.patch",
+  "repair-checkpoint": "artifacts/checkpoint.md"
+ },
+ "status": "succeeded",
+ "summary": "F1: cancel/revise/adopt refuse during pending or conflicted publication before any change; conflict message names the working recovery. F2: acpx cancel signals only a verified local launched process group (host + fingerprint). F3: status/probe report liveness only when verified. Ruff excludes plan bundles. Direct tests fail on pre-repair code (8 failed) and pass now; regressions 119 passed, full suite 302 passed, ruff clean."
+}

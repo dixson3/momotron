@@ -47,3 +47,16 @@ ledger is. The predecessor's observations are preserved at
 - Candidate `6eb8b29d…` (commit 975c4be) is validated and frozen but unreviewed: `review start`
   returned `review-cycles-exhausted` (5 of max 5). Extending review cycles is a separate human
   decision; execution stopped for the operator.
+
+## Simplification, review-6 and safety-repair
+
+- Operator criteria change (over-fitting): bespoke gates archived to
+  `references/archive/review-1-5-gates/`; review-policy task and deferred live cases added.
+  pi-lens had reformatted the two committed checker scripts; they were restored to the committed
+  bytes before archiving.
+- Review-6 (the one authorized fresh review, started with `--extend`): pass, 0 BLOCKING,
+  2 NONBLOCKING, 1 DEFERRED. Approved with James Dixson's recorded instructions as evidence.
+- safety-repair: `repair.patch` and pre-edit copies saved for the reviewer (RT6-1). The pre-edit
+  snapshot first broke `test_no_runtime_file_outside_skill_tree` (it contained a `momotron_lib`
+  directory); flattened. A shell heredoc queued behind a long test run silently never executed;
+  files were rewritten with the write tool.
