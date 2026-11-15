@@ -1,5 +1,30 @@
 # Execution log
 
+## Implementation complete — certification
+
+All six stages are implemented; application changes remain **uncommitted** (no push, no publish).
+
+Commands run on the final tree (output read):
+
+| Command | Result |
+| --- | --- |
+| `uv run pytest -q -rs` (Python 3.13.11) | 236 passed, 0 skipped |
+| `uv run --python 3.12 --isolated --with pytest --with pyyaml --with playwright==1.65.2 --with ruff pytest -q -rs` | 236 passed, 0 skipped |
+| `uv run ruff check .` | All checks passed |
+| `uvx yamllint -c .yamllint.yaml skills/momotron/processes skills/momotron/examples` | clean |
+| Installation (inside the suite): `npx -y --package=skills@1.8.1 skills add <checkout> --skill momotron --copy` | exit 0, 91 files; installed copy starts planning from `catalog:planning` without the checkout |
+| uvx wheel (inside the suite) | `plan start` / `next` served from the packaged catalog |
+
+CLI end-to-end planning (`tests/test_e2e.py::test_planning_lifecycle_through_the_cli`): 42 separate processes; rounds `revision-requested` → `approved`; candidate revisions 0, 1, 2; relocated bundle validates with intact workflow digest and current approval.
+
+Changed areas: `momotron_lib/{schema,config,bundle,graph,ledger,runner,adapters,render,verbs_run,verbs_bundle,cli}.py`; new `planning.py`, `verbs_plan.py`; seven planning catalog processes; `planning-review` 1.1.0 (`approval_gate`); `agents/reviewer.md` (drafter, reviser, conformance-reviewer, red-team-reviewer root prompts removed; backups were kept only in the session scratchpad); `examples/` (wrapper and replacement) packaged via `pyproject.toml`; `.yamllint.yaml` (new; the shipped YAML already exceeded yamllint's 80-column default); `[tool.pyright]` paths in `pyproject.toml`; SKILL.md rewritten as a thin guide; SPEC.md (REQ-MOMO-014 + amendments, logged), docs/architecture.md, README.md, docs/okf-profile.md, docs/requirements-matrix.md, docs/handoff.md, docs/validation/configurable-planning.md (new), bootstrap.md pointer; tests: `test_planning.py` (24), a CLI e2e, installation/handoff/skill/coverage updates.
+
+Intentional behaviour changes recorded in SPEC: a reject at the review approval gate yields `rejected` (was `revision-required`; one existing assertion updated); review approval requires the designated gate; ledger schema 2 with explicit v1 upgrade; the installation test uses the npm-12 `--package` form (fixes the 3 baseline errors).
+
+Working-tree digest (bootstrap handoff command, additionally excluding `docs/plans/configurable-planning/`): `157c568ee434b6198018eb37886c25ba3fe5cfe68df7087524dddb52b53de7d4` over 126 files.
+
+Limitations: planning under live acpx/command adapters is uncertified; no simultaneous multi-process publish race test (serialization is by lock + revision checks, tested sequentially); shipped planning prompts are not quality-evaluated; pyright not run (language server unavailable). Pending authorizations: committing and pushing application changes; live adapter certification.
+
 ## Implementation in progress — design decisions and runtime milestone
 
 Baseline before edits: `uv run pytest` 207 passed, 3 errors (all in `tests/test_installation.py`: `npx -y skills@1.8.1` fails with `sh: skills@1.8.1: command not found` under npm 12.2.2 / node 24.20.0); `uv run ruff check .` clean.
