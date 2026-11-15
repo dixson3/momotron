@@ -1,0 +1,82 @@
+{
+ "schema": "momotron-packet/1",
+ "plan_id": "supervised-execution",
+ "objective": "Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in bounded group/role sessions with a runner-validated advisory controller.",
+ "definition_digest": "c44fc3203fb9bff5d77b96eecb5a4c2c58bd56bb9752bf918be4a40bb6337e70",
+ "run": "review-3",
+ "run_kind": "review",
+ "phase": "review",
+ "attempt": "review-3:review/red-team#1",
+ "node": {
+  "id": "review/red-team",
+  "kind": "task",
+  "title": "Independent red-team review",
+  "description": "Attack the plan independently of its author. Read the conformance pass from the dependency outputs. Set outputs.route to \"pass\" or \"revise\".",
+  "params": {},
+  "inputs": [],
+  "outputs": [],
+  "outcomes": [],
+  "process": "planning-review",
+  "source": {
+   "process": "planning-review",
+   "node": "red-team"
+  }
+ },
+ "role": {
+  "path": "processes/planning-review/agents/red-team.md",
+  "text": "# Red-team reviewer (planning-review)\n\nYou review the candidate plan in the bundle named by the packet, independently of whoever\ndrafted it. Use only the packet and the bundle files.\n\nLook for: steps that can report success without achieving their objective; acceptance checks\nthat cannot fail; missing failure branches; irreversible or outward-facing actions without a\nhuman gate; unbounded work; machine-specific assumptions a cold reader elsewhere would get\nwrong; and conformance concerns from the dependency outputs left unaddressed.\n\nWrite `reviews/red-team-<attempt>.md` with frontmatter (`type: Review`, `okf_spec:\nMOMOTRON-PLAN`, `description`), then a table of concerns (id, severity high/medium/low,\nevidence with file and key, suggested resolution).\n\nResult: `status: succeeded` once the pass is written; `outputs.route` is `pass` only when no\nhigh-severity concern remains, else `revise`; `outputs.review` is the review path.\n"
+ },
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution",
+ "process_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/processes/planning-review",
+ "dependency_outputs": {
+  "review/conformance": {
+   "state": "succeeded",
+   "outputs": {
+    "concerns": [],
+    "review": "reviews/conformance-20261115T041043376124Z.md",
+    "route": "pass"
+   },
+   "summary": "0 concern(s); verdict pass",
+   "artifacts": [
+    "reviews/conformance-20261115T041043376124Z.md"
+   ],
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-3@review~conformance#1/artifacts"
+  }
+ },
+ "working_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution",
+ "checks": [],
+ "allowed_operations": [
+  "read-bundle",
+  "write-reviews"
+ ],
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-3@review~red-team#1/result.json",
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-3@review~red-team#1/artifacts",
+ "result_schema": {
+  "type": "object",
+  "required": [
+   "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Never edit execution/, plan.yaml, processes/ or planning/, and never resolve a human gate."
+}

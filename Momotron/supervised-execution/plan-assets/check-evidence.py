@@ -78,13 +78,36 @@ def main():
         require(doc.get('verdict') in ('PASS', 'FAIL', 'INCONCLUSIVE'), 'invalid trial verdict')
         within = len(reservations) <= limits['prompts'] and doc['ended_at'] <= budget['deadline']
         if limits.get('cost') is not None:
-            require(budget.get('cost_available') is True or not reservations,
-                    'calls occurred without required cost telemetry')
             if budget.get('cost_available') is True:
                 within = within and budget['cost_total'] <= limits['cost']
+            elif reservations:
+                require(budget.get('cost_unavailable_reason'), 'missing cost telemetry failure reason')
+                within = False
+        attempts = budget.get('attempts', {})
+        require(isinstance(attempts, dict), 'invalid attempt accounting')
+        accounting_known = True
+        for reservation in reservations.values():
+            attempt = attempts.get(reservation.get('attempt_id'))
+            require(isinstance(attempt, dict), 'reservation lacks attempt accounting record')
+            if attempt.get('accounting_complete') is not True:
+                require(attempt.get('reason'), 'unknown attempt accounting needs a reason')
+                accounting_known = False
+                continue
+            active_seconds = 0
+            previous_end = budget['activated_at']
+            require(isinstance(attempt.get('segments'), list), 'missing attempt activity segments')
+            for segment in attempt['segments']:
+                require(segment.get('kind') in ('active', 'suspended'), 'invalid attempt segment')
+                require(previous_end <= segment['start'] <= segment['end'] <= doc['ended_at'],
+                        'invalid or overlapping attempt interval')
+                if segment['kind'] == 'active':
+                    active_seconds += segment['end'] - segment['start']
+                previous_end = segment['end']
+            within = within and active_seconds <= limits['attempt_seconds']
         require(isinstance(doc.get('violations'), list), 'missing violation records')
         if not within:
-            require(doc['verdict'] == 'FAIL' and doc['violations'], 'overrun must remain truthful FAIL evidence')
+            require(doc['verdict'] == 'FAIL' and doc['violations'], 'budget breach must remain truthful FAIL evidence')
+        require(accounting_known or doc['verdict'] != 'PASS', 'PASS requires known per-attempt active time')
         smoke = doc['smoke']
         require(smoke.get('status') in ('PASS', 'FAIL', 'INCONCLUSIVE', 'NOT_RUN') and smoke.get('reason'),
                 'missing smoke outcome/reason')
@@ -115,10 +138,20 @@ def main():
                 if run['status'] != 'PASS':
                     continue
                 require(run.get('model_id') == auth['model_id'], 'unacknowledged/wrong model')
+                require(run.get('fixture_input_digest') and isinstance(run.get('tool_versions'), dict)
+                        and run['tool_versions'], 'missing fixture/tool metadata')
+                require(type(run.get('order')) is int and run['order'] >= 0
+                        and isinstance(run.get('cache_confounds'), str) and run['cache_confounds'].strip(),
+                        'missing order/cache metadata')
                 metrics = run['metrics']
                 for metric in ('milestone_seconds', 'context_reconstruction', 'tokens', 'cost', 'interventions'):
                     require(metric in metrics and type(metrics[metric].get('available')) is bool,
                             'missing metric availability')
+                    if metrics[metric]['available']:
+                        require(metrics[metric].get('value') is not None, 'available metric lacks value')
+                    else:
+                        require(isinstance(metrics[metric].get('reason'), str)
+                                and metrics[metric]['reason'].strip(), 'unavailable metric lacks reason')
                 nodes = run['nodes']
                 require(len(nodes) >= 2 and len({n['id'] for n in nodes}) == len(nodes), 'need distinct nodes')
                 sessions = set()

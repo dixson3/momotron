@@ -1,0 +1,107 @@
+{
+ "allowed_operations": [
+  "read-bundle",
+  "write-reviews"
+ ],
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-2@review~revise#1/artifacts",
+ "attempt": "review-2:review/revise#1",
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution",
+ "checks": [],
+ "definition_digest": "dd1d9f0b4f9f339a5a94b087e8e859aeb13fe59bd9ab8f68bfca6d06fd4b2a5f",
+ "dependency_outputs": {
+  "review/conformance": {
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-2@review~conformance#1/artifacts",
+   "artifacts": [
+    "reviews/conformance-20261115T040313422223Z.md"
+   ],
+   "outputs": {
+    "concerns": [],
+    "review": "reviews/conformance-20261115T040313422223Z.md",
+    "route": "pass"
+   },
+   "state": "succeeded",
+   "summary": "0 concern(s); verdict pass"
+  },
+  "review/red-team": {
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-2@review~red-team#1/artifacts",
+   "artifacts": [
+    "reviews/red-team-review-2-1.md"
+   ],
+   "outputs": {
+    "review": "reviews/red-team-review-2-1.md",
+    "route": "revise"
+   },
+   "state": "succeeded",
+   "summary": "Revise: prior authority, reject-branch, role, successor and nested-handoff concerns are addressed. One high-severity frozen-checker gap remains: actual per-attempt time limits are not validated. Related medium concern: truthful FAIL evidence is rejected when required cost telemetry is unavailable after reservations. No live calls or runner advancement."
+  },
+  "review/verdict": {
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-2@review~verdict#1/artifacts",
+   "artifacts": [],
+   "outputs": {
+    "candidates": [
+     "revise"
+    ],
+    "route": "revise"
+   },
+   "selection": "revise",
+   "state": "succeeded",
+   "summary": "route proposed by predecessors: revise"
+  }
+ },
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Never edit execution/, plan.yaml, processes/ or planning/, and never resolve a human gate.",
+ "node": {
+  "description": "Record which concerns require definition changes. Do not edit plan.yaml here.",
+  "id": "review/revise",
+  "inputs": [],
+  "kind": "task",
+  "outcomes": [],
+  "outputs": [],
+  "params": {},
+  "process": "planning-review",
+  "source": {
+   "node": "revise",
+   "process": "planning-review"
+  },
+  "title": "Record revision request"
+ },
+ "objective": "Correct planning acceptance defects, expose verifiable incremental progress, and add opt-in bounded group/role sessions with a runner-validated advisory controller.",
+ "phase": "review",
+ "plan_id": "supervised-execution",
+ "process_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/processes/planning-review",
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution/execution/attempts/review-2@review~revise#1/result.json",
+ "result_schema": {
+  "additionalProperties": false,
+  "properties": {
+   "artifacts": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "status"
+  ],
+  "type": "object"
+ },
+ "role": {
+  "path": "processes/planning-review/agents/reviser.md",
+  "text": "# Revision recorder (planning-review)\n\nThe verdict was `revise`. Read the conformance and red-team passes from the dependency\noutputs. Write `reviews/revision-request-<attempt>.md` listing each concern that requires a\ndefinition change and the proposed change. Do **not** edit `plan.yaml`, `plan-assets/` or\n`processes/` during this run: the definition is the candidate under review. The operator (or a\ndrafting session) applies the changes afterwards, which creates a new candidate digest.\n\nResult: `status: succeeded`, `outputs.request` = the request path.\n"
+ },
+ "run": "review-2",
+ "run_kind": "review",
+ "schema": "momotron-packet/1",
+ "working_dir": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution"
+}

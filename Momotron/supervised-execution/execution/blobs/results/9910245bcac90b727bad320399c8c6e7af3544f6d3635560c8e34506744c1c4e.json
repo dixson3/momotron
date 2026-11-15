@@ -1,0 +1,10 @@
+{
+ "artifacts": [
+  "reviews/revision-request-review-2.md"
+ ],
+ "outputs": {
+  "request": "reviews/revision-request-review-2.md"
+ },
+ "status": "succeeded",
+ "summary": "Recorded the three remaining checker/accounting revisions; candidate unchanged during this review."
+}

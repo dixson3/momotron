@@ -1,0 +1,11 @@
+{
+  "status": "succeeded",
+  "summary": "Revise: prior authority, reject-branch, role, successor and nested-handoff concerns are addressed. One high-severity frozen-checker gap remains: actual per-attempt time limits are not validated. Related medium concern: truthful FAIL evidence is rejected when required cost telemetry is unavailable after reservations. No live calls or runner advancement.",
+  "outputs": {
+    "route": "revise",
+    "review": "reviews/red-team-review-2-1.md"
+  },
+  "artifacts": [
+    "reviews/red-team-review-2-1.md"
+  ]
+}
