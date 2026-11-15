@@ -34,7 +34,7 @@ def probe_log(outputs, code=0):
     return "".join(f"### {p}\n{o.rstrip()}\nexit_code: {code}\n" for p, o in outputs.items())
 
 
-def acceptance(directory, outputs, severity="info", probe_argv=True):
+def acceptance(directory, outputs, severity="info", probe_argv=True, pred_sev=None, evidence="e", one_check=False):
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "suite.log").write_text("ok\n")
     checks = [{"argv": ["uv", "run", "pytest", "-q"], "exit_code": 0, "log": "suite.log"}]
@@ -42,9 +42,12 @@ def acceptance(directory, outputs, severity="info", probe_argv=True):
         name = probe.replace(".py", ".log")
         (directory / name).write_text(out)
         argv = ["uv", "run", "python", probe] if probe_argv else ["echo", "probe"]
+        if one_check:
+            argv = ["sh", "-c", " ".join(outputs)]
         checks.append({"argv": argv, "exit_code": 0, "log": name})
     findings = [
-        {"predecessor": f, "predecessor_severity": s, "severity": severity, "evidence": "e", "impact": "none",
+        {"predecessor": f, "predecessor_severity": pred_sev or s, "severity": severity, "evidence": evidence,
+         "impact": "none",
          "disposition": "resolved: fixed"}
         for f, s in (("F1", "medium"), ("F2", "medium"), ("F3", "low"))
     ]
@@ -87,6 +90,9 @@ def main():
                 "'signalled': False, ", "")}, False),
             "repair post shows no adopt refusal": (
                 {p: o.replace("adopt: refused", "adopt: skipped") for p, o in POST.items()}, False),
+            "repair revise refused only for an unrelated reason": (
+                {p: o.replace("revise: refused publication-conflict", "revise: refused planning-active")
+                 for p, o in POST.items()}, False),
             "repair conflict probes print nothing": (
                 {p: ("" if p != "probe_cancel_host.py" else o) for p, o in POST.items()}, False),
         }
@@ -99,6 +105,8 @@ def main():
         (art / "post-probes.log").write_text(probe_log(POST))
         expect("repair positive, sha-only tree baseline", run("repair", art, bundle), True)
         (art / "tree-baseline.txt").write_text(ident + "\nnote: drift listed here\n")
+        (art / "post-probes.log").write_text(probe_log(POST) + probe_log({"probe_conflict.py": raw["probe_conflict.py"]}))
+        expect("repair duplicate probe section", run("repair", art, bundle), False)
         (art / "post-probes.log").write_text(probe_log(POST, code=1))
         expect("repair crashed post probe", run("repair", art, bundle), False)
         (art / "post-probes.log").write_text(probe_log(POST))
@@ -115,6 +123,23 @@ def main():
         expect("acceptance echo probe", run("acceptance", acceptance(Path(tmp) / "a3", POST, probe_argv=False)), False)
         expect("acceptance unrepaired probe logs",
                run("acceptance", acceptance(Path(tmp) / "a4", {p: raw[p] for p in POST})), False)
+        expect("acceptance one check names every probe",
+               run("acceptance", acceptance(Path(tmp) / "a5", POST, one_check=True)), False)
+        expect("acceptance wrong predecessor_severity",
+               run("acceptance", acceptance(Path(tmp) / "a6", POST, pred_sev="low")), False)
+        expect("acceptance empty evidence", run("acceptance", acceptance(Path(tmp) / "a7", POST, evidence=" ")), False)
+
+        def probe_dir(name, outputs, code=0, drop=None):
+            d = Path(tmp) / name
+            (d / "probes").mkdir(parents=True)
+            for probe, out in outputs.items():
+                if probe != drop:
+                    (d / "probes" / probe).write_text(f"import sys\nsys.stdout.write({out!r})\nsys.exit({code})\n")
+            return d
+        expect("probes positive", run("probes", probe_dir("p1", POST)), True)
+        expect("probes unrepaired output", run("probes", probe_dir("p2", raw)), False)
+        expect("probes crashed", run("probes", probe_dir("p3", POST, code=1)), False)
+        expect("probes missing copy", run("probes", probe_dir("p4", POST, drop="probe_cancel_host.py")), False)
     if failures:
         print(f"FAIL: {failures}")
         sys.exit(1)

@@ -20,6 +20,7 @@ blocked history; its evidence is provenance under [references/predecessor/](refe
 | `safety-acceptance` adds `check-repair.py acceptance` (F1–F3 resolved, sections 1–3 coverage, probes rerun) and the predecessor's broader suites | Review-1 RT2/RT3/RT4 |
 | Acceptance records carry residual `severity` plus `predecessor_severity`; probe logs need exit codes, explicit refusals and `signalled: False`; tree baseline must cover the reviewed files | Review-2 red-team RT2-1..RT2-8 ([revision request](reviews/revision-request-review-2.md)) |
 | `check-repair.py` reads only sha256 lines; `check-repair-selftest.py` runs as a check; the post-review formatter drift and allowed probe-harness wrapping are documented; C2 is verified by `safety-acceptance` and `final-acceptance` | Review-3 red-team RT3-1..RT3-4 ([revision request](reviews/revision-request-review-3.md)) |
+| F1 refusals must carry a publication-exclusion code; `check-repair.py probes` runs the saved probe copies at both safety nodes; retries reuse the earliest baseline; named tests run with `-p no:skipping`; C3 is verified by `safety-acceptance` | Review-4 red-team RT4-1..RT4-7 (route pass; medium concerns fixed before approval) |
 
 All remaining tasks (`progress-events` through `final-acceptance`, except `final-acceptance`'s reviewer permissions), their checks, the
 execution contract and the `supervised-live` evaluation process with its authorize-live and

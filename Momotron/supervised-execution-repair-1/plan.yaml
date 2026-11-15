@@ -79,6 +79,8 @@ steps:
     - run
     - pytest
     - -q
+    - -p
+    - no:skipping
     - tests/test_planning_safety.py::test_f1_pending_publication_refuses_cancel_revise_adopt
     - tests/test_planning_safety.py::test_f1_conflict_refuses_cancel_revise_adopt_without_mutation
     - tests/test_planning_safety.py::test_f1_recovery_still_lifts_conflict
@@ -116,6 +118,15 @@ steps:
     - '{artifacts}'
     - '{bundle}'
     timeout: 60
+  - name: repair-probes
+    argv:
+    - uv
+    - run
+    - python
+    - '{bundle}/plan-assets/check-repair.py'
+    - probes
+    - '{artifacts}'
+    timeout: 600
   - name: full-suite
     argv:
     - uv
@@ -197,6 +208,15 @@ steps:
     - acceptance
     - '{artifacts}/acceptance.json'
     timeout: 60
+  - name: acceptance-probes
+    argv:
+    - uv
+    - run
+    - python
+    - '{bundle}/plan-assets/check-repair.py'
+    - probes
+    - '{artifacts}'
+    timeout: 600
   outputs:
   - independent-safety-review
 - id: progress-events
@@ -450,7 +470,7 @@ criteria:
 - id: C3
   text: Session identity is collision-safe and effective model selection is acknowledged and inspectable.
   verified_by:
-  - safety-repair
+  - safety-acceptance
   - bounded-sessions
   - final-acceptance
 - id: C4
