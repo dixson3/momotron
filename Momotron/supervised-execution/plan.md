@@ -1,6 +1,6 @@
 # Reliable supervised agent execution
 
-Status: **ready for James Dixson's review; Momotron is blocked at `review/approval` and implementation is not approved**.
+Status: **approved for implementation by James Dixson; execution delegated through acpx. Live-trial and adoption gates remain pending**.
 
 Three Momotron review runs were completed: the first requested workflow/authority corrections, the second requested evidence-accounting corrections, and the third returned [pass](reviews/red-team-review-3-1.md). Mechanical conformance and portability passed. The final reviewer verified 26 distinct synthetic checker cases. Final candidate digest: `c44fc3203fb9bff5d77b96eecb5a4c2c58bd56bb9752bf918be4a40bb6337e70`.
 
@@ -35,6 +35,6 @@ Compare fresh-per-attempt, persistent-group and bounded-group on two matched mul
 
 ## Review and authority
 
-The current user request authorizes drafting and Momotron review, not implementation. Mechanical conformance, independent red-team and portability checks precede the designated final human approval gate. Review results are stored under [reviews/](reviews/); original direction and evidence are under [references/](references/).
+The operator approved implementation with “execute the plan using acpx.” Mechanical conformance, independent red-team and portability checks passed before the designated approval gate was resolved. Live-trial and adoption decisions still require separate operator approval. Review results are stored under [reviews/](reviews/); original direction and evidence are under [references/](references/).
 
 After final plan approval, use the current-session adapter and the existing runner to implement the plan; do not depend on the new supervisor to build itself. Source is currently untracked in this checkout, so a plain isolated worktree would omit it. Bind the source checkout explicitly and keep destructive tests confined to temporary fixtures.

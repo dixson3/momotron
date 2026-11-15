@@ -1,5 +1,17 @@
 {
- "approvals": [],
+ "approvals": [
+  {
+   "actor": "James Dixson",
+   "at": "2026-11-15T04:19:29.800116Z",
+   "authority": "designated-gate",
+   "digest": "c44fc3203fb9bff5d77b96eecb5a4c2c58bd56bb9752bf918be4a40bb6337e70",
+   "evidence": "User instruction: execute the plan using acpx. Approves the reviewed implementation candidate; later live-trial and adoption gates remain separate.",
+   "gate": "review/approval",
+   "review_process": "planning-review",
+   "review_process_digest": "86473dcbff13adba4b23692127582deea8e7165ff8e93d66a88231633faf3726",
+   "review_run": "review-3"
+  }
+ ],
  "attempts": {
   "review-1:review/conformance#1": {
    "adapter": "internal",
@@ -615,14 +627,104 @@
    "at": "2026-11-15T04:12:33.326595Z",
    "event": "decision for review-3:review/portability#1",
    "revision": 48
+  },
+  {
+   "at": "2026-11-15T04:19:29.827377Z",
+   "event": "gate review/approval approve by James Dixson",
+   "revision": 49
   }
  ],
  "locked_digest": null,
  "observations": [],
  "plan_id": "supervised-execution",
  "planning": null,
- "revision": 48,
+ "revision": 49,
  "runs": {
+  "product": {
+   "created_at": "2026-11-15T04:19:29.827282Z",
+   "digest": "c44fc3203fb9bff5d77b96eecb5a4c2c58bd56bb9752bf918be4a40bb6337e70",
+   "id": "product",
+   "kind": "product",
+   "nodes": {
+    "adapter-identity": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "advisory-controller": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "bounded-sessions": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "evaluation/authorize-live": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "evaluation/end": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "evaluation/evaluate": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "evaluation/rollout": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "evaluation/start": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "final-acceptance": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "integration": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "lifecycle-safety": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "planning-inputs": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "progress-events": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "safety-acceptance": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "supervisor": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    }
+   },
+   "process_digest": null,
+   "status": "active"
+  },
   "review-1": {
    "created_at": "2026-11-15T03:48:06.730980Z",
    "digest": "cc26f6ebbf410e90e3b3cc4c4e58c53314fe1c0897f5cb2f533550a8acc105c1",
@@ -748,16 +850,25 @@
    "status": "revision-required"
   },
   "review-3": {
+   "approval_recorded": true,
    "created_at": "2026-11-15T04:10:43.011875Z",
    "digest": "c44fc3203fb9bff5d77b96eecb5a4c2c58bd56bb9752bf918be4a40bb6337e70",
    "extended": false,
+   "finished_at": "2026-11-15T04:19:29.792146Z",
    "id": "review-3",
    "kind": "review",
    "nodes": {
     "review/approval": {
      "attempts": [],
      "cycles": 0,
-     "state": "pending"
+     "gate": {
+      "actor": "James Dixson",
+      "at": "2026-11-15T04:19:29.786284Z",
+      "evidence": "User instruction: execute the plan using acpx. Approves the reviewed implementation candidate; later live-trial and adoption gates remain separate.",
+      "outcome": "approve"
+     },
+     "selection": "approve",
+     "state": "succeeded"
     },
     "review/conformance": {
      "attempts": [
@@ -769,7 +880,7 @@
     "review/end": {
      "attempts": [],
      "cycles": 0,
-     "state": "pending"
+     "state": "succeeded"
     },
     "review/portability": {
      "attempts": [
@@ -806,7 +917,7 @@
    },
    "process_digest": "86473dcbff13adba4b23692127582deea8e7165ff8e93d66a88231633faf3726",
    "started_by": "James Dixson",
-   "status": "active"
+   "status": "approved"
   }
  },
  "schema_version": 2
