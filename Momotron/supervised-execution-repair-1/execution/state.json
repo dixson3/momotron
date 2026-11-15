@@ -13,11 +13,56 @@
   }
  ],
  "attempts": {
-  "product:review-policy#1": {
+  "product:progress-events#1": {
    "adapter": "current",
    "claimant": "run:current",
-   "claimed_at": "2026-11-15T17:24:31.343084Z",
+   "claimed_at": "2026-11-15T17:29:53.565934Z",
    "decision": null,
+   "id": "product:progress-events#1",
+   "n": 1,
+   "node": "progress-events",
+   "packet": "execution/blobs/packets/ed360ecb6a31b721aceaaaa3d1d1875073060f386abddf0356679d19fbe021fe.json",
+   "receipt": {
+    "adapter": "current",
+    "phase": "handed-off",
+    "recorded_at": "2026-11-15T17:29:53.660095Z"
+   },
+   "result": null,
+   "run": "product",
+   "state": "running"
+  },
+  "product:review-policy#1": {
+   "adapter": "current",
+   "checks": [
+    {
+     "argv": [
+      "uv",
+      "run",
+      "pytest",
+      "-q",
+      "tests/test_review_policy.py",
+      "tests/test_skill.py",
+      "tests/test_processes.py"
+     ],
+     "exit": 0,
+     "name": "review-policy",
+     "output": "...............................                                          [100%]\n31 passed in 1.87s\n",
+     "passed": true
+    }
+   ],
+   "claimant": "run:current",
+   "claimed_at": "2026-11-15T17:24:31.343084Z",
+   "decision": {
+    "at": "2026-11-15T17:29:53.479414Z",
+    "controller": "rules_controller",
+    "decision": "accept",
+    "effect": "succeeded",
+    "evidence": [
+     "review-policy: exit 0"
+    ],
+    "reason": "worker succeeded and all acceptance checks passed",
+    "revision": 113
+   },
    "id": "product:review-policy#1",
    "n": 1,
    "node": "review-policy",
@@ -27,9 +72,9 @@
     "phase": "handed-off",
     "recorded_at": "2026-11-15T17:24:31.420031Z"
    },
-   "result": null,
+   "result": "execution/blobs/results/885271495570fb1d4a90fdc62ff4299f01284ef3f1843705248d8d264e75f50f.json",
    "run": "product",
-   "state": "running"
+   "state": "decided"
   },
   "product:safety-acceptance#1": {
    "adapter": "current",
@@ -791,6 +836,17 @@
   "repo": "/Users/james/workspace/dixson3/momotron"
  },
  "decisions": {
+  "product:review-policy#1": {
+   "at": "2026-11-15T17:29:53.479414Z",
+   "controller": "rules_controller",
+   "decision": "accept",
+   "effect": "succeeded",
+   "evidence": [
+    "review-policy: exit 0"
+   ],
+   "reason": "worker succeeded and all acceptance checks passed",
+   "revision": 113
+  },
   "product:safety-acceptance#1": {
    "at": "2026-11-15T17:24:31.256010Z",
    "controller": "rules_controller",
@@ -1478,6 +1534,26 @@
    "at": "2026-11-15T17:24:31.403799Z",
    "event": "claim",
    "revision": 109
+  },
+  {
+   "at": "2026-11-15T17:29:53.102859Z",
+   "event": "result submitted for product:review-policy#1",
+   "revision": 111
+  },
+  {
+   "at": "2026-11-15T17:29:53.300300Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 112
+  },
+  {
+   "at": "2026-11-15T17:29:53.479488Z",
+   "event": "decision for product:review-policy#1",
+   "revision": 113
+  },
+  {
+   "at": "2026-11-15T17:29:53.643641Z",
+   "event": "claim",
+   "revision": 114
   }
  ],
  "locked_digest": "47dd6999c8dbc42f2d24d80bbccfa3309854d181cb28d48134181593dbb563de",
@@ -1505,11 +1581,19 @@
    },
    "host": "d3-mbp-m5.local",
    "kind": "bindings"
+  },
+  {
+   "at": "2026-11-15T17:29:53.300000Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
   }
  ],
  "plan_id": "supervised-execution-repair-1",
  "planning": null,
- "revision": 110,
+ "revision": 115,
  "runs": {
   "product": {
    "created_at": "2026-11-15T16:56:32.561819Z",
@@ -1563,16 +1647,18 @@
      "state": "pending"
     },
     "progress-events": {
-     "attempts": [],
+     "attempts": [
+      "product:progress-events#1"
+     ],
      "cycles": 0,
-     "state": "pending"
+     "state": "running"
     },
     "review-policy": {
      "attempts": [
       "product:review-policy#1"
      ],
      "cycles": 0,
-     "state": "running"
+     "state": "succeeded"
     },
     "safety-acceptance": {
      "attempts": [

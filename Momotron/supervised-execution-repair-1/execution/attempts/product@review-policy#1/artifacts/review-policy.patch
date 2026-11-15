@@ -1,0 +1,156 @@
+--- a/skills/momotron/processes/planning-review/agents/red-team.md
++++ b/skills/momotron/processes/planning-review/agents/red-team.md
+@@ -9,8 +9,28 @@
+ wrong; and conformance concerns from the dependency outputs left unaddressed.
+ 
+ Write `reviews/red-team-<attempt>.md` with frontmatter (`type: Review`, `okf_spec:
+-MOMOTRON-PLAN`, `description`), then a table of concerns (id, severity high/medium/low,
+-evidence with file and key, suggested resolution).
++MOMOTRON-PLAN`, `description`), then a table of concerns (id, class BLOCKING/NONBLOCKING/DEFERRED, severity
++high/medium/low, evidence with file and key, consequence, minimum fix).
+ 
+ Result: `status: succeeded` once the pass is written; `outputs.route` is `pass` only when no
+-high-severity concern remains, else `revise`; `outputs.review` is the review path.
++BLOCKING concern remains, else `revise`; `outputs.review` is the review path.
++
++## Proportionate findings
++
++Classify every concern:
++
++- **BLOCKING**: a credible correctness or safety failure that could invalidate the intended
++  outcome. State the requirement at risk, a reproducible failure (steps or commands), its
++  consequence, the evidence and the minimum fix. Only BLOCKING concerns make the verdict `revise`.
++- **NONBLOCKING**: an improvement; it may stay open on a `pass`.
++- **DEFERRED**: belongs to a named later check (a later task, acceptance review, live trial or
++  human gate); say which and why.
++
++Severity follows consequence, not novelty. Before proposing more verification, ask whether its
++cost exceeds the risk, whether it duplicates an independent check (tests, a fresh acceptance
++reviewer, a human gate), and whether it mainly hardens machinery an earlier review introduced;
++prefer direct behavioral checks and simplification. Evidence-format edge cases, speculative
++forged evidence and stylistic refinements are not BLOCKING unless ordinary execution is shown
++to accept an incorrect result. Do not expand scope from one review to the next. After a
++simplification, one fresh review decides: if it cannot pass, the operator chooses the tradeoff
++instead of another automatic cycle. None of this permits accepting a real safety failure.
+--- a/skills/momotron/agents/reviewer.md
++++ b/skills/momotron/agents/reviewer.md
+@@ -13,6 +13,27 @@
+   objective, missing failure branches, unsafe side effects, irreversible actions without a
+   human gate, and environment assumptions a cold reader on another machine would get wrong.
+ 
+-Write a review pass to `reviews/` with concerns (id, severity, evidence citing file and key,
+-suggested resolution) and a verdict `pass` or `revise`. Result: `status: succeeded` once the
++Write a review pass to `reviews/` with concerns (id, class, severity, evidence citing file and
++key, consequence, minimum fix) and a verdict `pass` or `revise`; `revise` only for BLOCKING
++concerns. Result: `status: succeeded` once the
+ pass is written; set `outputs.route` to the verdict when the node feeds a gateway.
++
++## Proportionate findings
++
++Classify every concern:
++
++- **BLOCKING**: a credible correctness or safety failure that could invalidate the intended
++  outcome. State the requirement at risk, a reproducible failure (steps or commands), its
++  consequence, the evidence and the minimum fix. Only BLOCKING concerns make the verdict `revise`.
++- **NONBLOCKING**: an improvement; it may stay open on a `pass`.
++- **DEFERRED**: belongs to a named later check (a later task, acceptance review, live trial or
++  human gate); say which and why.
++
++Severity follows consequence, not novelty. Before proposing more verification, ask whether its
++cost exceeds the risk, whether it duplicates an independent check (tests, a fresh acceptance
++reviewer, a human gate), and whether it mainly hardens machinery an earlier review introduced;
++prefer direct behavioral checks and simplification. Evidence-format edge cases, speculative
++forged evidence and stylistic refinements are not BLOCKING unless ordinary execution is shown
++to accept an incorrect result. Do not expand scope from one review to the next. After a
++simplification, one fresh review decides: if it cannot pass, the operator chooses the tradeoff
++instead of another automatic cycle. None of this permits accepting a real safety failure.
+--- a/skills/momotron/SKILL.md
++++ b/skills/momotron/SKILL.md
+@@ -95,6 +95,11 @@
+ Approval binds the exact definition and review-process digests; any later edit makes it
+ stale. Every published revision gets a fresh review; an old review cannot approve it.
+ 
++Reviews classify findings as BLOCKING, NONBLOCKING or DEFERRED; only BLOCKING findings
++(a demonstrated correctness or safety failure) require revision. When reviews keep adding
++verification machinery, simplify, run one fresh review, and if it still cannot pass give the
++operator the tradeoff instead of starting another cycle.
++
+ ## Execute
+ 
+ ```bash
+--- a/SPEC.md
++++ b/SPEC.md
+@@ -417,6 +417,14 @@
+   and other gates, planning completion, workers and controllers never record approval.
+   Planning ends when an approval becomes current, and `plan start`, publication, `revise` and
+   `adopt` refuse once approved or locked; REQ-MOMO-007.g is unchanged.
++- **.g1** Review findings are proportionate. Review roles classify each concern as
++  `BLOCKING` (a credible correctness or safety failure, stated with the requirement at risk, a
++  reproducible failure, consequence, evidence and minimum fix), `NONBLOCKING` or `DEFERRED` (to a
++  named later check). Only BLOCKING concerns route `revise`; a pass may keep the others open.
++  Reviewers weigh verification cost against risk and against independent checks, and do not
++  block on evidence-format edge cases, speculative forged evidence or style alone. After a
++  simplification one fresh review decides; if it cannot pass, the operator chooses rather than
++  another automatic cycle. Real safety failures are never waived.
+ - **.h** The catalog ships reusable planning components — `planning-scope`,
+   `planning-investigate`, `planning-draft`, `planning-review-handoff` — and the roots
+   `planning`, `planning-revision` and `planning-with-research` (the `research` process before
+@@ -434,5 +442,6 @@
+ | 2026-11-14 | Initial specification landed from bootstrap plan `plan-074-james-dixson-b204eb` before implementation. | REQ-MOMO-001 … 013 |
+ | 2026-11-14 | Replaced the partial-join clause with the mixed branch/dependency rule from the architecture contract (the former wording rejected well-defined multi-arm merges); added single start/end, outcome-edge rules and edgeless outcomes (.d2). Landed before the graph implementation. | REQ-MOMO-005 |
+ | 2026-11-14 | Added explicit `review start`, review-cycle bound, review-run supersession, approval→product-run creation and human recovery from rework exhaustion (.f, .f2); agent executors may declare `cwd`. Landed before the runner. | REQ-MOMO-007 |
++| 2026-11-15 | Supervised execution repair 1: proportionate review classification and bounded review loop (014.g1); F1-F3 repairs (014.c1, 008.d1); plan bundles excluded from application lint. | REQ-MOMO-008, 014 |
+ | 2026-11-14 | Supervised execution (`Momotron/supervised-execution`): publication exclusion and durable rename recovery (014.c1), bound-review cancellation (014.e), literal requests (014.a1), planning bindings (014.a2), packet `write_scope` (007.c1), `{prompt}` placeholder (008.c), collision-safe session identity and acknowledged model/config selection (008.d1). | REQ-MOMO-007, 008, 014 |
+ | 2026-11-14 | Configurable planning (plan `docs/plans/configurable-planning`): added REQ-MOMO-014; planning config keys (003.g); `planning/` excluded from the definition digest and frozen separately (004.c, .g); builtin executor (005.a); designated approval gate and distinct `rejected` outcome (005.d2, 007.f2); ledger schema 2 with explicit v1 upgrade (006.a, .g); `plan` verb and planning-first run precedence (007.a, .f); planning render (009.a); thin skill and consolidated roles (011.a, .b); CLI planning e2e (012.c). | REQ-MOMO-001, 003–007, 009, 011, 012, 014 |
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -150,6 +150,14 @@
+ the runner does it only with a recorded human authorization; otherwise a human runs `review
+ start`, which binds to the waiting node. The runner never invents an actor.
+ 
++**Proportionate review.** Red-team and reviewer roles classify findings as BLOCKING,
++NONBLOCKING or DEFERRED, and only BLOCKING findings route `revise`. This came from a repair
++plan whose definition reviews each found a new edge in evidence-checking scripts that earlier
++reviews had requested: every round hardened review-introduced machinery instead of the repair.
++The rule asks reviewers to demonstrate a failure, weigh cost against independent checks (tests,
++a fresh acceptance reviewer, human gates) and stop for the operator after one fresh review of a
++simplification. Safety failures still block.
++
+ **Approval authority.** Previously any executed `approve` gate in a completed review counted.
+ Now only the review process's designated gate does, so a planning scope gate — or a triage
+ gate inside a review — can never authorize product work. The review run's status separates
+--- a/tests/test_review_policy.py
++++ b/tests/test_review_policy.py
+@@ -0,0 +1,32 @@
++"""Proportionate review policy in the shipped review roles (REQ-MOMO-014.g1)."""
++
++import pytest
++from conftest import ROOT, SKILL
++
++pytestmark = pytest.mark.req("REQ-MOMO-014")
++ROLES = [
++    SKILL / "processes" / "planning-review" / "agents" / "red-team.md",
++    SKILL / "agents" / "reviewer.md",
++]
++
++
++@pytest.mark.parametrize("role", ROLES, ids=lambda p: p.parent.parent.name + "/" + p.name)
++def test_review_roles_classify_findings_and_bound_the_loop(role):
++    text = role.read_text()
++    for term in ("BLOCKING", "NONBLOCKING", "DEFERRED", "reproducible failure", "minimum fix"):
++        assert term in text, term
++    assert "duplicates an independent check" in text
++    assert "one fresh review" in text and "operator" in text
++    assert "real safety failure" in text
++
++
++def test_red_team_routes_revise_only_for_blocking_concerns():
++    text = ROLES[0].read_text()
++    assert "pass` only when no\nBLOCKING concern remains" in text
++    assert "high-severity concern remains" not in text
++
++
++def test_policy_is_documented():
++    assert "BLOCKING" in (SKILL / "SKILL.md").read_text()
++    assert "**.g1** Review findings are proportionate" in (ROOT / "SPEC.md").read_text()
++    assert "**Proportionate review.**" in (ROOT / "docs" / "architecture.md").read_text()

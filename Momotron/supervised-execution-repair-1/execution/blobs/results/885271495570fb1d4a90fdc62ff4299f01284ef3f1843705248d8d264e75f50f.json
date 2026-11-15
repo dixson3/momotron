@@ -1,0 +1,16 @@
+{
+ "artifacts": [
+  "artifacts/checkpoint.md",
+  "artifacts/review-policy.patch",
+  "artifacts/check-review-policy.log",
+  "artifacts/full-suite.log",
+  "artifacts/ruff.log"
+ ],
+ "outputs": {
+  "full_suite": "306 passed",
+  "patch": "artifacts/review-policy.patch",
+  "review-policy-checkpoint": "artifacts/checkpoint.md"
+ },
+ "status": "succeeded",
+ "summary": "Shipped proportionate-review policy in red-team and reviewer roles, SKILL, SPEC 014.g1 and architecture; tests/test_review_policy.py. Check 31 passed, full suite 306 passed, ruff clean."
+}
