@@ -444,6 +444,16 @@
    "at": "2026-11-15T19:09:41.209773Z",
    "event": "decision for product:final-acceptance#1",
    "revision": 29
+  },
+  {
+   "at": "2026-11-15T19:10:48.115236Z",
+   "event": "gate evaluation/authorize-live reject by James Dixson",
+   "revision": 30
+  },
+  {
+   "at": "2026-11-15T19:10:48.275606Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 31
   }
  ],
  "locked_digest": "82dbbff20193231190eda44f2e868a62b4a5f99ffdc4264ffc7bb73d6e06fbcc",
@@ -466,6 +476,14 @@
   },
   {
    "at": "2026-11-15T19:09:41.111090Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
+  },
+  {
+   "at": "2026-11-15T19:10:48.275314Z",
    "bindings": {
     "repo": "/Users/james/workspace/dixson3/momotron"
    },
@@ -592,33 +610,41 @@
    }
   }
  },
- "revision": 29,
+ "revision": 31,
  "runs": {
   "product": {
    "created_at": "2026-11-15T18:42:48.243268Z",
    "digest": "82dbbff20193231190eda44f2e868a62b4a5f99ffdc4264ffc7bb73d6e06fbcc",
+   "finished_at": "2026-11-15T19:10:48.115223Z",
    "id": "product",
    "kind": "product",
    "nodes": {
     "evaluation/authorize-live": {
      "attempts": [],
      "cycles": 0,
-     "state": "pending"
+     "gate": {
+      "actor": "James Dixson",
+      "at": "2026-11-15T19:10:48.114810Z",
+      "evidence": "User instruction: skip the live trial. Do not run live evaluation or adopt rollout policies.",
+      "outcome": "reject"
+     },
+     "selection": "reject",
+     "state": "succeeded"
     },
     "evaluation/end": {
      "attempts": [],
      "cycles": 0,
-     "state": "pending"
+     "state": "succeeded"
     },
     "evaluation/evaluate": {
      "attempts": [],
      "cycles": 0,
-     "state": "pending"
+     "state": "skipped"
     },
     "evaluation/rollout": {
      "attempts": [],
      "cycles": 0,
-     "state": "pending"
+     "state": "skipped"
     },
     "evaluation/start": {
      "attempts": [],
@@ -641,7 +667,7 @@
     }
    },
    "process_digest": null,
-   "status": "active"
+   "status": "completed"
   },
   "review-1": {
    "approval_recorded": true,
