@@ -26,3 +26,24 @@ ledger is. The predecessor's observations are preserved at
   passes, missing tree baseline fails, the predecessor's failed acceptance fails.
 - The schema's minimum rework budget is 1, so the one-attempt acceptance rule remains enforced
   by this session (submit failure, decide `block`, never `run` into a retry).
+
+## Reviews 2-5 and the review-cycle budget
+
+- Review-2 (red-team revise, 1 high): the acceptance checker contradicted the frozen
+  `check-evidence.py` for resolved medium findings. I had edited the candidate while review-2
+  was still active; the edits were saved aside, the reviewed bytes restored (digest re-verified
+  `56326952…`), review-2 finished its revise branch, and the edits were applied afterwards.
+- Review-3 (revise, 1 high): `check-repair.py` parsed tool-version lines as file paths.
+  It also found tree drift: `planning.py`, `tests/test_planning_inputs.py`,
+  `tests/test_acpx_sessions.py` (and unhashed `tests/test_adapters.py`) were rewritten at
+  2026-11-14 21:24:56, after the predecessor review, and are now `ruff format` clean. No action
+  of this session explains it; a formatter run is the likely cause. Recorded in the contract.
+- Review-4 (pass, 3 medium): not approved; medium gaps fixed first, review-4 superseded.
+- Review-5 (revise, 1 high): reviewer fixture scripts inside the bundle break `ruff check .`
+  and `test_ruff_clean`; resolved by assigning a `pyproject.toml` ruff `extend-exclude` for
+  plan bundles to `safety-repair`. Probe checks now run the unmodified predecessor probes.
+- Each revision's new self-test cases were run against the previous checker and failed there,
+  passing on the revised one. The unrepaired checkout fails the runner-executed probes check.
+- Candidate `6eb8b29d…` (commit 975c4be) is validated and frozen but unreviewed: `review start`
+  returned `review-cycles-exhausted` (5 of max 5). Extending review cycles is a separate human
+  decision; execution stopped for the operator.
