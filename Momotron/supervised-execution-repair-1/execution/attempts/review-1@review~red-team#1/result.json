@@ -1,0 +1,61 @@
+{
+ "status": "succeeded",
+ "summary": "Red-team pass written: 0 high, 2 medium, 6 low concerns; route pass. Repair is bounded, provenance not fabricated, retained tasks/checks/live gates unchanged except tightened reviewer permissions. Main weakness: F1-F3 fix and sections 1-3 re-review enforced by reviewer instruction, not by checks.",
+ "outputs": {
+  "route": "pass",
+  "review": "reviews/red-team-review-1-1.md",
+  "concerns": [
+   {
+    "id": "RT1",
+    "severity": "medium",
+    "evidence": "plan.yaml steps[safety-repair].checks[repair-regressions]: existing suites only, which already pass on unrepaired code; no check that F1-F3 tests or post-repair probe logs exist",
+    "resolution": "Add a check that fails on unrepaired code (named regression tests or a probe-assertion script)"
+   },
+   {
+    "id": "RT2",
+    "severity": "medium",
+    "evidence": "plan-assets/check-evidence.py review mode: PASS + self-asserted independent_session + low/info findings; empty findings pass; no F1/F2/F3, probe or section 1-3 coverage required",
+    "resolution": "Add a repair-aware evidence check for safety-acceptance requiring resolved F1-F3, probe logs, per-section entries"
+   },
+   {
+    "id": "RT3",
+    "severity": "low",
+    "evidence": "check-evidence.py accepts open low findings; F3 is low",
+    "resolution": "Make unresolved F3 fail safety-acceptance or record an explicit deferral"
+   },
+   {
+    "id": "RT4",
+    "severity": "low",
+    "evidence": "Replaced tasks ran test_runner/test_skill/test_e2e/test_schema; safety-repair/safety-acceptance omit them; full suite and ruff first at integration",
+    "resolution": "Add full pytest and ruff to safety-repair or safety-acceptance"
+   },
+   {
+    "id": "RT5",
+    "severity": "low",
+    "evidence": "rework.max_cycles 1 permits one runner retry; one-attempt rule is prose only (repair-contract.md Stop policy)",
+    "resolution": "Executing session records block, not retry; acceptable residual"
+   },
+   {
+    "id": "RT6",
+    "severity": "low",
+    "evidence": "Source untracked in git (predecessor tree-identity.txt); no baseline tree verification, snapshot, or branch if baseline probes do not reproduce",
+    "resolution": "Verify sha256 against tree-identity.txt, snapshot, stop on mismatch"
+   },
+   {
+    "id": "RT7",
+    "severity": "low",
+    "evidence": "plan.md claims remaining tasks unchanged but final-acceptance executor.allowed_operations added; execution-contract.md line 15 packet-permission verification not redone for new reviewer permissions",
+    "resolution": "Reword plan.md; safety-acceptance records its rendered write_scope"
+   },
+   {
+    "id": "RT8",
+    "severity": "low",
+    "evidence": "criteria[C2].verified_by includes safety-repair, which neither touches nor tests planning inputs",
+    "resolution": "Add test_planning_inputs.py to repair check or trace C2 to safety-acceptance only"
+   }
+  ]
+ },
+ "artifacts": [
+  "reviews/red-team-review-1-1.md"
+ ]
+}
