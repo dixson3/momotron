@@ -1,0 +1,22 @@
+{
+ "artifacts": [
+  "artifacts/acceptance.json",
+  "artifacts/tree-identity.txt",
+  "artifacts/environment.txt",
+  "artifacts/full-suite.log",
+  "artifacts/ruff.log",
+  "artifacts/installation.log",
+  "artifacts/b1-reviewer-probe.log",
+  "artifacts/reviewer-probe-all.log",
+  "artifacts/probe_b1_extra_reviewer.py",
+  "artifacts/b1-extra-reviewer-probe.log",
+  "artifacts/pyc_compare_reviewer.py",
+  "artifacts/pyc-compare-progress.log",
+  "artifacts/check-evidence.log"
+ ],
+ "outputs": {
+  "independent-final-review": "artifacts/acceptance.json"
+ },
+ "status": "succeeded",
+ "summary": "Independent final acceptance PASS. B1 fixed: advisor.probe certifies only after a completed run (exit 0, no backend error, parseable {\"proposals\": [...]}). The predecessor B1 reproduction passes (2 passed), and 7 extra reviewer edge cases fail closed, including SIGKILL after output, oversize/wrong-shape output and re-probe of a previously certified argv. advise is unchanged outside the probe (AST comparison). Checks: full suite 390 passed (exit 0), ruff check exit 0, installation 4 passed (exit 0), check-evidence review exit 0. No BLOCKING findings. NONBLOCKING: NB1 untracked formatting rewrite of 12 repair-1 files at 10:29:32 (one confirmed behaviour-identical by bytecode), NB2 advisor.py not ruff-format clean, N1-N3 known. DEFERRED: D1 live cases L1-L6, D2 power loss, D3 Python 3.12 not installed. Environment: uv 0.13.8, Python 3.13.11. The project .venv was briefly recreated on 3.14 by a reviewer probe, then restored to 3.13.11 before the final check runs."
+}

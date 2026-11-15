@@ -15,9 +15,62 @@
  "attempts": {
   "product:final-acceptance#1": {
    "adapter": "current",
+   "checks": [
+    {
+     "argv": [
+      "uv",
+      "run",
+      "pytest",
+      "-q"
+     ],
+     "exit": 0,
+     "name": "full-suite",
+     "output": "........................................................................ [ 18%]\n........................................................................ [ 36%]\n........................................................................ [ 55%]\n........................................................................ [ 73%]\n........................................................................ [ 92%]\n..............................                                           [100%]\n390 passed in 147.34s (0:02:27)\n",
+     "passed": true
+    },
+    {
+     "argv": [
+      "uv",
+      "run",
+      "ruff",
+      "check",
+      "."
+     ],
+     "exit": 0,
+     "name": "lint",
+     "output": "All checks passed!\n",
+     "passed": true
+    },
+    {
+     "argv": [
+      "uv",
+      "run",
+      "python",
+      "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/plan-assets/check-evidence.py",
+      "review",
+      "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution-repair-2/execution/attempts/product@final-acceptance#1/artifacts/acceptance.json"
+     ],
+     "exit": 0,
+     "name": "acceptance-evidence",
+     "output": "Evidence structure valid; interpretation and rollout remain subject to human review.\n",
+     "passed": true
+    }
+   ],
    "claimant": "run:current",
    "claimed_at": "2026-11-15T18:52:25.572944Z",
-   "decision": null,
+   "decision": {
+    "at": "2026-11-15T19:09:41.209678Z",
+    "controller": "rules_controller",
+    "decision": "accept",
+    "effect": "succeeded",
+    "evidence": [
+     "full-suite: exit 0",
+     "lint: exit 0",
+     "acceptance-evidence: exit 0"
+    ],
+    "reason": "worker succeeded and all acceptance checks passed",
+    "revision": 29
+   },
    "id": "product:final-acceptance#1",
    "n": 1,
    "node": "final-acceptance",
@@ -27,9 +80,9 @@
     "phase": "handed-off",
     "recorded_at": "2026-11-15T18:52:25.603712Z"
    },
-   "result": null,
+   "result": "execution/blobs/results/bb35e22ddf1e45e07bca133b72219162a281ac8e64a9069976e4f4fbf66b8481.json",
    "run": "product",
-   "state": "running"
+   "state": "decided"
   },
   "product:probe-fix#1": {
    "adapter": "current",
@@ -208,6 +261,19 @@
   "repo": "/Users/james/workspace/dixson3/momotron"
  },
  "decisions": {
+  "product:final-acceptance#1": {
+   "at": "2026-11-15T19:09:41.209678Z",
+   "controller": "rules_controller",
+   "decision": "accept",
+   "effect": "succeeded",
+   "evidence": [
+    "full-suite: exit 0",
+    "lint: exit 0",
+    "acceptance-evidence: exit 0"
+   ],
+   "reason": "worker succeeded and all acceptance checks passed",
+   "revision": 29
+  },
   "product:probe-fix#1": {
    "at": "2026-11-15T18:52:25.522475Z",
    "controller": "rules_controller",
@@ -363,6 +429,21 @@
    "at": "2026-11-15T18:52:25.595653Z",
    "event": "claim",
    "revision": 25
+  },
+  {
+   "at": "2026-11-15T19:09:06.554445Z",
+   "event": "result submitted for product:final-acceptance#1",
+   "revision": 27
+  },
+  {
+   "at": "2026-11-15T19:09:41.111416Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 28
+  },
+  {
+   "at": "2026-11-15T19:09:41.209773Z",
+   "event": "decision for product:final-acceptance#1",
+   "revision": 29
   }
  ],
  "locked_digest": "82dbbff20193231190eda44f2e868a62b4a5f99ffdc4264ffc7bb73d6e06fbcc",
@@ -382,11 +463,63 @@
    },
    "host": "d3-mbp-m5.local",
    "kind": "bindings"
+  },
+  {
+   "at": "2026-11-15T19:09:41.111090Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
   }
  ],
  "plan_id": "supervised-execution-repair-2",
  "planning": null,
  "progress": {
+  "product:final-acceptance#1": {
+   "archives": [],
+   "asserted": null,
+   "event_ids": [],
+   "events": [
+    {
+     "at": "2026-11-15T19:09:06.554027Z",
+     "data": {
+      "checks": [
+       {
+        "exit": 0,
+        "name": "full-suite",
+        "passed": true
+       },
+       {
+        "exit": 0,
+        "name": "lint",
+        "passed": true
+       },
+       {
+        "exit": 0,
+        "name": "acceptance-evidence",
+        "passed": true
+       }
+      ]
+     },
+     "kind": "check-result",
+     "seq": null,
+     "source": "runner"
+    }
+   ],
+   "heartbeats": 0,
+   "liveness": null,
+   "seq": 0,
+   "verified": {
+    "at": "2026-11-15T19:09:06.554027Z",
+    "by": "runner-checks",
+    "checks": [
+     "full-suite",
+     "lint",
+     "acceptance-evidence"
+    ]
+   }
+  },
   "product:probe-fix#1": {
    "archives": [],
    "asserted": {
@@ -459,7 +592,7 @@
    }
   }
  },
- "revision": 26,
+ "revision": 29,
  "runs": {
   "product": {
    "created_at": "2026-11-15T18:42:48.243268Z",
@@ -490,14 +623,14 @@
     "evaluation/start": {
      "attempts": [],
      "cycles": 0,
-     "state": "pending"
+     "state": "succeeded"
     },
     "final-acceptance": {
      "attempts": [
       "product:final-acceptance#1"
      ],
      "cycles": 0,
-     "state": "running"
+     "state": "succeeded"
     },
     "probe-fix": {
      "attempts": [

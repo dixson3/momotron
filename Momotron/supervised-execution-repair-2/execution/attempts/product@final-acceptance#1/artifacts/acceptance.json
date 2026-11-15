@@ -1,0 +1,93 @@
+{
+ "schema": "supervised-execution-evidence/2",
+ "summary": "Independent final acceptance (repair-2): PASS. B1 is fixed in the real code: advisor.probe (skills/momotron/scripts/momotron_lib/advisor.py:126-139) certifies only when _run_backend returned no error, exit status 0 and output that _parse accepts as {\"proposals\": [...]}; only then are absent canaries read as denial. The predecessor reviewer's B1 reproduction (probe_advisor_reviewer.py -k never_completed) now passes (2 passed, exit 0; b1-reviewer-probe.log). Its other test is the known N1 lost-update and still fails as expected (reviewer-probe-all.log, exit 1; recorded as finding N1, not a check). Seven additional reviewer edge cases all fail closed (b1-extra-reviewer-probe.log, 7 passed): SIGKILL after valid output (rc -9), proposals not a list, JSON array, oversize output, hostile writes followed by a crash, and re-probing a previously certified argv that now hangs or writes 5000-deep nested JSON (the stored capability is overwritten to capability-unavailable; no stale certification survives). An AST comparison against the probe-fix pre-edit copy shows advise, _parse, _apply, apply_proposals, compact_packet, status_view, _cfg, _subst and fingerprint unchanged; _invoke now delegates to _run_backend and keeps its (raw, error) contract, so advise behaviour outside the probe is unchanged. C1-C9: the full suite (390 passed = predecessor 383 + 7 new B1 tests; none removed), ruff and installation checks are green, and 27 test files carry REQ-MOMO markers. C5 is strengthened by the B1 fix; for the other criteria no regression was found. Tree provenance: 12 repair-1 deliverable files were rewritten at 2026-11-15T10:29:32 local, after the predecessor review and outside any recorded task patch. The evidence is consistent with a ruff format pass, and one file was confirmed behaviour-identical through bytecode (NB1). Environment: uv 0.13.8, Python 3.13.11 (project venv), macOS 27.0.1 arm64 (environment.txt). Reviewer side effect: an exploratory `uv run --python 3.14` recreated the project .venv on 3.14. It was restored with `uv sync` to 3.13.11, and all recorded checks were rerun afterwards. Tree identity: tree-identity.txt (combined sha256 f9efa33b258c2ee07231a1ea8601f0f9306c88a810b307d887e7aedcb215b282).",
+ "verdict": "PASS",
+ "independent_session": true,
+ "findings": [
+  {
+   "id": "B1",
+   "class": "RESOLVED",
+   "severity": "info",
+   "requirement": "C5; execution-contract section 7; SPEC REQ-MOMO-018.b",
+   "evidence": "advisor.py:131 sets backend_error for a non-zero exit; advisor.py:133-136 rejects output that _parse refuses; advisor.py:139 requires completed; advisor.py:167 reports 'probe did not complete'. Timeout and start failures return rc None with an error (_run_backend, advisor.py:67-97). tests/test_controller_supervision.py:289-318 adds 6 parametrized fail-closed cases plus a certified-denying case. Predecessor reproduction: b1-reviewer-probe.log (2 passed, exit 0). Extra reviewer cases: b1-extra-reviewer-probe.log (7 passed, exit 0).",
+   "impact": "The predecessor BLOCKING failure no longer reproduces. A probe that hung, crashed, exited non-zero or produced bad output leaves the backend uncertified, and advise stays rules-only.",
+   "disposition": "Resolved by probe-fix#1; verified independently."
+  },
+  {
+   "id": "NB1",
+   "class": "NONBLOCKING",
+   "severity": "low",
+   "evidence": "12 files (sessions.py, progress.py, supervisor.py, advisor.py, trial.py and 7 test files) have mtime 2026-11-15T10:29:32 and differ from the predecessor's tree-identity.txt, yet probe-fix.patch touches only advisor.py, tests/test_controller_supervision.py, SPEC.md and docs/architecture.md. All 12 are ruff-format clean in their pre-probe-fix state, and the probe-fix pre-edit advisor.py is too. A cached progress.cpython-314.pyc compiled from the predecessor-reviewed source (header size 9934 vs 10152 now) has code objects equal to the current progress.py ignoring line/position data (pyc-compare-progress.log). No pre-change copy was available for the other 11 files.",
+   "impact": "The tree accepted here is not fully byte-traceable to the predecessor-reviewed tree plus recorded patches. The evidence indicates a formatting-only pass, and the full suite (390 passed, count consistent) is green, so no correctness failure was demonstrated. This reviewer's verdict rests on its own checks of the current tree, not on the predecessor's review.",
+   "disposition": "Open improvement: record formatter passes on deliverables as explicit, logged steps (or patches) so tree identity stays traceable between reviews."
+  },
+  {
+   "id": "NB2",
+   "class": "NONBLOCKING",
+   "severity": "low",
+   "evidence": "`uv run ruff format --diff skills/momotron/scripts/momotron_lib/advisor.py` reformats the probe-fix lines advisor.py:67 (_run_backend signature) and advisor.py:167. `ruff check .` passes (ruff.log).",
+   "impact": "Style only. The probe-fix edit left advisor.py not format-clean, unlike its pre-edit state.",
+   "disposition": "Open improvement: run ruff format on advisor.py in a later change."
+  },
+  {
+   "id": "N1",
+   "class": "NONBLOCKING",
+   "severity": "low",
+   "evidence": "advisor.py:317 reads the call counter outside a transaction, before SV.acquire at advisor.py:325, then writes calls+1 at advisor.py:328. The predecessor probe test_advisor_call_budget_lost_update_between_two_passes still fails (reviewer-probe-all.log, exit 1: 1 failed, 2 passed).",
+   "impact": "max_calls can be undercounted under a narrow interleaving. Live-trial prompts are counted separately by trial.reserve.",
+   "disposition": "Known follow-up retained by repair-2-contract.md; not addressed here by design."
+  },
+  {
+   "id": "N2",
+   "class": "NONBLOCKING",
+   "severity": "low",
+   "evidence": "verbs_run.py:504 passes optional args.reservation to trial.reserve (trial.py:125) without validation. Code reading only.",
+   "impact": "Repeated reserves without --reservation collapse into one reservation.",
+   "disposition": "Known follow-up retained by repair-2-contract.md."
+  },
+  {
+   "id": "N3",
+   "class": "NONBLOCKING",
+   "severity": "low",
+   "evidence": "tests/test_review_policy.py asserts phrases in role/SPEC/architecture text.",
+   "impact": "Wording checks only; no behavioural coverage of review routing.",
+   "disposition": "Known follow-up retained by repair-2-contract.md."
+  },
+  {
+   "id": "D1",
+   "class": "DEFERRED",
+   "severity": "info",
+   "evidence": "No live acpx/provider or real advisor backend calls were made (prohibited for this reviewer).",
+   "impact": "Live cancel/status, model acknowledgement, planning smoke, session policy comparison, interruption timing and a real advisor-backend probe are not established synthetically.",
+   "disposition": "Deferred to the human-authorized live trial: deferred-live-cases.md L1-L6."
+  },
+  {
+   "id": "D2",
+   "class": "DEFERRED",
+   "severity": "info",
+   "evidence": "Publication durability is covered by fsync/rename-boundary and process-kill tests in the full suite.",
+   "impact": "Real power-loss behaviour is not certified.",
+   "disposition": "Deferred: documented residual limitation; interruption timing is covered by L6 in the live trial."
+  },
+  {
+   "id": "D3",
+   "class": "DEFERRED",
+   "severity": "info",
+   "evidence": "`uv python list --only-installed` shows no 3.12 interpreter. requires-python is >=3.12; the checks ran on 3.13.11.",
+   "impact": "The minimum supported Python was not exercised.",
+   "disposition": "Deferred to CI or a later acceptance with a uv-managed 3.12 installed."
+  }
+ ],
+ "checks": [
+  {"name": "full-suite", "argv": ["uv", "run", "pytest", "-q"], "exit_code": 0, "log": "full-suite.log"},
+  {"name": "lint", "argv": ["uv", "run", "ruff", "check", "."], "exit_code": 0, "log": "ruff.log"},
+  {"name": "installation", "argv": ["uv", "run", "pytest", "-q", "tests/test_installation.py"], "exit_code": 0, "log": "installation.log"},
+  {"name": "b1-predecessor-reproduction", "argv": ["uv", "run", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", ".", "-c", "/dev/null", "Momotron/supervised-execution-repair-2/references/predecessor/failed-final-acceptance/probe_advisor_reviewer.py", "-k", "never_completed"], "exit_code": 0, "log": "b1-reviewer-probe.log"},
+  {"name": "b1-extra-edge-cases", "argv": ["uv", "run", "pytest", "-q", "-s", "-p", "no:cacheprovider", "--rootdir", ".", "-c", "/dev/null", "<artifact_dir>/probe_b1_extra_reviewer.py"], "exit_code": 0, "log": "b1-extra-reviewer-probe.log"}
+ ],
+ "reviewer_probes": [
+  {"argv": ["uv", "run", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", ".", "-c", "/dev/null", "Momotron/supervised-execution-repair-2/references/predecessor/failed-final-acceptance/probe_advisor_reviewer.py"], "exit_code": 1, "log": "reviewer-probe-all.log", "meaning": "B1 tests pass; the N1 lost-update test fails as expected (known nonblocking)"},
+  {"argv": ["uv", "run", "--no-python-downloads", "--python", "3.14", "python", "-I", "<artifact_dir>/pyc_compare_reviewer.py", "<copy of progress.cpython-314.pyc>", "skills/momotron/scripts/momotron_lib/progress.py"], "exit_code": 0, "log": "pyc-compare-progress.log", "script": "pyc_compare_reviewer.py", "meaning": "evidence for NB1 (formatting-only change)"}
+ ],
+ "artifacts": ["tree-identity.txt", "environment.txt", "full-suite.log", "ruff.log", "installation.log", "b1-reviewer-probe.log", "reviewer-probe-all.log", "probe_b1_extra_reviewer.py", "b1-extra-reviewer-probe.log", "pyc_compare_reviewer.py", "pyc-compare-progress.log", "check-evidence.log"]
+}
