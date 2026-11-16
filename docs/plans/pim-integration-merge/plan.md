@@ -1,6 +1,6 @@
 # PIM integration merge plan
 
-Status: merged on `integrate/pim-backend`; promotion of `main` pending. James Dixson requested review, a merge plan and execution of the merge through acpx with Opus 5.5. A local merge is authorized; push and redeployment are not included in this request.
+Status: completed. Merge commit `3c84835` (parents `eaa4a69`, `296cc44`) was created on `integrate/pim-backend`, and `main` was fast-forwarded to it. James Dixson requested review, a merge plan and execution of the merge through acpx with Opus 5.5. A local merge is authorized; push and redeployment are not included in this request.
 
 ## Inputs and scope
 

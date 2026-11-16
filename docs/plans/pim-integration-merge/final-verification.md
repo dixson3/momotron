@@ -8,7 +8,8 @@ Independent verifier and merge operator: Opus 5.5 via acpx. Worktree
 
 **Pass.** The HIGH finding in [initial-review.md](initial-review.md) is closed: a worker-editable
 `packet.json` controlling acceptance argv, cwd and params and the result/artifact locations.
-No blocker remains. The merge was committed with the repaired tree.
+No blocker remains. The merge was committed with the repaired tree as `3c84835` (parents
+`eaa4a69`, `296cc44`), and `main` was fast-forwarded to it with `git merge --ff-only`.
 
 ## What was inspected (actual source, not the report)
 
