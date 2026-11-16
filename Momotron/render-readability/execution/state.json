@@ -101,9 +101,15 @@
     },
     "session": "momo-render-readability-projections-4a82babf5a5620255f56"
    },
+   "recovery": {
+    "action": "retry",
+    "actor": "James Dixson",
+    "at": "2026-11-16T14:00:22.763703Z",
+    "evidence": "Operator selected Retry and continue. The previous worker mistook its own receipt PID 64461 for a concurrent worker after session continuation, then exited without result. Adapter status confirms the dispatch exited; no overlapping worker turn remains. Preserve partial diagram_views.py and diagram_sources.py, re-read current files in a fresh Opus 5.5 attempt, and pin the acknowledged medium reasoning setting."
+   },
    "result": null,
    "run": "product",
-   "state": "interrupted"
+   "state": "abandoned"
   },
   "review-1:review/conformance#1": {
    "adapter": "internal",
@@ -488,6 +494,11 @@
    "at": "2026-11-16T05:12:55.807438Z",
    "event": "resume reconciliation",
    "revision": 32
+  },
+  {
+   "at": "2026-11-16T14:00:22.767180Z",
+   "event": "recover product:projections#1: retry by James Dixson",
+   "revision": 33
   }
  ],
  "identity": {
@@ -547,7 +558,7 @@
  ],
  "plan_id": "render-readability",
  "planning": null,
- "revision": 32,
+ "revision": 33,
  "runs": {
   "product": {
    "created_at": "2026-11-16T05:03:57.869466Z",
@@ -570,7 +581,7 @@
       "product:projections#1"
      ],
      "cycles": 0,
-     "state": "blocked"
+     "state": "pending"
     }
    },
    "process_digest": null,
