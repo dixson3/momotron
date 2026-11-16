@@ -13,11 +13,153 @@
   }
  ],
  "attempts": {
-  "product:integration#1": {
+  "product:acceptance#1": {
    "adapter": "acpx",
    "claimant": "run:acpx",
-   "claimed_at": "2026-11-16T14:07:56.227258Z",
+   "claimed_at": "2026-11-16T14:23:33.480300Z",
    "decision": null,
+   "id": "product:acceptance#1",
+   "n": 1,
+   "node": "acceptance",
+   "packet": "execution/blobs/packets/4a9010ced6f5c9bf270826ebabd7d9879b9b4408c074dd529d83f209f6169bf4.json",
+   "receipt": {
+    "acpx_version": "0.22.0",
+    "adapter": "acpx",
+    "agent": "pi",
+    "cwd": "/Users/james/workspace/dixson3/momotron",
+    "deadline": 1794840819.808048,
+    "effective": {
+     "agent": "pi",
+     "config": {
+      "thought_level": "medium"
+     },
+     "config_source": "cli",
+     "model": "magpie/claude/claude-opus-5-5",
+     "permission": "approve-all",
+     "session_policy": "fresh-per-attempt",
+     "timeout": 1800
+    },
+    "identity": {
+     "attempt": "product:acceptance#1",
+     "bundle_uid": "5345004c7000410b9cd6caf6b93c1924",
+     "generation": 1,
+     "group": "attempt:product:acceptance#1",
+     "host": "d3-mbp-m5.local",
+     "location": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability",
+     "node": "acceptance",
+     "plan_id": "render-readability",
+     "policy": "fresh-per-attempt",
+     "role": "plan-assets/roles/reviewer.md",
+     "run": "product",
+     "schema": "momotron-session-identity/1",
+     "session_name": "momo-render-readability-acceptance-906ca1bca60fa117cdbd",
+     "session_plan": {
+      "action": "fresh",
+      "generation": 1,
+      "key": null,
+      "problem": null,
+      "reason": "fresh-per-attempt"
+     }
+    },
+    "launched_at": "2026-11-16T14:23:39.808019Z",
+    "log": "execution/attempts/product@acceptance#1/adapter.log",
+    "native": {
+     "acp_session_id": "01a1e4bd-ecfd-720f-857f-b761e47cf84b",
+     "acpx_record_id": "24f5e7b8-492e-4bd0-b7c0-7cc316ec528b",
+     "agent_session_id": null,
+     "available": true,
+     "available_model_count": 653,
+     "closed": false,
+     "config_option_ids": [
+      "model",
+      "thought_level"
+     ],
+     "current_model_id": "magpie/claude/claude-opus-5-5",
+     "model_control": "config_option",
+     "usage_tokens": null
+    },
+    "phase": "launched",
+    "pid": 68434,
+    "process": {
+     "pgid": 68434,
+     "started": "Mon Nov 16 06:23:39 2026"
+    },
+    "recorded_at": "2026-11-16T14:23:33.617761Z",
+    "selection": {
+     "acknowledged": true,
+     "effective_model": "magpie/claude/claude-opus-5-5",
+     "options": {
+      "model": {
+       "acknowledged": true,
+       "effective": "magpie/claude/claude-opus-5-5",
+       "requested": "magpie/claude/claude-opus-5-5"
+      },
+      "thought_level": {
+       "acknowledged": true,
+       "effective": "medium",
+       "requested": "medium"
+      }
+     },
+     "requested_model": "magpie/claude/claude-opus-5-5"
+    },
+    "session": "momo-render-readability-acceptance-906ca1bca60fa117cdbd"
+   },
+   "result": null,
+   "run": "product",
+   "state": "running"
+  },
+  "product:integration#1": {
+   "adapter": "acpx",
+   "checks": [
+    {
+     "argv": [
+      "uv",
+      "run",
+      "pytest",
+      "-q",
+      "tests/test_native_diagrams.py",
+      "tests/test_render.py",
+      "tests/test_comments.py",
+      "tests/test_diagram_backend.py"
+     ],
+     "exit": 0,
+     "name": "renderer-and-comments",
+     "output": "........................................................................ [ 72%]\n............................                                             [100%]\n100 passed in 19.46s\n",
+     "passed": true
+    },
+    {
+     "argv": [
+      "uv",
+      "run",
+      "ruff",
+      "check",
+      "."
+     ],
+     "exit": 0,
+     "name": "lint",
+     "output": "All checks passed!\n",
+     "passed": true
+    }
+   ],
+   "claimant": "run:acpx",
+   "claimed_at": "2026-11-16T14:07:56.227258Z",
+   "decision": {
+    "at": "2026-11-16T14:23:33.291619Z",
+    "controller": "agent-controller",
+    "decision": "accept",
+    "effect": "succeeded",
+    "evidence": [
+     "worker_result.status = succeeded",
+     "check renderer-and-comments: exit 0, passed (pytest test_native_diagrams/test_render/test_comments/test_diagram_backend: 100 passed)",
+     "check lint: exit 0, passed (ruff check .: All checks passed)",
+     "node.outputs [integration-evidence, browser-evidence] both present in worker_result.outputs",
+     "artifacts: integration.md plus 8 browser screenshots, including planning-scope-panel.png showing a vertical child view with approve/reject terminal paths",
+     "worker notes full suite not run; assigned to final acceptance",
+     "node.kind = task, outcomes = []"
+    ],
+    "reason": "Worker result status is succeeded and both declared acceptance checks passed (renderer-and-comments exit 0, lint exit 0). Both declared outputs (integration-evidence, browser-evidence) are present. The node is a task, not a gateway, so no outcome is chosen.",
+    "revision": 48
+   },
    "id": "product:integration#1",
    "n": 1,
    "node": "integration",
@@ -104,9 +246,9 @@
     },
     "session": "momo-render-readability-integration-3db69287852e64e2e567"
    },
-   "result": null,
+   "result": "execution/blobs/results/c589144bd5ef897e5c0ba5125333e5fb6cbee1f71efde13ae794e8ad4b5c5690.json",
    "run": "product",
-   "state": "running"
+   "state": "decided"
   },
   "product:projections#1": {
    "adapter": "acpx",
@@ -518,6 +660,23 @@
   "repo": "/Users/james/workspace/dixson3/momotron"
  },
  "decisions": {
+  "product:integration#1": {
+   "at": "2026-11-16T14:23:33.291619Z",
+   "controller": "agent-controller",
+   "decision": "accept",
+   "effect": "succeeded",
+   "evidence": [
+    "worker_result.status = succeeded",
+    "check renderer-and-comments: exit 0, passed (pytest test_native_diagrams/test_render/test_comments/test_diagram_backend: 100 passed)",
+    "check lint: exit 0, passed (ruff check .: All checks passed)",
+    "node.outputs [integration-evidence, browser-evidence] both present in worker_result.outputs",
+    "artifacts: integration.md plus 8 browser screenshots, including planning-scope-panel.png showing a vertical child view with approve/reject terminal paths",
+    "worker notes full suite not run; assigned to final acceptance",
+    "node.kind = task, outcomes = []"
+   ],
+   "reason": "Worker result status is succeeded and both declared acceptance checks passed (renderer-and-comments exit 0, lint exit 0). Both declared outputs (integration-evidence, browser-evidence) are present. The node is a task, not a gateway, so no outcome is chosen.",
+   "revision": 48
+  },
   "product:projections#2": {
    "at": "2026-11-16T14:07:56.045674Z",
    "controller": "agent-controller",
@@ -752,6 +911,26 @@
    "at": "2026-11-16T14:07:56.238580Z",
    "event": "claim",
    "revision": 42
+  },
+  {
+   "at": "2026-11-16T14:23:05.635255Z",
+   "event": "result submitted for product:integration#1",
+   "revision": 46
+  },
+  {
+   "at": "2026-11-16T14:23:05.741044Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 47
+  },
+  {
+   "at": "2026-11-16T14:23:33.291766Z",
+   "event": "decision for product:integration#1",
+   "revision": 48
+  },
+  {
+   "at": "2026-11-16T14:23:33.495396Z",
+   "event": "claim",
+   "revision": 49
   }
  ],
  "identity": {
@@ -823,11 +1002,59 @@
    },
    "host": "d3-mbp-m5.local",
    "kind": "bindings"
+  },
+  {
+   "at": "2026-11-16T14:23:05.740893Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
   }
  ],
  "plan_id": "render-readability",
  "planning": null,
- "revision": 45,
+ "progress": {
+  "product:integration#1": {
+   "archives": [],
+   "asserted": null,
+   "event_ids": [],
+   "events": [
+    {
+     "at": "2026-11-16T14:23:05.635024Z",
+     "data": {
+      "checks": [
+       {
+        "exit": 0,
+        "name": "renderer-and-comments",
+        "passed": true
+       },
+       {
+        "exit": 0,
+        "name": "lint",
+        "passed": true
+       }
+      ]
+     },
+     "kind": "check-result",
+     "seq": null,
+     "source": "runner"
+    }
+   ],
+   "heartbeats": 0,
+   "liveness": null,
+   "seq": 0,
+   "verified": {
+    "at": "2026-11-16T14:23:05.635024Z",
+    "by": "runner-checks",
+    "checks": [
+     "renderer-and-comments",
+     "lint"
+    ]
+   }
+  }
+ },
+ "revision": 52,
  "runs": {
   "product": {
    "created_at": "2026-11-16T05:03:57.869466Z",
@@ -836,16 +1063,18 @@
    "kind": "product",
    "nodes": {
     "acceptance": {
-     "attempts": [],
+     "attempts": [
+      "product:acceptance#1"
+     ],
      "cycles": 0,
-     "state": "pending"
+     "state": "running"
     },
     "integration": {
      "attempts": [
       "product:integration#1"
      ],
      "cycles": 0,
-     "state": "running"
+     "state": "succeeded"
     },
     "projections": {
      "attempts": [
