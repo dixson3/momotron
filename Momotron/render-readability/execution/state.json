@@ -1,0 +1,434 @@
+{
+ "approvals": [],
+ "attempts": {
+  "review-1:review/conformance#1": {
+   "adapter": "internal",
+   "checks": [],
+   "claimant": "run:internal",
+   "claimed_at": "2026-11-16T04:57:41.037666Z",
+   "decision": {
+    "at": "2026-11-16T04:57:57.860186Z",
+    "controller": "agent-controller",
+    "decision": "accept",
+    "effect": "succeeded",
+    "evidence": [
+     "worker_result.status = succeeded",
+     "checks = [] (no acceptance checks declared; none failed)",
+     "outputs.concerns = [], outputs.route = pass",
+     "artifact: reviews/conformance-20261116T045741118461Z.md",
+     "node.kind = task, outcomes = []"
+    ],
+    "reason": "Worker result status is succeeded and no acceptance checks are declared, so none failed. The conformance review reported 0 concerns with route 'pass'. The node is a task, not a gateway, so no outcome is chosen.",
+    "revision": 6
+   },
+   "id": "review-1:review/conformance#1",
+   "n": 1,
+   "node": "review/conformance",
+   "packet": "execution/blobs/packets/60477350870851dafb24264dd34df4b16911ac2b55105a7eda24c229a16a56c6.json",
+   "receipt": {
+    "adapter": "script",
+    "recorded_at": "2026-11-16T04:57:41.059593Z"
+   },
+   "result": "execution/blobs/results/e43934b798dfed0adb648a26a9594662a6d3abb7eb9e95b1c056cc7dea2e42a2.json",
+   "run": "review-1",
+   "state": "decided"
+  },
+  "review-1:review/portability#1": {
+   "adapter": "internal",
+   "checks": [],
+   "claimant": "run:internal",
+   "claimed_at": "2026-11-16T05:00:47.849643Z",
+   "decision": {
+    "at": "2026-11-16T05:00:55.872877Z",
+    "controller": "agent-controller",
+    "decision": "accept",
+    "effect": "succeeded",
+    "evidence": [
+     "worker_result.status = succeeded",
+     "checks = [] (no acceptance checks declared; none failed)",
+     "outputs.problems = []",
+     "summary: bundle is portable",
+     "node.kind = task, outcomes = []"
+    ],
+    "reason": "Worker result status is succeeded and no acceptance checks are declared, so none failed. The portability validation reported no problems. The node is a task, not a gateway, so no outcome is chosen.",
+    "revision": 20
+   },
+   "id": "review-1:review/portability#1",
+   "n": 1,
+   "node": "review/portability",
+   "packet": "execution/blobs/packets/b46187e76c1ec51fe409e3dbbc66ec6283aa41c7ee6c495b740b26836400f147.json",
+   "receipt": {
+    "adapter": "script",
+    "recorded_at": "2026-11-16T05:00:47.889646Z"
+   },
+   "result": "execution/blobs/results/c44fb429e41e2699478ad6117da0fdba5f0d3dd1d526b2f7dfbbfcf3265a5e23.json",
+   "run": "review-1",
+   "state": "decided"
+  },
+  "review-1:review/red-team#1": {
+   "adapter": "acpx",
+   "claimant": "run:acpx",
+   "claimed_at": "2026-11-16T04:57:58.193071Z",
+   "decision": {
+    "at": "2026-11-16T05:00:37.693165Z",
+    "controller": "agent-controller",
+    "decision": "accept",
+    "effect": "succeeded",
+    "evidence": [
+     "worker_result.status = succeeded",
+     "checks = [] (no acceptance checks declared; none failed)",
+     "outputs.route = pass",
+     "outputs.concerns: RT1, RT2, RT3, RT5 NONBLOCKING; RT4 DEFERRED; none BLOCKING",
+     "artifact: reviews/red-team-review-1-attempt-1.md",
+     "node.kind = task, outcomes = []"
+    ],
+    "reason": "Worker result status is succeeded and no acceptance checks are declared, so none failed. The red-team review set route to 'pass' with 0 BLOCKING concerns (4 NONBLOCKING, 1 DEFERRED). The node is a task, not a gateway, so no outcome is chosen.",
+    "revision": 13
+   },
+   "id": "review-1:review/red-team#1",
+   "n": 1,
+   "node": "review/red-team",
+   "packet": "execution/blobs/packets/9d1e48357e62ad986bac9aa537d73e33756b5a84d7c387296922d288774b0fb2.json",
+   "receipt": {
+    "acpx_version": "0.22.0",
+    "adapter": "acpx",
+    "agent": "pi",
+    "cwd": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability",
+    "deadline": 1794806885.4417028,
+    "effective": {
+     "agent": "pi",
+     "config": {},
+     "config_source": "cli",
+     "model": "magpie/claude/claude-opus-5-5",
+     "permission": "approve-all",
+     "session_policy": "fresh-per-attempt",
+     "timeout": 1800
+    },
+    "identity": {
+     "attempt": "review-1:review/red-team#1",
+     "bundle_uid": "5345004c7000410b9cd6caf6b93c1924",
+     "generation": 1,
+     "group": "attempt:review-1:review/red-team#1",
+     "host": "d3-mbp-m5.local",
+     "location": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability",
+     "node": "review/red-team",
+     "plan_id": "render-readability",
+     "policy": "fresh-per-attempt",
+     "role": "processes/planning-review/agents/red-team.md",
+     "run": "review-1",
+     "schema": "momotron-session-identity/1",
+     "session_name": "momo-render-readability-review-red-team-c2b862443db81c71a21a",
+     "session_plan": {
+      "action": "fresh",
+      "generation": 1,
+      "key": null,
+      "problem": null,
+      "reason": "fresh-per-attempt"
+     }
+    },
+    "launched_at": "2026-11-16T04:58:05.441653Z",
+    "log": "execution/attempts/review-1@review~red-team#1/adapter.log",
+    "native": {
+     "acp_session_id": "01a1e2b8-1f23-73a7-84de-95e29ba5f4c9",
+     "acpx_record_id": "236b78f9-006f-462d-b049-1921fa07ab2a",
+     "agent_session_id": null,
+     "available": true,
+     "available_model_count": 650,
+     "closed": false,
+     "config_option_ids": [
+      "model",
+      "thought_level"
+     ],
+     "current_model_id": "magpie/claude/claude-opus-5-5",
+     "model_control": "config_option",
+     "usage_tokens": null
+    },
+    "phase": "launched",
+    "pid": 56684,
+    "process": {
+     "pgid": 56684,
+     "started": "Sun Nov 15 20:58:05 2026"
+    },
+    "recorded_at": "2026-11-16T04:57:58.452946Z",
+    "selection": {
+     "acknowledged": true,
+     "effective_model": "magpie/claude/claude-opus-5-5",
+     "options": {
+      "model": {
+       "acknowledged": true,
+       "effective": "magpie/claude/claude-opus-5-5",
+       "requested": "magpie/claude/claude-opus-5-5"
+      }
+     },
+     "requested_model": "magpie/claude/claude-opus-5-5"
+    },
+    "session": "momo-render-readability-review-red-team-c2b862443db81c71a21a"
+   },
+   "result": "execution/blobs/results/b4a77b4b422af403957f44cd4a0a847be6d46132bf5d6d893e22ab6346dfc4d1.json",
+   "run": "review-1",
+   "state": "decided"
+  },
+  "review-1:review/verdict#1": {
+   "adapter": "internal",
+   "checks": [],
+   "claimant": "run:internal",
+   "claimed_at": "2026-11-16T05:00:37.724418Z",
+   "decision": {
+    "at": "2026-11-16T05:00:47.818720Z",
+    "controller": "agent-controller",
+    "decision": "choose:pass",
+    "effect": "selected pass",
+    "evidence": [
+     "node.kind = gateway, outcomes = [pass, revise]",
+     "worker_result.status = succeeded",
+     "checks = [] (no acceptance checks declared; none failed)",
+     "outputs.candidates = [pass], outputs.route = pass",
+     "summary: route proposed by predecessors: pass"
+    ],
+    "reason": "The node is a gateway with declared outcomes [pass, revise]. The worker result succeeded, no acceptance checks are declared, and the only candidate route proposed by predecessors is 'pass'.",
+    "revision": 16
+   },
+   "id": "review-1:review/verdict#1",
+   "n": 1,
+   "node": "review/verdict",
+   "packet": "execution/blobs/packets/7712258110dd290bc88e8602b74fda55499c859afc4a71264cd2c31bc344c8e0.json",
+   "receipt": null,
+   "result": "execution/blobs/results/ed71ca80a4a396464e13416a181cb24e84fea68d0d9cd5301b2ca97acfdf76e0.json",
+   "run": "review-1",
+   "state": "decided"
+  }
+ },
+ "bindings": {
+  "repo": "/Users/james/workspace/dixson3/momotron"
+ },
+ "decisions": {
+  "review-1:review/conformance#1": {
+   "at": "2026-11-16T04:57:57.860186Z",
+   "controller": "agent-controller",
+   "decision": "accept",
+   "effect": "succeeded",
+   "evidence": [
+    "worker_result.status = succeeded",
+    "checks = [] (no acceptance checks declared; none failed)",
+    "outputs.concerns = [], outputs.route = pass",
+    "artifact: reviews/conformance-20261116T045741118461Z.md",
+    "node.kind = task, outcomes = []"
+   ],
+   "reason": "Worker result status is succeeded and no acceptance checks are declared, so none failed. The conformance review reported 0 concerns with route 'pass'. The node is a task, not a gateway, so no outcome is chosen.",
+   "revision": 6
+  },
+  "review-1:review/portability#1": {
+   "at": "2026-11-16T05:00:55.872877Z",
+   "controller": "agent-controller",
+   "decision": "accept",
+   "effect": "succeeded",
+   "evidence": [
+    "worker_result.status = succeeded",
+    "checks = [] (no acceptance checks declared; none failed)",
+    "outputs.problems = []",
+    "summary: bundle is portable",
+    "node.kind = task, outcomes = []"
+   ],
+   "reason": "Worker result status is succeeded and no acceptance checks are declared, so none failed. The portability validation reported no problems. The node is a task, not a gateway, so no outcome is chosen.",
+   "revision": 20
+  },
+  "review-1:review/red-team#1": {
+   "at": "2026-11-16T05:00:37.693165Z",
+   "controller": "agent-controller",
+   "decision": "accept",
+   "effect": "succeeded",
+   "evidence": [
+    "worker_result.status = succeeded",
+    "checks = [] (no acceptance checks declared; none failed)",
+    "outputs.route = pass",
+    "outputs.concerns: RT1, RT2, RT3, RT5 NONBLOCKING; RT4 DEFERRED; none BLOCKING",
+    "artifact: reviews/red-team-review-1-attempt-1.md",
+    "node.kind = task, outcomes = []"
+   ],
+   "reason": "Worker result status is succeeded and no acceptance checks are declared, so none failed. The red-team review set route to 'pass' with 0 BLOCKING concerns (4 NONBLOCKING, 1 DEFERRED). The node is a task, not a gateway, so no outcome is chosen.",
+   "revision": 13
+  },
+  "review-1:review/verdict#1": {
+   "at": "2026-11-16T05:00:47.818720Z",
+   "controller": "agent-controller",
+   "decision": "choose:pass",
+   "effect": "selected pass",
+   "evidence": [
+    "node.kind = gateway, outcomes = [pass, revise]",
+    "worker_result.status = succeeded",
+    "checks = [] (no acceptance checks declared; none failed)",
+    "outputs.candidates = [pass], outputs.route = pass",
+    "summary: route proposed by predecessors: pass"
+   ],
+   "reason": "The node is a gateway with declared outcomes [pass, revise]. The worker result succeeded, no acceptance checks are declared, and the only candidate route proposed by predecessors is 'pass'.",
+   "revision": 16
+  }
+ },
+ "events": [
+  {
+   "at": "2026-11-16T04:56:50.860641Z",
+   "event": "review run started by James Dixson",
+   "revision": 1
+  },
+  {
+   "at": "2026-11-16T04:57:40.973898Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 2
+  },
+  {
+   "at": "2026-11-16T04:57:41.052118Z",
+   "event": "claim",
+   "revision": 3
+  },
+  {
+   "at": "2026-11-16T04:57:41.154486Z",
+   "event": "result submitted for review-1:review/conformance#1",
+   "revision": 5
+  },
+  {
+   "at": "2026-11-16T04:57:57.860326Z",
+   "event": "decision for review-1:review/conformance#1",
+   "revision": 6
+  },
+  {
+   "at": "2026-11-16T04:57:58.214855Z",
+   "event": "claim",
+   "revision": 7
+  },
+  {
+   "at": "2026-11-16T05:00:24.979361Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 11
+  },
+  {
+   "at": "2026-11-16T05:00:25.012291Z",
+   "event": "resume reconciliation",
+   "revision": 12
+  },
+  {
+   "at": "2026-11-16T05:00:37.693267Z",
+   "event": "decision for review-1:review/red-team#1",
+   "revision": 13
+  },
+  {
+   "at": "2026-11-16T05:00:37.751746Z",
+   "event": "claim",
+   "revision": 14
+  },
+  {
+   "at": "2026-11-16T05:00:37.796192Z",
+   "event": "result submitted for review-1:review/verdict#1",
+   "revision": 15
+  },
+  {
+   "at": "2026-11-16T05:00:47.818796Z",
+   "event": "decision for review-1:review/verdict#1",
+   "revision": 16
+  },
+  {
+   "at": "2026-11-16T05:00:47.882400Z",
+   "event": "claim",
+   "revision": 17
+  },
+  {
+   "at": "2026-11-16T05:00:47.981897Z",
+   "event": "result submitted for review-1:review/portability#1",
+   "revision": 19
+  },
+  {
+   "at": "2026-11-16T05:00:55.872989Z",
+   "event": "decision for review-1:review/portability#1",
+   "revision": 20
+  }
+ ],
+ "identity": {
+  "bundle_uid": "5345004c7000410b9cd6caf6b93c1924",
+  "created_at": "2026-11-16T04:57:58.452733Z"
+ },
+ "locked_digest": null,
+ "observations": [
+  {
+   "at": "2026-11-16T04:57:40.973583Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
+  },
+  {
+   "at": "2026-11-16T05:00:24.979071Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
+  }
+ ],
+ "plan_id": "render-readability",
+ "planning": null,
+ "revision": 20,
+ "runs": {
+  "review-1": {
+   "created_at": "2026-11-16T04:56:50.860285Z",
+   "digest": "cb0a54d85d4556638f21575ccbb2602fba658addb5e97487abf93327d9deda82",
+   "extended": false,
+   "id": "review-1",
+   "kind": "review",
+   "nodes": {
+    "review/approval": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "review/conformance": {
+     "attempts": [
+      "review-1:review/conformance#1"
+     ],
+     "cycles": 0,
+     "state": "succeeded"
+    },
+    "review/end": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "review/portability": {
+     "attempts": [
+      "review-1:review/portability#1"
+     ],
+     "cycles": 0,
+     "state": "succeeded"
+    },
+    "review/red-team": {
+     "attempts": [
+      "review-1:review/red-team#1"
+     ],
+     "cycles": 0,
+     "state": "succeeded"
+    },
+    "review/revise": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "skipped"
+    },
+    "review/start": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "succeeded"
+    },
+    "review/verdict": {
+     "attempts": [
+      "review-1:review/verdict#1"
+     ],
+     "cycles": 0,
+     "selection": "pass",
+     "state": "succeeded"
+    }
+   },
+   "process_digest": "4a5ccf44386e350b1495ff9159799c9b9d13a3d029123e3d060a67991929a465",
+   "started_by": "James Dixson",
+   "status": "active"
+  }
+ },
+ "schema_version": 2
+}

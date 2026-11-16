@@ -1,0 +1,113 @@
+{
+ "allowed_operations": [
+  "read-bundle",
+  "write-reviews"
+ ],
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/review-1@review~red-team#1/artifacts",
+ "attempt": "review-1:review/red-team#1",
+ "bindings": {
+  "repo": "/Users/james/workspace/dixson3/momotron"
+ },
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability",
+ "checks": [],
+ "definition_digest": "cb0a54d85d4556638f21575ccbb2602fba658addb5e97487abf93327d9deda82",
+ "dependency_outputs": {
+  "review/conformance": {
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/review-1@review~conformance#1/artifacts",
+   "artifacts": [
+    "reviews/conformance-20261116T045741118461Z.md"
+   ],
+   "outputs": {
+    "concerns": [],
+    "review": "reviews/conformance-20261116T045741118461Z.md",
+    "route": "pass"
+   },
+   "state": "succeeded",
+   "summary": "0 concern(s); verdict pass"
+  }
+ },
+ "independent": false,
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Write permissions are exactly those in write_scope (allowed destinations; protected paths stay read-only), and never resolve a human gate.",
+ "node": {
+  "description": "Attack the plan independently of its author. Read the conformance pass from the dependency outputs. Set outputs.route to \"pass\" or \"revise\".",
+  "id": "review/red-team",
+  "inputs": [],
+  "kind": "task",
+  "outcomes": [],
+  "outputs": [],
+  "params": {},
+  "process": "planning-review",
+  "source": {
+   "node": "red-team",
+   "process": "planning-review"
+  },
+  "title": "Independent red-team review"
+ },
+ "objective": "Address GitHub issue 1 with hierarchical top-to-bottom views and complete visible outcomes while preserving Momotron execution semantics and review interactions.",
+ "permissions": "You may write only these destinations:\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/review-1@review~red-team#1/result.json \u2014 result JSON (this attempt)\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/review-1@review~red-team#1/artifacts/ \u2014 files you produce (this attempt)\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/reviews/ \u2014 bundle reviews\nThese are the only paths under execution/ you may write. Everything below stays read-only, even where it lies inside an allowed directory:\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/plan.yaml\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/plan-assets/\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/processes/\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/planning/\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/state.json\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/blobs/\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/ (every other attempt, and this attempt's packet.json)\nNever resolve a human gate or invent operator evidence.",
+ "phase": "review",
+ "plan_id": "render-readability",
+ "process_dir": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/processes/planning-review",
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/review-1@review~red-team#1/result.json",
+ "result_schema": {
+  "additionalProperties": false,
+  "properties": {
+   "artifacts": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "status"
+  ],
+  "type": "object"
+ },
+ "role": {
+  "path": "processes/planning-review/agents/red-team.md",
+  "text": "# Red-team reviewer (planning-review)\n\nYou review the candidate plan in the bundle named by the packet, independently of whoever\ndrafted it. Use only the packet and the bundle files.\n\nLook for: steps that can report success without achieving their objective; acceptance checks\nthat cannot fail; missing failure branches; irreversible or outward-facing actions without a\nhuman gate; unbounded work; machine-specific assumptions a cold reader elsewhere would get\nwrong; and conformance concerns from the dependency outputs left unaddressed.\n\nWrite `reviews/red-team-<attempt>.md` with frontmatter (`type: Review`, `okf_spec:\nMOMOTRON-PLAN`, `description`), then a table of concerns (id, class BLOCKING/NONBLOCKING/DEFERRED, severity\nhigh/medium/low, evidence with file and key, consequence, minimum fix).\n\nResult: `status: succeeded` once the pass is written; `outputs.route` is `pass` only when no\nBLOCKING concern remains, else `revise`; `outputs.review` is the review path.\n\n## Proportionate findings\n\nClassify every concern:\n\n- **BLOCKING**: a credible correctness or safety failure that could invalidate the intended\n  outcome. State the requirement at risk, a reproducible failure (steps or commands), its\n  consequence, the evidence and the minimum fix. Only BLOCKING concerns make the verdict `revise`.\n- **NONBLOCKING**: an improvement; it may stay open on a `pass`.\n- **DEFERRED**: belongs to a named later check (a later task, acceptance review, live trial or\n  human gate); say which and why.\n\nSeverity follows consequence, not novelty. Before proposing more verification, ask whether its\ncost exceeds the risk, whether it duplicates an independent check (tests, a fresh acceptance\nreviewer, a human gate), and whether it mainly hardens machinery an earlier review introduced;\nprefer direct behavioral checks and simplification. Evidence-format edge cases, speculative\nforged evidence and stylistic refinements are not BLOCKING unless ordinary execution is shown\nto accept an incorrect result. Do not expand scope from one review to the next. After a\nsimplification, one fresh review decides: if it cannot pass, the operator chooses the tradeoff\ninstead of another automatic cycle. None of this permits accepting a real safety failure.\n"
+ },
+ "run": "review-1",
+ "run_kind": "review",
+ "schema": "momotron-packet/1",
+ "session": null,
+ "working_dir": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability",
+ "write_scope": {
+  "allowed": [
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/review-1@review~red-team#1/result.json",
+    "what": "result JSON (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/review-1@review~red-team#1/artifacts/",
+    "what": "files you produce (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/reviews/",
+    "what": "bundle reviews"
+   }
+  ],
+  "protected": [
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/plan.yaml",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/plan-assets/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/processes/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/planning/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/state.json",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/blobs/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/ (every other attempt, and this attempt's packet.json)"
+  ]
+ }
+}

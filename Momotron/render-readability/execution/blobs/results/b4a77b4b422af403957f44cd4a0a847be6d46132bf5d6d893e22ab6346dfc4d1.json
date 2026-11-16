@@ -1,0 +1,38 @@
+{
+ "artifacts": [
+  "reviews/red-team-review-1-attempt-1.md"
+ ],
+ "outputs": {
+  "concerns": [
+   {
+    "class": "NONBLOCKING",
+    "id": "RT1",
+    "severity": "medium"
+   },
+   {
+    "class": "NONBLOCKING",
+    "id": "RT2",
+    "severity": "low"
+   },
+   {
+    "class": "NONBLOCKING",
+    "id": "RT3",
+    "severity": "medium"
+   },
+   {
+    "class": "DEFERRED",
+    "id": "RT4",
+    "severity": "low"
+   },
+   {
+    "class": "NONBLOCKING",
+    "id": "RT5",
+    "severity": "low"
+   }
+  ],
+  "review": "reviews/red-team-review-1-attempt-1.md",
+  "route": "pass"
+ },
+ "status": "succeeded",
+ "summary": "Red-team review written: 0 BLOCKING, 4 NONBLOCKING (browser-test skips can pass the integration check, projection check does not require the new regressions, bookkeeping commits could include application code and the acceptance diff baseline is not named, harness-specific model ID), 1 DEFERRED (subjective readability threshold left to acceptance and the human gate). Verdict pass."
+}

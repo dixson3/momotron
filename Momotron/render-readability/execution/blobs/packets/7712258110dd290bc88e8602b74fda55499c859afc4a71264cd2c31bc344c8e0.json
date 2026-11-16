@@ -1,0 +1,155 @@
+{
+ "allowed_operations": [
+  "read-bundle",
+  "write-reviews"
+ ],
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/review-1@review~verdict#1/artifacts",
+ "attempt": "review-1:review/verdict#1",
+ "bindings": {
+  "repo": "/Users/james/workspace/dixson3/momotron"
+ },
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability",
+ "checks": [],
+ "definition_digest": "cb0a54d85d4556638f21575ccbb2602fba658addb5e97487abf93327d9deda82",
+ "dependency_outputs": {
+  "review/conformance": {
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/review-1@review~conformance#1/artifacts",
+   "artifacts": [
+    "reviews/conformance-20261116T045741118461Z.md"
+   ],
+   "outputs": {
+    "concerns": [],
+    "review": "reviews/conformance-20261116T045741118461Z.md",
+    "route": "pass"
+   },
+   "state": "succeeded",
+   "summary": "0 concern(s); verdict pass"
+  },
+  "review/red-team": {
+   "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/review-1@review~red-team#1/artifacts",
+   "artifacts": [
+    "reviews/red-team-review-1-attempt-1.md"
+   ],
+   "outputs": {
+    "concerns": [
+     {
+      "class": "NONBLOCKING",
+      "id": "RT1",
+      "severity": "medium"
+     },
+     {
+      "class": "NONBLOCKING",
+      "id": "RT2",
+      "severity": "low"
+     },
+     {
+      "class": "NONBLOCKING",
+      "id": "RT3",
+      "severity": "medium"
+     },
+     {
+      "class": "DEFERRED",
+      "id": "RT4",
+      "severity": "low"
+     },
+     {
+      "class": "NONBLOCKING",
+      "id": "RT5",
+      "severity": "low"
+     }
+    ],
+    "review": "reviews/red-team-review-1-attempt-1.md",
+    "route": "pass"
+   },
+   "state": "succeeded",
+   "summary": "Red-team review written: 0 BLOCKING, 4 NONBLOCKING (browser-test skips can pass the integration check, projection check does not require the new regressions, bookkeeping commits could include application code and the acceptance diff baseline is not named, harness-specific model ID), 1 DEFERRED (subjective readability threshold left to acceptance and the human gate). Verdict pass."
+  }
+ },
+ "independent": false,
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Write permissions are exactly those in write_scope (allowed destinations; protected paths stay read-only), and never resolve a human gate.",
+ "node": {
+  "description": "",
+  "id": "review/verdict",
+  "inputs": [],
+  "kind": "gateway",
+  "outcomes": [
+   "pass",
+   "revise"
+  ],
+  "outputs": [],
+  "params": {},
+  "process": "planning-review",
+  "source": {
+   "node": "verdict",
+   "process": "planning-review"
+  },
+  "title": "Verdict"
+ },
+ "objective": "Address GitHub issue 1 with hierarchical top-to-bottom views and complete visible outcomes while preserving Momotron execution semantics and review interactions.",
+ "permissions": "You may write only these destinations:\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/review-1@review~verdict#1/result.json \u2014 result JSON (this attempt)\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/review-1@review~verdict#1/artifacts/ \u2014 files you produce (this attempt)\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/reviews/ \u2014 bundle reviews\nThese are the only paths under execution/ you may write. Everything below stays read-only, even where it lies inside an allowed directory:\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/plan.yaml\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/plan-assets/\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/processes/\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/planning/\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/state.json\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/blobs/\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/ (every other attempt, and this attempt's packet.json)\nNever resolve a human gate or invent operator evidence.",
+ "phase": "review",
+ "plan_id": "render-readability",
+ "process_dir": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/processes/planning-review",
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/review-1@review~verdict#1/result.json",
+ "result_schema": {
+  "additionalProperties": false,
+  "properties": {
+   "artifacts": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "status"
+  ],
+  "type": "object"
+ },
+ "role": {
+  "path": null,
+  "text": null
+ },
+ "run": "review-1",
+ "run_kind": "review",
+ "schema": "momotron-packet/1",
+ "session": null,
+ "working_dir": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability",
+ "write_scope": {
+  "allowed": [
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/review-1@review~verdict#1/result.json",
+    "what": "result JSON (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/review-1@review~verdict#1/artifacts/",
+    "what": "files you produce (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/reviews/",
+    "what": "bundle reviews"
+   }
+  ],
+  "protected": [
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/plan.yaml",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/plan-assets/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/processes/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/planning/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/state.json",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/blobs/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/ (every other attempt, and this attempt's packet.json)"
+  ]
+ }
+}
