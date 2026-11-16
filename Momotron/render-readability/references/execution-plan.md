@@ -1,6 +1,6 @@
 # Execution plan
 
-Status: approved by James Dixson at the designated review gate. Product execution has started with the projection worker. Conformance, independent red-team review and portability passed; the Opus 5.5 controller validated every submitted review attempt.
+Status: approved by James Dixson. Projection attempt 1 exited without a result after mistaking its own dispatch process for a concurrent worker. Momotron marked it interrupted; partial code is preserved. Recovery is awaiting the operator. See `references/projection-interruption.md`.
 
 1. **Projections:** derive process-instance hierarchy, vertical layouts, complete decision paths and contextual completion labels without changing executable graphs.
 2. **Integration:** make product views prominent, expose process details accessibly, preserve comments/status/navigation/downloads, and update the skill documentation.

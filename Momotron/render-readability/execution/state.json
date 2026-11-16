@@ -13,6 +13,98 @@
   }
  ],
  "attempts": {
+  "product:projections#1": {
+   "adapter": "acpx",
+   "claimant": "run:acpx",
+   "claimed_at": "2026-11-16T05:04:03.551062Z",
+   "decision": null,
+   "id": "product:projections#1",
+   "interrupted": {
+    "at": "2026-11-16T05:12:55.807407Z",
+    "reason": "no result and no live dispatch after interruption"
+   },
+   "n": 1,
+   "node": "projections",
+   "packet": "execution/blobs/packets/46c0a77046fbcc57a83b202f319f2b97779111438415fb3c8a8d80931d0ba133.json",
+   "receipt": {
+    "acpx_version": "0.22.0",
+    "adapter": "acpx",
+    "agent": "pi",
+    "cwd": "/Users/james/workspace/dixson3/momotron",
+    "deadline": 1794807251.6635,
+    "effective": {
+     "agent": "pi",
+     "config": {},
+     "config_source": "cli",
+     "model": "magpie/claude/claude-opus-5-5",
+     "permission": "approve-all",
+     "session_policy": "fresh-per-attempt",
+     "timeout": 1800
+    },
+    "identity": {
+     "attempt": "product:projections#1",
+     "bundle_uid": "5345004c7000410b9cd6caf6b93c1924",
+     "generation": 1,
+     "group": "attempt:product:projections#1",
+     "host": "d3-mbp-m5.local",
+     "location": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability",
+     "node": "projections",
+     "plan_id": "render-readability",
+     "policy": "fresh-per-attempt",
+     "role": "plan-assets/roles/worker.md",
+     "run": "product",
+     "schema": "momotron-session-identity/1",
+     "session_name": "momo-render-readability-projections-4a82babf5a5620255f56",
+     "session_plan": {
+      "action": "fresh",
+      "generation": 1,
+      "key": null,
+      "problem": null,
+      "reason": "fresh-per-attempt"
+     }
+    },
+    "launched_at": "2026-11-16T05:04:11.663445Z",
+    "log": "execution/attempts/product@projections#1/adapter.log",
+    "native": {
+     "acp_session_id": "01a1e2bd-b4f9-762b-aec9-601041fe1f87",
+     "acpx_record_id": "f2b6982a-cd11-4e37-9826-6ccc463e86f5",
+     "agent_session_id": null,
+     "available": true,
+     "available_model_count": 650,
+     "closed": false,
+     "config_option_ids": [
+      "model",
+      "thought_level"
+     ],
+     "current_model_id": "magpie/claude/claude-opus-5-5",
+     "model_control": "config_option",
+     "usage_tokens": null
+    },
+    "phase": "launched",
+    "pid": 64461,
+    "process": {
+     "pgid": 64461,
+     "started": "Sun Nov 15 21:04:11 2026"
+    },
+    "recorded_at": "2026-11-16T05:04:03.879092Z",
+    "selection": {
+     "acknowledged": true,
+     "effective_model": "magpie/claude/claude-opus-5-5",
+     "options": {
+      "model": {
+       "acknowledged": true,
+       "effective": "magpie/claude/claude-opus-5-5",
+       "requested": "magpie/claude/claude-opus-5-5"
+      }
+     },
+     "requested_model": "magpie/claude/claude-opus-5-5"
+    },
+    "session": "momo-render-readability-projections-4a82babf5a5620255f56"
+   },
+   "result": null,
+   "run": "product",
+   "state": "interrupted"
+  },
   "review-1:review/conformance#1": {
    "adapter": "internal",
    "checks": [],
@@ -356,13 +448,53 @@
    "at": "2026-11-16T05:03:57.869527Z",
    "event": "gate review/approval approve by James Dixson",
    "revision": 21
+  },
+  {
+   "at": "2026-11-16T05:04:03.176805Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 22
+  },
+  {
+   "at": "2026-11-16T05:04:03.566739Z",
+   "event": "claim",
+   "revision": 23
+  },
+  {
+   "at": "2026-11-16T05:06:11.576588Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 27
+  },
+  {
+   "at": "2026-11-16T05:06:11.617400Z",
+   "event": "resume reconciliation",
+   "revision": 28
+  },
+  {
+   "at": "2026-11-16T05:08:04.950415Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 29
+  },
+  {
+   "at": "2026-11-16T05:08:04.991343Z",
+   "event": "resume reconciliation",
+   "revision": 30
+  },
+  {
+   "at": "2026-11-16T05:12:55.770214Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 31
+  },
+  {
+   "at": "2026-11-16T05:12:55.807438Z",
+   "event": "resume reconciliation",
+   "revision": 32
   }
  ],
  "identity": {
   "bundle_uid": "5345004c7000410b9cd6caf6b93c1924",
   "created_at": "2026-11-16T04:57:58.452733Z"
  },
- "locked_digest": null,
+ "locked_digest": "cb0a54d85d4556638f21575ccbb2602fba658addb5e97487abf93327d9deda82",
  "observations": [
   {
    "at": "2026-11-16T04:57:40.973583Z",
@@ -379,11 +511,43 @@
    },
    "host": "d3-mbp-m5.local",
    "kind": "bindings"
+  },
+  {
+   "at": "2026-11-16T05:04:03.176470Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
+  },
+  {
+   "at": "2026-11-16T05:06:11.576303Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
+  },
+  {
+   "at": "2026-11-16T05:08:04.950134Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
+  },
+  {
+   "at": "2026-11-16T05:12:55.769779Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
   }
  ],
  "plan_id": "render-readability",
  "planning": null,
- "revision": 21,
+ "revision": 32,
  "runs": {
   "product": {
    "created_at": "2026-11-16T05:03:57.869466Z",
@@ -402,9 +566,11 @@
      "state": "pending"
     },
     "projections": {
-     "attempts": [],
+     "attempts": [
+      "product:projections#1"
+     ],
      "cycles": 0,
-     "state": "pending"
+     "state": "blocked"
     }
    },
    "process_digest": null,
