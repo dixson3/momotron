@@ -9,11 +9,17 @@ authors = [{ name = "James Dixson" }]
 requires-python = ">=3.12"
 dependencies = ["pyyaml>=6.0"]
 
+[project.optional-dependencies]
+# Optional PIM EDN backend (`momotron pim …`, backend = "pim"). The `pim` binding itself is
+# built from a local PIM checkout and is not on PyPI; see docs/pim-backend.md.
+pim = ["pydantic>=2,<3"]
+
 [project.scripts]
 momotron = "momotron_lib.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "playwright>=1.45"]
+# pydantic: the PIM binding's runtime dependency, so the PIM-backed tests run under `uv sync`.
+dev = ["pytest>=8", "ruff>=0.6", "playwright>=1.45", "pydantic>=2,<3"]
 
 [build-system]
 requires = ["hatchling>=1.25"]
@@ -35,6 +41,7 @@ packages = ["skills/momotron/scripts/momotron_lib"]
 testpaths = ["tests"]
 markers = [
   "req(id): associates a test with a SPEC requirement",
+  "pim: needs the PIM Python binding (skipped cleanly when it is unavailable)",
   "slow: network/installer/browser test",
 ]
 

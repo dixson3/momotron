@@ -1,0 +1,52 @@
+;; Momotron example plan `plan-with-research.yaml` as a PIM EDN definition (role :definition)
+;; under PIM's shipped `issue` app. The YAML file beside it stays the source for the default
+;; YAML path and is kept as regression evidence (edn-native-pim P7, B-9).
+;; Started from the edn-native-pim P0 fixture F-01; keys keep Momotron spelling. Unlike F-01,
+;; this file adds nothing the YAML does not say (F-01's illustrative label is omitted), and the
+;; plan-level epic takes the plan id as its alias, as `momotron pim convert` writes it.
+;;
+;; Field mapping (YAML -> EDN):
+;;   schema_version/type/okf_spec -> the `pim` header (:format/:version/:role); id -> :id
+;;   title/objective/review_process/criteria -> props on the plan epic
+;;   epics[{id,title}] -> (epic ...) contained by the plan epic
+;;   steps[] -> (issue ...) = issue-app task; title/description/executor/checks(argv)/params/
+;;             process -> props; epic -> (contains ...); depends_on -> (depends-on ...)
+;;   steps[type: process] -> a task carrying :process and :params (the invocation, as data);
+;;             the PIM backend starts a PIM process run for it and links the run on the step.
+;; Data-only notes (stored, not interpreted by PIM):
+;;   :review_process - review/approval semantics are outside the bounded profile.
+;;   :criteria :verified_by - step ids as strings; PIM does not resolve them.
+;; No gaps in this file: it has no gate step and no builtin executor.
+(pim {:format :pim/document :version 1 :role :definition :id "example-research-plan"}
+  (namespace example-research-plan {:app issue}
+
+    (epic example-research-plan
+      {:title "Choose a storage engine"
+       :objective "Pick a storage engine for the event log, with cited evidence."
+       :review_process "planning-review"
+       :criteria [{:id "c1" :text "Decision cites the research report" :verified_by ["decide"]}]})
+
+    (epic e1 {:title "Decide"})
+
+    ;; A Momotron `type: process` step: a task carrying the invocation as data.
+    (issue research
+      {:title "Research candidate engines"
+       :status :open
+       :process "research"
+       :params {:question "Which embedded storage engines suit an append-heavy event log?"
+                :min_sources 3}})
+
+    (issue decide
+      {:title "Write the decision record"
+       :status :open
+       :description "Write a decision record grounded in the research report."
+       :executor {:kind :agent :role "worker"}
+       :checks [{:argv ["test" "-s" "{artifacts}/decision.md"]}]})
+
+    ;; (contains ALIAS CONTAINER MEMBER) lowers to parent-child MEMBER -> CONTAINER.
+    (contains contains-e1 example-research-plan e1)
+    (contains contains-research e1 research)
+    (contains contains-decide e1 decide)
+
+    ;; (depends-on ALIAS DEPENDENT PREREQUISITE) lowers to blocks DEPENDENT -> PREREQUISITE.
+    (depends-on decide-needs-research decide research)))

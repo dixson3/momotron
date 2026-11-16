@@ -31,6 +31,7 @@ BUILTIN: dict[str, Any] = {
     "planning_process": "planning",
     "revision_process": "planning-revision",
     "max_revision_rounds": 3,
+    "backend": "yaml",
 }
 TIERS = ("builtin", "user", "project", "cli")
 

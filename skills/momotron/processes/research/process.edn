@@ -1,0 +1,66 @@
+;; Momotron `research` process as a PIM EDN definition (role :definition) under PIM's shipped
+;; `process` app. Source of truth for the PIM backend; process.yaml beside it stays the source
+;; for the default YAML path and is kept as regression evidence (edn-native-pim P7, B-9).
+;; Started from the edn-native-pim P0 fixture F-04; keys keep Momotron spelling.
+;;
+;; Field mapping (YAML -> EDN):
+;;   id/version/kind/title/description/parameters/outputs -> props on the (process ...) node
+;;   nodes[type=start|end|task|gateway] -> (start) (end) (task) (exclusive-gateway)
+;;   node executor/outputs/rework/checks(argv)/outcomes/default/description -> element props
+;;   edges {from,to,outcome} -> (sequence-flow fN FROM TO {:outcome ...})
+;; Data-only (PIM stores it, Momotron interprets it): :parameters and every {param:...},
+;; {python}, {process} and {artifacts} placeholder in check argv; executor :role.
+;; No gaps in this file: it has no gate, subprocess, approval_gate, phase or candidate.
+;; Nesting under (process ...) is alias scope plus a generated element-of edge, never ownership.
+(pim {:format :pim/document :version 1 :role :definition :id "research"}
+  (namespace research-process {:app process}
+    (process research
+      {:title "Research"
+       :version "1.0.0"
+       :kind :general
+       :description "Retrieve sources, assess and triangulate them, synthesize, critique, optionally refine, and package a cited report. Inserted into a plan as a `process` step; never run standalone."
+       :parameters {:question {:type :string :required true :description "The research question."}
+                    :min_sources {:type :integer :default 3 :description "Minimum independent sources to cite."}}
+       :outputs ["report"]}
+
+      (start start)
+      (task retrieve
+        {:title "Retrieve sources"
+         :executor {:kind :agent :role "agents/retriever.md"}
+         :outputs ["sources"]
+         :rework {:max_cycles 2}})
+      (task assess
+        {:title "Assess and triangulate sources"
+         :executor {:kind :agent :role "agents/assessor.md"}
+         :outputs ["assessed-sources"]})
+      (task synthesize
+        {:title "Synthesize findings"
+         :executor {:kind :agent :role "agents/synthesizer.md"}
+         :outputs ["draft"]})
+      (task critique
+        {:title "Critique the synthesis"
+         :description "Set outputs.route to \"accept\" or \"refine\"."
+         :executor {:kind :agent :role "agents/critic.md"}})
+      (exclusive-gateway sufficient
+        {:title "Sufficient?" :outcomes [:accept :refine] :default :refine})
+      (task refine
+        {:title "Refine the draft"
+         :executor {:kind :agent :role "agents/refiner.md"}
+         :rework {:max_cycles 2}})
+      (task package
+        {:title "Package the cited report"
+         :executor {:kind :agent :role "agents/packager.md"}
+         :outputs ["report"]
+         :checks [{:name "citations"
+                   :argv ["{python}" "{process}/scripts/check_citations.py" "{artifacts}" "{param:min_sources}"]}]})
+      (end end)
+
+      (sequence-flow f1 start retrieve)
+      (sequence-flow f2 retrieve assess)
+      (sequence-flow f3 assess synthesize)
+      (sequence-flow f4 synthesize critique)
+      (sequence-flow f5 critique sufficient)
+      (sequence-flow f6 sufficient package {:outcome :accept})
+      (sequence-flow f7 sufficient refine {:outcome :refine})
+      (sequence-flow f8 refine package)
+      (sequence-flow f9 package end))))

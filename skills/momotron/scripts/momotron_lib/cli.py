@@ -15,6 +15,7 @@ EXIT = {
     "work-ready": 10,
     "blocked-human": 11,
     "in-progress": 12,
+    "needs-takeover": 11,
     "failed": 1,
     "error": 2,
 }
@@ -45,7 +46,7 @@ def cmd_version(args):
 
 def _register_all() -> None:
     # Import verb modules for their @command side effects.
-    from . import commands, verbs_bundle, verbs_plan, verbs_run  # noqa: F401
+    from . import commands, verbs_bundle, verbs_pim, verbs_plan, verbs_run  # noqa: F401
 
 
 def build_parser() -> argparse.ArgumentParser:
