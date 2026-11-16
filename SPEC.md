@@ -298,10 +298,24 @@ validated topology, with safe content handling and accessible details.
   rounds are separate runs and are never drawn as a graph cycle.
 - **.b** Each execution-graph node is an SVG element with `id="node-<escaped id>"`,
   `role="button"`, `tabindex="0"` and an accessible label; activating it shows a details panel.
-  Edges in the SVG equal the execution graph edges.
+  Canonical edges annotated in the SVG equal the execution graph edges; extra routing shapes
+  introduced solely for BPMN notation have no executable-node or canonical-edge identity.
 - **.c** Status overlays reflect the ledger. All text is HTML-escaped; asset links are
   bundle-relative and never `javascript:` or absolute URLs.
 - **.d** Rendering never executes project or process scripts.
+- **.e** A Mermaid dependency overview and bpmn-js process views shall be rendered at build
+  time into inline SVG. BPMN source includes explicit DI layout. Human gates project as user
+  tasks, with display-only exclusive routing helpers where needed. Canonical node/edge
+  annotations match the execution graph; renderer helpers do not become execution nodes.
+  Embedded sources are downloadable. BPMN files are non-executable views, not accepted input
+  to the runner; selected-path joins retain REQ-MOMO-005 semantics.
+- **.f** `diagrams setup` explicitly provisions the optional renderer, preferring compatible
+  installed packages and Chrome. Exact tested package versions are selected; `diagrams status`
+  reports the saved configuration. Rendering never downloads dependencies. Missing setup or
+  invalid SVG identity fails before replacing existing HTML. Cache contents are disposable.
+- **.g** Inline SVG rejects active content and external resources, namespaces renderer IDs and
+  fragment references per diagram, preserves bpmn.io attribution and binds trusted interaction
+  code to stable Momotron IDs. Native library scripts are not shipped in the exported page.
 
 ## REQ-MOMO-010 — Persistent comments
 

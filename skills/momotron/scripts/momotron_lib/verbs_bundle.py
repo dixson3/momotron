@@ -133,6 +133,18 @@ def supervision_view(state: dict, now: float | None = None) -> dict:
     return {"attempts": attempts, "lease": sup["lease"], "trials": T.status_view(state)}
 
 
+def _diagrams_args(p):
+    p.add_argument("action", choices=["setup", "status"])
+    p.add_argument("--browser", choices=["auto", "chrome", "chromium"], default="auto")
+
+
+@command("diagrams", "set up or inspect the build-time Mermaid/BPMN renderer", _diagrams_args)
+def cmd_diagrams(args):
+    from . import diagrams
+
+    return {"result": "ok", **(diagrams.setup(args.browser) if args.action == "setup" else diagrams.status())}
+
+
 def _render_args(p):
     bundle_arg(p)
     p.add_argument("--out", help="output path (default: <bundle>/plan.html)")

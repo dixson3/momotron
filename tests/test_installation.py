@@ -7,6 +7,7 @@ import subprocess
 
 import pytest
 from conftest import ROOT, SKILL, Momo, record_evidence
+from momotron_lib import diagram_backend
 
 pytestmark = [pytest.mark.slow]
 SKILLS_CLI = "skills@1.8.1"
@@ -26,6 +27,8 @@ def clean_env(home, xdg):
         DISABLE_TELEMETRY="1",
         npm_config_cache=npm_cache,
         UV_CACHE_DIR=os.environ.get("UV_CACHE_DIR", str(os.path.expanduser("~/.cache/uv"))),
+        # Renderer dependencies are build-machine tools, not source-checkout assets.
+        MOMOTRON_DIAGRAM_CACHE=str(diagram_backend._cache().parent),
     )
     return env
 
@@ -85,6 +88,10 @@ def test_installed_tree_is_complete_and_independent(installed):
         "SKILL.md",
         "scripts/momotron.py",
         "scripts/momotron_lib/runner.py",
+        "scripts/momotron_lib/diagram_backend.py",
+        "scripts/momotron_lib/diagram_sources.py",
+        "scripts/momotron_lib/diagrams.py",
+        "references/diagrams.md",
         "agents/worker.md",
         "processes/planning-review/process.yaml",
         "processes/research/scripts/check_citations.py",

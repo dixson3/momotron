@@ -151,10 +151,30 @@ During planning, record a deliberate manual edit with `$MOMO plan adopt <plan> -
 
 ## Browser review
 
-`$MOMO render <plan>` writes a self-contained `plan.html` with clickable planning, review and
-product diagrams. `$MOMO serve <plan>` serves it on 127.0.0.1; each comment **Save** is
-written into `plan.html` on disk. `$MOMO feedback import <plan>` snapshots comments into
-`reviews/`.
+`$MOMO render <plan>` builds a Mermaid dependency overview and BPMN 2.0 views of the expanded
+planning, revision, review and product graphs. Native SVG nodes retain keyboard/click details,
+ledger status and comment targets. Each figure can download its Mermaid or BPMN source.
+
+Before the first render on a build machine, provision the optional renderer:
+
+```bash
+$MOMO diagrams status
+$MOMO diagrams setup                      # reuses installed packages/Chrome; provisions missing dependencies
+$MOMO render <plan>
+```
+
+Setup pins bpmn-js 18.31.1, Mermaid 12.3.0 and Playwright 1.58.0. Rendering itself is offline and
+never downloads dependencies or executes plan scripts. Missing setup produces a specific error;
+report it and perform setup rather than substituting an approximate flowchart. The cache is
+machine-local and disposable; exported HTML embeds SVG and needs no renderer or network access.
+See [diagram rendering](references/diagrams.md) for setup, compatibility and limitations.
+
+These BPMN files are non-executable projections; Momotron's graph and ledger govern readiness,
+selected branches and joins. They are not a new process-import format. Human gates remain user
+tasks; display-only routing gateways explain outcome selection without creating execution nodes.
+
+`$MOMO serve <plan>` serves the HTML on 127.0.0.1; each comment **Save** is written into
+`plan.html` on disk. `$MOMO feedback import <plan>` snapshots comments into `reviews/`.
 
 ## Customize processes
 

@@ -34,7 +34,9 @@ data) as the `momotron` distribution, so `uvx --from <checkout> momotron` runs t
 The package locates catalog, templates and assets relative to its own `__file__`; when
 installed as a wheel those data directories are force-included inside the package.
 
-The only third-party runtime dependency is PyYAML. No Rust, no `yf`, no beads.
+The execution CLI's only third-party runtime dependency is PyYAML. Optional native diagram
+building uses separately provisioned Mermaid, bpmn-js, Playwright and a browser. No Rust, no
+`yf`, no beads.
 
 Skill discovery and Python installation are independent. `uv sync` installs an editable CLI
 into the checkout's `.venv`; it does not register the skill with an agent. The skills installer
@@ -320,13 +322,27 @@ review run decides. Herdr is a future adapter.
 
 ## HTML (REQ-MOMO-009, REQ-MOMO-010)
 
-`render` emits one self-contained HTML file with an inline SVG per process instance and a
-plan-level DAG. With planning state it also draws the planning workflow (round 1) and the
-revision workflow (latest revision round), plus a table of rounds, candidate revisions and
-questions; the revision loop is shown as rounds, not as an edge. Layout is longest-path layering — simple, deterministic and topology-exact.
+`render` builds a Mermaid top-level dependency overview and bpmn-js SVGs of the expanded
+review/product graphs, plus planning and revision workflows when present. Revision rounds
+remain separate runs. `diagram_sources.py` generates controlled Mermaid IDs and real BPMN XML
+with deterministic DI coordinates from longest-path graph layers. Human gates are user tasks;
+extra exclusive gateways explain routing without adding execution nodes. These models are
+non-executable projections, and Momotron remains authoritative for selected-path joins.
+
+`diagrams setup` provisions the optional, self-contained backend adapted from slidetool. It
+reuses exact compatible npm packages and installed Chrome, otherwise installing pinned private
+dependencies. Rendering invokes the provisioned backend offline, with network requests blocked;
+it never executes bundle scripts or downloads dependencies. Raw SVGs are cached by source and
+renderer identity. `diagrams.py` rejects active/external SVG content, namespaces IDs and fragment
+references, and annotates native nodes/edges with canonical IDs and fresh ledger status. Both
+views retain click/keyboard details and comment targets. Native sources are embedded for download;
+no Mermaid/bpmn-js runtime is needed by the reader. bpmn.io attribution stays visible.
+
 A static file cannot rewrite itself, so `serve` provides the write path: loopback only, a
 random per-launch token, Origin/Host checks, a size bound, and an optimistic revision on the
 embedded comments block. The server acknowledges only after the atomic replace returns.
+Rendering errors leave the existing HTML and comments in place. Moving a bundle does not
+require a renderer to read its HTML; rebuilding on a new machine requires setup there.
 
 ## Cross-repository bootstrap
 

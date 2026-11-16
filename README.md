@@ -15,7 +15,8 @@ process diagrams rendered by bpmn-js and UML views rendered by Mermaid, with edi
 - **One skill**, `momotron`: plan → review → approve → execute — and the planning order itself
   is a configurable process, not prose in the skill.
 - **Processes as data.** Planning, review and research are replaceable, composable process
-  bundles (YAML + agent prompts + scripts), rendered as clickable BPMN-inspired diagrams.
+  bundles (YAML + agent prompts + scripts), rendered as clickable BPMN diagrams with a
+  Mermaid plan-dependency overview.
 - **Verified transitions.** Workers submit typed results; a controller proposes a decision;
   the runner enforces checks, budgets, digests and gates before accepting the node. Exit 0
   alone never completes a task. Human decisions require operator authorization; actor labels
@@ -44,8 +45,9 @@ npx --yes --package=skills@1.8.1 skills add dixson3/momotron --skill momotron --
 # Local source: replace dixson3/momotron with /path/to/momotron.
 ```
 
-GitHub access is required if the repository is private. Node.js is used for skill installation;
-the runtime uses uv-managed Python 3.12 or newer. The tested project install above writes
+GitHub access is required if the repository is private. Node.js is used for skill installation
+and for provisioning optional diagram-renderer packages; execution uses uv-managed Python 3.12
+or newer. The tested project install above writes
 `.claude/skills/momotron/`; destination paths vary by agent and scope.
 
 Choose a CLI entry point:
@@ -175,6 +177,27 @@ operator-authorized live trial; `momotron status` shows evidence with its source
 The supervised live-evaluation process is supplied by the execution bundles in this repository,
 not installed as a built-in catalog process.
 
+## Plan diagrams and browser review
+
+```bash
+momotron diagrams setup                 # once per build machine; compatible globals/Chrome preferred
+momotron diagrams status
+momotron render demo
+momotron serve demo                     # optional loopback server for saving comments
+```
+
+The dependency overview uses **Mermaid**. Expanded planning, revision, review and product
+processes use **bpmn-js**, generated from actual BPMN 2.0 XML with explicit layout coordinates.
+Nodes remain clickable and keyboard-accessible; details, ledger status and comment targets
+use Momotron's canonical IDs. Each figure can download its `.mmd` or `.bpmn` source.
+
+Setup pins bpmn-js 18.31.1, Mermaid 12.3.0 and Playwright 1.58.0 and provisions missing build
+dependencies explicitly. Rendering runs offline; a missing setup reports an actionable error
+without overwriting the existing review. The exported HTML embeds SVG and works without these
+packages or network access. The runtime still uses Momotron YAML and graph semantics; generated
+BPMN is a non-executable view, not a new execution format. See the skill's
+[diagram guide](skills/momotron/references/diagrams.md) for cache and setup details.
+
 ## Configuration
 
 Precedence: built-in → `~/.config/momotron/config.json` (honours `XDG_CONFIG_HOME`) →
@@ -270,7 +293,10 @@ to another machine keeps the logical name and must be rebound (`binding-stale` o
 ## Development
 
 ```bash
-uv sync && uv run pytest && uv run ruff check .
+uv sync
+uv run momotron diagrams setup
+uv run pytest
+uv run ruff check .
 ```
 
 The specification is [SPEC.md](SPEC.md); requirement coverage is enforced by

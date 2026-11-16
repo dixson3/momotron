@@ -18,8 +18,9 @@
     if (!d) return;
     current = id;
     document.querySelectorAll(".node.selected").forEach(function (n) { n.classList.remove("selected"); });
-    var node = document.getElementById("node-" + id);
-    if (node) node.classList.add("selected");
+    document.querySelectorAll("[data-node-id]").forEach(function (n) {
+      if (n.getAttribute("data-node-id") === id) n.classList.add("selected");
+    });
     var body = document.getElementById("details-body");
     body.replaceChildren();
     body.appendChild(el("h3", d.title));
@@ -62,7 +63,7 @@
     sec.hidden = orphans.length === 0;
   }
 
-  document.querySelectorAll(".node").forEach(function (n) {
+  document.querySelectorAll("[data-node-id]").forEach(function (n) {
     var id = n.getAttribute("data-node-id");
     n.addEventListener("click", function () { showDetails(id); });
     n.addEventListener("keydown", function (ev) {
@@ -72,7 +73,19 @@
   document.querySelectorAll("[data-node-link]").forEach(function (a) {
     a.addEventListener("click", function (ev) {
       var id = a.getAttribute("data-node-link");
-      if (data.nodes[id]) { ev.preventDefault(); showDetails(id); var n = document.getElementById("node-" + id); if (n) n.focus(); }
+      if (data.nodes[id]) { ev.preventDefault(); showDetails(id); var n = document.getElementById("node-" + id) || document.getElementById("overview-node-" + id); if (n) n.focus(); }
+    });
+  });
+
+  document.querySelectorAll("[data-diagram-source]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var key = button.getAttribute("data-diagram-source");
+      var source = data.diagram_sources && data.diagram_sources[key];
+      if (!source) return;
+      var url = URL.createObjectURL(new Blob([source.source], {type: "text/plain;charset=utf-8"}));
+      var link = el("a", "", {href: url, download: key + (source.kind === "bpmn" ? ".bpmn" : ".mmd")});
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     });
   });
 

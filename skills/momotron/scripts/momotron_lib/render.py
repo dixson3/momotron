@@ -1,4 +1,4 @@
-"""Self-contained plan HTML with clickable BPMN-inspired diagrams (REQ-MOMO-009).
+"""Self-contained plan HTML with native Mermaid and BPMN diagrams (REQ-MOMO-009).
 
 Everything is inline (CSS, JS, SVG, JSON data); the page makes no network requests. Text is
 HTML-escaped; JSON blocks escape ``<``, ``>``, ``&`` and line separators so no embedded value
@@ -15,13 +15,12 @@ import re
 from pathlib import Path
 from urllib.parse import quote
 
+from . import diagram_sources, diagrams, skill_root
 from . import graph as gmod
-from . import skill_root
 from .bundle import Bundle
 from .errors import MomoError
 from .ledger import atomic_write, now
 
-W, H, NODE_W, NODE_H, PAD = 190, 96, 150, 50, 30
 COMMENTS_ID = "momotron-comments"
 COMMENTS_RE = re.compile(r'<script type="application/json" id="momotron-comments">(.*?)</script>', re.S)
 KIND_LABEL = {
@@ -59,69 +58,13 @@ def safe_href(rel: str) -> str | None:
 # ------------------------------------------------------------------- SVG
 
 
-def _shape(n: gmod.Node, x: float, y: float) -> str:
-    cx, cy = x + NODE_W / 2, y + NODE_H / 2
-    if n.kind in ("start", "end"):
-        cls = "event-end" if n.kind == "end" else "event-start"
-        return f'<circle class="{cls}" cx="{cx}" cy="{cy}" r="18"/>'
-    if n.kind == "gateway":
-        pts = f"{cx},{y} {x + NODE_W - 35},{cy} {cx},{y + NODE_H} {x + 35},{cy}"
-        return f'<polygon class="gateway" points="{pts}"/><text class="mark" x="{cx}" y="{cy + 5}">×</text>'
-    if n.kind == "gate":
-        return f'<rect class="gate" x="{x}" y="{y}" width="{NODE_W}" height="{NODE_H}" rx="4"/>'
-    return f'<rect class="task" x="{x}" y="{y}" width="{NODE_W}" height="{NODE_H}" rx="10"/>'
-
-
-def _label(n: gmod.Node) -> str:
-    t = n.title if len(n.title) <= 22 else n.title[:21] + "…"
-    return t
-
-
 def render_svg(g: gmod.Graph, states: dict[str, dict], graph_id: str) -> str:
-    layers = g.layers()
-    by_layer: dict[int, list[str]] = {}
-    for nid in g.topo():
-        by_layer.setdefault(layers[nid], []).append(nid)
-    pos: dict[str, tuple[float, float]] = {}
-    for layer, ids in by_layer.items():
-        ids.sort(key=lambda i: (g.nodes[i].order, i))
-        for row, nid in enumerate(ids):
-            pos[nid] = (PAD + layer * W, PAD + row * H)
-    width = PAD * 2 + (max(layers.values(), default=0) + 1) * W
-    height = PAD * 2 + max((len(v) for v in by_layer.values()), default=1) * H
-    parts = [
-        f'<svg class="process" id="svg-{e(graph_id)}" role="group" aria-label="{e(graph_id)} process graph" '
-        f'viewBox="0 0 {width} {height}" width="{width}" height="{height}" xmlns="http://www.w3.org/2000/svg">',
-        '<defs><marker id="arrow-' + e(graph_id) + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" '
-        'markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>',
-    ]
-    for ed in g.edges:
-        (x1, y1), (x2, y2) = pos[ed.src], pos[ed.dst]
-        sx, sy, tx, ty = x1 + NODE_W, y1 + NODE_H / 2, x2, y2 + NODE_H / 2
-        mx = (sx + tx) / 2
-        outcome = f' data-outcome="{e(ed.outcome)}"' if ed.outcome else ""
-        st = gmod.edge_status(g, ed, states) if states else "pending"
-        parts.append(
-            f'<g class="edge edge-{st}" data-from="{e(ed.src)}" data-to="{e(ed.dst)}"{outcome}>'
-            f'<path d="M {sx} {sy} C {mx} {sy}, {mx} {ty}, {tx} {ty}" marker-end="url(#arrow-{e(graph_id)})"/>'
-        )
-        if ed.outcome:
-            parts.append(f'<text class="outcome" x="{mx}" y="{(sy + ty) / 2 - 6}">{e(ed.outcome)}</text>')
-        parts.append("</g>")
-    for nid in g.topo():
-        n = g.nodes[nid]
-        x, y = pos[nid]
-        state = (states.get(nid) or {}).get("state", "pending")
-        sel = (states.get(nid) or {}).get("selection")
-        aria = f"{KIND_LABEL[n.kind]}: {n.title}, {state}" + (f", selected {sel}" if sel else "")
-        parts.append(
-            f'<g id="node-{e(nid)}" class="node kind-{n.kind} state-{e(state)}" data-node-id="{e(nid)}" '
-            f'role="button" tabindex="0" aria-label="{e(aria)}"><title>{e(nid)}</title>{_shape(n, x, y)}'
-            f'<text class="label" x="{x + NODE_W / 2}" y="{y + NODE_H + 16 if n.kind in ("start", "end") else y + NODE_H / 2 + 5}">'
-            f"{e(_label(n))}</text></g>"
-        )
-    parts.append("</svg>")
-    return "".join(parts)
+    projection = diagram_sources.bpmn(g)
+    details = {
+        n.id: {"title": n.title, "kind": KIND_LABEL[n.kind], "graph_kind": n.kind} for n in g.ordered()
+    }
+    raw = diagrams.render_many([projection])[0]
+    return diagrams.interactive_svg(raw, projection, graph_id, details, states, g)
 
 
 # ---------------------------------------------------------------- details
@@ -131,6 +74,7 @@ def _node_details(bundle: Bundle, n: gmod.Node, st: dict, closure: dict | None) 
     d = {
         "id": n.id,
         "kind": KIND_LABEL[n.kind],
+        "graph_kind": n.kind,
         "title": n.title,
         "description": n.description,
         "state": st.get("state", "pending"),
@@ -250,7 +194,10 @@ def extract_comments(text: str) -> dict:
     m = COMMENTS_RE.search(text)
     if not m:
         return {"revision": 0, "comments": []}
-    doc = json.loads(m.group(1))
+    try:
+        doc = json.loads(m.group(1))
+    except json.JSONDecodeError as exc:
+        raise MomoError("comments-invalid", "embedded comments block is not valid JSON") from exc
     if not isinstance(doc, dict) or not isinstance(doc.get("comments"), list):
         raise MomoError("comments-invalid", "embedded comments block is malformed")
     return doc
@@ -291,20 +238,75 @@ def render_html(bundle: Bundle, comments: dict | None = None) -> str:
     }
     figures = []
     planned = _planning_figures(bundle, state)
-    for key, g, states, run_id, note in [
+    views = [
         *planned,
         ("review", graphs.get("review"), rev_states, rev_run, ""),
         ("product", graphs["product"], prod_states, prod_run, ""),
-    ]:
-        if g is None:
-            continue
+    ]
+    views = [view for view in views if view[1] is not None]
+    projections = {"overview": diagram_sources.overview(plan)}
+    for key, g, states, _run_id, _note in views:
         graphs[key] = g
         for n in g.ordered():
             details[n.id] = _node_details(bundle, n, states.get(n.id, {}), closure)
+        if g.nodes:
+            projections[key] = diagram_sources.bpmn(g)
+    overview_states = {}
+    for step in plan["steps"]:
+        sid = step["id"]
+        if step["type"] == "process":
+            children = [v["state"] for k, v in prod_states.items() if k.startswith(sid + "/")]
+            state_name = "pending"
+            if children and all(s == "skipped" for s in children):
+                state_name = "skipped"
+            elif children and all(s in ("succeeded", "skipped") for s in children):
+                state_name = "succeeded"
+            else:
+                state_name = next(
+                    (
+                        s
+                        for s in ("failed", "blocked", "running", "awaiting-decision", "cancelled")
+                        if s in children
+                    ),
+                    "pending",
+                )
+            overview_states[sid] = {"state": state_name}
+            details[sid] = {
+                "id": sid,
+                "title": step["title"],
+                "kind": "Process",
+                "graph_kind": "task",
+                "state": state_name,
+                "description": step.get("description", ""),
+                "params": step.get("params", {}),
+                "links": [],
+            }
+        else:
+            overview_states[sid] = prod_states.get(sid, {})
+    rendered = dict(zip(projections, diagrams.render_many(list(projections.values())), strict=True))
+    overview_svg = diagrams.interactive_svg(
+        rendered["overview"], projections["overview"], "overview", details, overview_states
+    )
+    figures.append(
+        '<figure class="graph" id="graph-overview"><figcaption>Plan dependencies — Mermaid '
+        '<button type="button" data-diagram-source="overview">Download Mermaid</button></figcaption>'
+        f'<div class="scroll">{overview_svg}</div></figure>'
+    )
+    for key, g, states, run_id, note in views:
         caption = (note or f"{key.title()} graph") + (f" — run {e(run_id)}" if run_id else " — not started")
+        svg = (
+            diagrams.interactive_svg(rendered[key], projections[key], key, details, states, g)
+            if key in projections
+            else "<p>No executable nodes yet.</p>"
+        )
+        download = (
+            f' <button type="button" data-diagram-source="{e(key)}">Download BPMN</button>'
+            if key in projections
+            else ""
+        )
         figures.append(
-            f'<figure class="graph" id="graph-{key}"><figcaption>{caption}</figcaption>'
-            f'<div class="scroll">{render_svg(g, states, key)}</div></figure>'
+            f'<figure class="graph" id="graph-{key}"><figcaption>{caption}{download}</figcaption>'
+            f'<div class="scroll">{svg}</div></figure>'
         )
     node_ids = set(details)
     for c in comments["comments"]:
@@ -339,6 +341,7 @@ def render_html(bundle: Bundle, comments: dict | None = None) -> str:
         "digest": digest,
         "nodes": details,
         "graphs": {k: g.to_json() for k, g in graphs.items() if g is not None},
+        "diagram_sources": {key: {"kind": p.kind, "source": p.source} for key, p in projections.items()},
     }
     return f"""<!doctype html>
 <html lang="en">
@@ -368,7 +371,7 @@ Saving comments requires <code>momotron serve {e(plan["id"])}</code>.</p>
 <h3>Success criteria</h3><ul>{criteria}</ul>
 </section>
 {_planning_section(state)}
-<section id="graphs" aria-label="Process graphs">{"".join(figures)}</section>
+<section id="graphs" aria-label="Process graphs"><p class="muted">Mermaid shows plan dependencies; BPMN shows expanded processes. These are read-only projections: execution readiness and selected-path joins follow Momotron's graph and ledger, not a BPMN engine.</p>{"".join(figures)}</section>
 <aside id="details" aria-live="polite" aria-labelledby="details-h">
 <h2 id="details-h">Details</h2>
 <div id="details-body"><p class="muted">Select a node (click, or focus and press Enter) to see its details.</p></div>
