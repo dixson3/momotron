@@ -1,0 +1,42 @@
+{
+ "schema": "momotron-controller-packet/1",
+ "attempt": "product:projections#2",
+ "node": {
+  "description": "Implement sections 1-3 of plan-assets/render-contract.md in diagram_sources.py and, if useful, a small presentation-only module. Preserve nested and repeated subprocess instance boundaries using graph node provenance and frozen process definitions; do not change graph.py or runner semantics. Render the product overview top-to-bottom. Produce bounded parent summaries and separately renderable child views instead of a rotated flattened strip. Give internal exits contextual labels. Include declared but unconnected gate outcomes as display-only terminal paths, and create routing helpers only for multiple displayed paths. Add meaningful projection regressions. Keep existing renderer callers working, or provide a compatible entry point until the integration task adopts the new views. Record the view/projection interface and identity mappings in the result for the next worker.",
+  "id": "projections",
+  "inputs": [],
+  "kind": "task",
+  "outcomes": [],
+  "outputs": [
+   "projection-interface",
+   "projection-regressions"
+  ],
+  "params": {},
+  "process": null,
+  "source": {
+   "step": "projections"
+  },
+  "title": "Preserve hierarchy and expose outcomes in vertical projections"
+ },
+ "role": "# Role: controller\n\nYou assess one submitted attempt and propose a decision. The runner validates your decision;\nit does not trust it.\n\nInput: the context packet, the worker result, and the acceptance-check results.\n\nReturn JSON only:\n`{\"decision\": \"accept\" | \"retry\" | \"block\" | \"fail\" | \"choose:<outcome>\", \"reason\": \"...\", \"evidence\": [\"...\"]}`\n\n- `accept` only when the result status is `succeeded` **and** every acceptance check passed.\n- `retry` only when the failure is plausibly transient or fixable and budget remains.\n- `choose:<outcome>` only on a gateway node, naming one of its declared outcomes.\n- You can never approve a human gate.\n",
+ "worker_result": {
+  "artifacts": [
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/product@projections#2/artifacts/projections.md"
+  ],
+  "outputs": {
+   "projection-interface": "diagram_views.views(g, bundle=None, figure=None) -> list[View] (parent-first); diagram_views.figure_views([(key, graph)], bundle) -> product first; View{key, slug, figure, instance, parent, depth, title, process, entry, exit, children, projection}. View key = figure or 'figure:<instance prefix without trailing />'; slug = figure or 'figure--v<n>'. Projection.nodes: N* -> canonical node ID; Projection.edges: F* -> actual G.Edge object; Projection.synthetic: S*/R*/T*/E*/X*/A0/X_note -> {role in subprocess|router|route|terminal|terminal-path|completion|completion-path|note|note-link, label, for?, outcome?, instance?, view?}; synthetic IDs are never canonical targets. Each canonical node and edge appears in exactly one view. BPMN IDs repeat across views, so integration must namespace DOM IDs per view slug. diagram_sources.bpmn(g) is unchanged for existing render_svg callers. Full mapping is in artifacts/projections.md.",
+   "projection-regressions": "tests/test_native_diagrams.py: test_overview_is_top_to_bottom, test_nested_and_repeated_instances_get_distinct_bounded_views, test_vertical_views_stay_narrow, test_terminal_product_gate_shows_every_outcome, test_gate_with_missing_outcome_gets_router_and_terminal, test_single_path_decisions_get_no_diamond, test_routing_is_from_displayed_paths_not_is_branching, test_standalone_review_revision_ends_the_review, test_default_planning_workflow_views_explain_budgeted_revision. Result: 40 passed with test_render.py; ruff clean."
+  },
+  "status": "succeeded",
+  "summary": "Added presentation-only diagram_views.py, which derives per-instance top-to-bottom BPMN views (nested and repeated subprocess instances, collapsed subprocess shapes linked to child views, contextual entry/exit labels, display-only terminal paths for undeclared-successor outcomes, routers only for multiple displayed paths, and review/planning revision notes matching planning._advance). The product overview is now flowchart TB, and Projection gains a 'synthetic' metadata map. bpmn() remains the compatible entry point, and graph/runner/render are unchanged. Corrected the product sink-gate case so reject is no longer drawn into 'Implementation complete'. Added 9 regressions. Checks: pytest tests/test_native_diagrams.py tests/test_render.py, 40 passed; ruff check ., clean. No browser evidence yet (integration node)."
+ },
+ "checks": [],
+ "decision_path": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/product@projections#2/decision.json",
+ "decision_schema": {
+  "decision": "accept|retry|block|fail|choose:<outcome>",
+  "reason": "string",
+  "evidence": [
+   "string"
+  ]
+ }
+}

@@ -1,0 +1,126 @@
+{
+ "schema": "momotron-packet/1",
+ "plan_id": "render-readability",
+ "objective": "Address GitHub issue 1 with hierarchical top-to-bottom views and complete visible outcomes while preserving Momotron execution semantics and review interactions.",
+ "definition_digest": "cb0a54d85d4556638f21575ccbb2602fba658addb5e97487abf93327d9deda82",
+ "run": "product",
+ "run_kind": "product",
+ "phase": "product",
+ "attempt": "product:projections#2",
+ "node": {
+  "id": "projections",
+  "kind": "task",
+  "title": "Preserve hierarchy and expose outcomes in vertical projections",
+  "description": "Implement sections 1-3 of plan-assets/render-contract.md in diagram_sources.py and, if useful, a small presentation-only module. Preserve nested and repeated subprocess instance boundaries using graph node provenance and frozen process definitions; do not change graph.py or runner semantics. Render the product overview top-to-bottom. Produce bounded parent summaries and separately renderable child views instead of a rotated flattened strip. Give internal exits contextual labels. Include declared but unconnected gate outcomes as display-only terminal paths, and create routing helpers only for multiple displayed paths. Add meaningful projection regressions. Keep existing renderer callers working, or provide a compatible entry point until the integration task adopts the new views. Record the view/projection interface and identity mappings in the result for the next worker.",
+  "params": {},
+  "inputs": [],
+  "outputs": [
+   "projection-interface",
+   "projection-regressions"
+  ],
+  "outcomes": [],
+  "process": null,
+  "source": {
+   "step": "projections"
+  }
+ },
+ "role": {
+  "path": "plan-assets/roles/worker.md",
+  "text": "# Implementation worker\n\nExecute exactly the node in your Momotron packet. Read the attached render contract and prior dependency outputs. Work in the bound repository, changing only renderer modules/assets, associated tests and documentation needed by the node. Use uv for Python and preserve the current coding style. Never change execution semantics, frozen bundle files, installed skills, other attempts, or the ledger. Never approve gates, submit your own result, commit application code, push, or post to GitHub.\n\nWrite a concise artifact recording changes, actual checks, limitations and the interface handed to the next node. Emit progress through `momotron progress emit` when useful; never fabricate progress. Write the packet's result_path as JSON with `status`, `summary`, `outputs` and `artifacts`. Failure must be reported honestly. Artifacts belong in your packet's artifact directory. Do not rely on prior session context; the packet and its attachments govern this attempt.\n"
+ },
+ "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability",
+ "process_dir": null,
+ "dependency_outputs": {},
+ "working_dir": "/Users/james/workspace/dixson3/momotron",
+ "checks": [
+  {
+   "argv": [
+    "uv",
+    "run",
+    "pytest",
+    "-q",
+    "tests/test_native_diagrams.py",
+    "tests/test_render.py"
+   ],
+   "timeout": 600,
+   "name": "projection-and-render-regressions"
+  },
+  {
+   "argv": [
+    "uv",
+    "run",
+    "ruff",
+    "check",
+    "."
+   ],
+   "timeout": 120,
+   "name": "lint"
+  }
+ ],
+ "allowed_operations": [
+  "read-bundle",
+  "write-artifacts",
+  "edit-working-dir"
+ ],
+ "session": null,
+ "independent": false,
+ "result_path": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/product@projections#2/result.json",
+ "artifact_dir": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/product@projections#2/artifacts",
+ "result_schema": {
+  "type": "object",
+  "required": [
+   "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+   "status": {
+    "enum": [
+     "succeeded",
+     "failed"
+    ]
+   },
+   "summary": {
+    "type": "string"
+   },
+   "outputs": {
+    "type": "object"
+   },
+   "artifacts": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ "instructions": "Do only this node. Write the result JSON to result_path; put files in artifact_dir. Write permissions are exactly those in write_scope (allowed destinations; protected paths stay read-only), and never resolve a human gate.",
+ "bindings": {
+  "repo": "/Users/james/workspace/dixson3/momotron"
+ },
+ "write_scope": {
+  "allowed": [
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/product@projections#2/result.json",
+    "what": "result JSON (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/product@projections#2/artifacts/",
+    "what": "files you produce (this attempt)"
+   },
+   {
+    "path": "/Users/james/workspace/dixson3/momotron/",
+    "what": "working directory (task changes)"
+   }
+  ],
+  "protected": [
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/plan.yaml",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/plan-assets/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/processes/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/planning/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/state.json",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/blobs/",
+   "/Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/ (every other attempt, and this attempt's packet.json)"
+  ]
+ },
+ "permissions": "You may write only these destinations:\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/product@projections#2/result.json \u2014 result JSON (this attempt)\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/product@projections#2/artifacts/ \u2014 files you produce (this attempt)\n- /Users/james/workspace/dixson3/momotron/ \u2014 working directory (task changes)\nThese are the only paths under execution/ you may write. Everything below stays read-only, even where it lies inside an allowed directory:\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/plan.yaml\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/plan-assets/\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/processes/\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/planning/\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/state.json\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/blobs/\n- /Users/james/workspace/dixson3/momotron/Momotron/render-readability/execution/attempts/ (every other attempt, and this attempt's packet.json)\nNever resolve a human gate or invent operator evidence."
+}

@@ -13,6 +13,101 @@
   }
  ],
  "attempts": {
+  "product:integration#1": {
+   "adapter": "acpx",
+   "claimant": "run:acpx",
+   "claimed_at": "2026-11-16T14:07:56.227258Z",
+   "decision": null,
+   "id": "product:integration#1",
+   "n": 1,
+   "node": "integration",
+   "packet": "execution/blobs/packets/3f4a665525d2c092df087597254995a6adba12a1faba3cc5d703a311d1d3291b.json",
+   "receipt": {
+    "acpx_version": "0.22.0",
+    "adapter": "acpx",
+    "agent": "pi",
+    "cwd": "/Users/james/workspace/dixson3/momotron",
+    "deadline": 1794839882.900411,
+    "effective": {
+     "agent": "pi",
+     "config": {
+      "thought_level": "medium"
+     },
+     "config_source": "cli",
+     "model": "magpie/claude/claude-opus-5-5",
+     "permission": "approve-all",
+     "session_policy": "fresh-per-attempt",
+     "timeout": 1800
+    },
+    "identity": {
+     "attempt": "product:integration#1",
+     "bundle_uid": "5345004c7000410b9cd6caf6b93c1924",
+     "generation": 1,
+     "group": "attempt:product:integration#1",
+     "host": "d3-mbp-m5.local",
+     "location": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability",
+     "node": "integration",
+     "plan_id": "render-readability",
+     "policy": "fresh-per-attempt",
+     "role": "plan-assets/roles/worker.md",
+     "run": "product",
+     "schema": "momotron-session-identity/1",
+     "session_name": "momo-render-readability-integration-3db69287852e64e2e567",
+     "session_plan": {
+      "action": "fresh",
+      "generation": 1,
+      "key": null,
+      "problem": null,
+      "reason": "fresh-per-attempt"
+     }
+    },
+    "launched_at": "2026-11-16T14:08:02.900373Z",
+    "log": "execution/attempts/product@integration#1/adapter.log",
+    "native": {
+     "acp_session_id": "01a1e4af-a06e-708e-bb5a-bc2e8db7730c",
+     "acpx_record_id": "61f702f0-f5f2-481f-9b39-4900859670e0",
+     "agent_session_id": null,
+     "available": true,
+     "available_model_count": 653,
+     "closed": false,
+     "config_option_ids": [
+      "model",
+      "thought_level"
+     ],
+     "current_model_id": "magpie/claude/claude-opus-5-5",
+     "model_control": "config_option",
+     "usage_tokens": null
+    },
+    "phase": "launched",
+    "pid": 39670,
+    "process": {
+     "pgid": 39670,
+     "started": "Mon Nov 16 06:08:02 2026"
+    },
+    "recorded_at": "2026-11-16T14:07:56.374207Z",
+    "selection": {
+     "acknowledged": true,
+     "effective_model": "magpie/claude/claude-opus-5-5",
+     "options": {
+      "model": {
+       "acknowledged": true,
+       "effective": "magpie/claude/claude-opus-5-5",
+       "requested": "magpie/claude/claude-opus-5-5"
+      },
+      "thought_level": {
+       "acknowledged": true,
+       "effective": "medium",
+       "requested": "medium"
+      }
+     },
+     "requested_model": "magpie/claude/claude-opus-5-5"
+    },
+    "session": "momo-render-readability-integration-3db69287852e64e2e567"
+   },
+   "result": null,
+   "run": "product",
+   "state": "running"
+  },
   "product:projections#1": {
    "adapter": "acpx",
    "claimant": "run:acpx",
@@ -110,6 +205,117 @@
    "result": null,
    "run": "product",
    "state": "abandoned"
+  },
+  "product:projections#2": {
+   "adapter": "acpx",
+   "claimant": "run:acpx",
+   "claimed_at": "2026-11-16T14:00:29.233747Z",
+   "decision": {
+    "at": "2026-11-16T14:07:56.045674Z",
+    "controller": "agent-controller",
+    "decision": "accept",
+    "effect": "succeeded",
+    "evidence": [
+     "worker_result.status = succeeded",
+     "checks = [] (no acceptance checks declared; none failed)",
+     "node.outputs [projection-interface, projection-regressions] both present in worker_result.outputs",
+     "worker reports: pytest tests/test_native_diagrams.py tests/test_render.py 40 passed; ruff check . clean; 9 new regressions",
+     "worker reports graph/runner/render unchanged; bpmn() kept as compatible entry point",
+     "artifact: artifacts/projections.md",
+     "node.kind = task, outcomes = []"
+    ],
+    "reason": "Worker result status is succeeded and no acceptance checks are declared, so none failed. Both declared outputs (projection-interface, projection-regressions) are present. The node is a task, not a gateway, so no outcome is chosen.",
+    "revision": 41
+   },
+   "id": "product:projections#2",
+   "n": 2,
+   "node": "projections",
+   "packet": "execution/blobs/packets/8c15451865153efc54646c3fb1273cd501fd482f54593e2b564829094461d171.json",
+   "receipt": {
+    "acpx_version": "0.22.0",
+    "adapter": "acpx",
+    "agent": "pi",
+    "cwd": "/Users/james/workspace/dixson3/momotron",
+    "deadline": 1794839436.3811781,
+    "effective": {
+     "agent": "pi",
+     "config": {
+      "thought_level": "medium"
+     },
+     "config_source": "cli",
+     "model": "magpie/claude/claude-opus-5-5",
+     "permission": "approve-all",
+     "session_policy": "fresh-per-attempt",
+     "timeout": 1800
+    },
+    "identity": {
+     "attempt": "product:projections#2",
+     "bundle_uid": "5345004c7000410b9cd6caf6b93c1924",
+     "generation": 1,
+     "group": "attempt:product:projections#2",
+     "host": "d3-mbp-m5.local",
+     "location": "/Users/james/workspace/dixson3/momotron/Momotron/render-readability",
+     "node": "projections",
+     "plan_id": "render-readability",
+     "policy": "fresh-per-attempt",
+     "role": "plan-assets/roles/worker.md",
+     "run": "product",
+     "schema": "momotron-session-identity/1",
+     "session_name": "momo-render-readability-projections-bd74b9f1aa0fa384934c",
+     "session_plan": {
+      "action": "fresh",
+      "generation": 1,
+      "key": null,
+      "problem": null,
+      "reason": "fresh-per-attempt"
+     }
+    },
+    "launched_at": "2026-11-16T14:00:36.381151Z",
+    "log": "execution/attempts/product@projections#2/adapter.log",
+    "native": {
+     "acp_session_id": "01a1e4a8-ceaa-75b4-9538-1aec5c1e8d82",
+     "acpx_record_id": "1ceca663-dfca-4d65-a19a-4b4266e855db",
+     "agent_session_id": null,
+     "available": true,
+     "available_model_count": 651,
+     "closed": false,
+     "config_option_ids": [
+      "model",
+      "thought_level"
+     ],
+     "current_model_id": "magpie/claude/claude-opus-5-5",
+     "model_control": "config_option",
+     "usage_tokens": null
+    },
+    "phase": "launched",
+    "pid": 20328,
+    "process": {
+     "pgid": 20328,
+     "started": "Mon Nov 16 06:00:36 2026"
+    },
+    "recorded_at": "2026-11-16T14:00:29.405493Z",
+    "selection": {
+     "acknowledged": true,
+     "effective_model": "magpie/claude/claude-opus-5-5",
+     "options": {
+      "model": {
+       "acknowledged": true,
+       "effective": "magpie/claude/claude-opus-5-5",
+       "requested": "magpie/claude/claude-opus-5-5"
+      },
+      "thought_level": {
+       "acknowledged": true,
+       "effective": "medium",
+       "requested": "medium"
+      }
+     },
+     "requested_model": "magpie/claude/claude-opus-5-5"
+    },
+    "session": "momo-render-readability-projections-bd74b9f1aa0fa384934c"
+   },
+   "result": "execution/blobs/results/02a4049027387910be6b34058719a469db2cb47f8ceb60b6eb294fee437c5fc6.json",
+   "run": "product",
+   "state": "decided"
   },
   "review-1:review/conformance#1": {
    "adapter": "internal",
@@ -312,6 +518,23 @@
   "repo": "/Users/james/workspace/dixson3/momotron"
  },
  "decisions": {
+  "product:projections#2": {
+   "at": "2026-11-16T14:07:56.045674Z",
+   "controller": "agent-controller",
+   "decision": "accept",
+   "effect": "succeeded",
+   "evidence": [
+    "worker_result.status = succeeded",
+    "checks = [] (no acceptance checks declared; none failed)",
+    "node.outputs [projection-interface, projection-regressions] both present in worker_result.outputs",
+    "worker reports: pytest tests/test_native_diagrams.py tests/test_render.py 40 passed; ruff check . clean; 9 new regressions",
+    "worker reports graph/runner/render unchanged; bpmn() kept as compatible entry point",
+    "artifact: artifacts/projections.md",
+    "node.kind = task, outcomes = []"
+   ],
+   "reason": "Worker result status is succeeded and no acceptance checks are declared, so none failed. Both declared outputs (projection-interface, projection-regressions) are present. The node is a task, not a gateway, so no outcome is chosen.",
+   "revision": 41
+  },
   "review-1:review/conformance#1": {
    "at": "2026-11-16T04:57:57.860186Z",
    "controller": "agent-controller",
@@ -499,6 +722,36 @@
    "at": "2026-11-16T14:00:22.767180Z",
    "event": "recover product:projections#1: retry by James Dixson",
    "revision": 33
+  },
+  {
+   "at": "2026-11-16T14:00:29.026039Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 34
+  },
+  {
+   "at": "2026-11-16T14:00:29.242373Z",
+   "event": "claim",
+   "revision": 35
+  },
+  {
+   "at": "2026-11-16T14:07:33.693990Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 39
+  },
+  {
+   "at": "2026-11-16T14:07:33.712234Z",
+   "event": "resume reconciliation",
+   "revision": 40
+  },
+  {
+   "at": "2026-11-16T14:07:56.045800Z",
+   "event": "decision for product:projections#2",
+   "revision": 41
+  },
+  {
+   "at": "2026-11-16T14:07:56.238580Z",
+   "event": "claim",
+   "revision": 42
   }
  ],
  "identity": {
@@ -554,11 +807,27 @@
    },
    "host": "d3-mbp-m5.local",
    "kind": "bindings"
+  },
+  {
+   "at": "2026-11-16T14:00:29.025869Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
+  },
+  {
+   "at": "2026-11-16T14:07:33.693794Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
   }
  ],
  "plan_id": "render-readability",
  "planning": null,
- "revision": 33,
+ "revision": 45,
  "runs": {
   "product": {
    "created_at": "2026-11-16T05:03:57.869466Z",
@@ -572,16 +841,19 @@
      "state": "pending"
     },
     "integration": {
-     "attempts": [],
+     "attempts": [
+      "product:integration#1"
+     ],
      "cycles": 0,
-     "state": "pending"
+     "state": "running"
     },
     "projections": {
      "attempts": [
-      "product:projections#1"
+      "product:projections#1",
+      "product:projections#2"
      ],
      "cycles": 0,
-     "state": "pending"
+     "state": "succeeded"
     }
    },
    "process_digest": null,
