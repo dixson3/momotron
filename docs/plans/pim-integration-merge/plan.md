@@ -1,6 +1,6 @@
 # PIM integration merge plan
 
-Status: reviewing. James Dixson requested review, a merge plan and execution of the merge through acpx with Opus 5.5. A local merge is authorized; push and redeployment are not included in this request.
+Status: merged on `integrate/pim-backend`; promotion of `main` pending. James Dixson requested review, a merge plan and execution of the merge through acpx with Opus 5.5. A local merge is authorized; push and redeployment are not included in this request.
 
 ## Inputs and scope
 
@@ -18,6 +18,22 @@ Status: reviewing. James Dixson requested review, a merge plan and execution of 
 3. **Integrate:** use a separate integration worktree based on current main. Have Opus perform a non-fast-forward merge of the pinned source commit, preserving renderer changes and existing branch history.
 4. **Validate:** run the full Momotron suite with `MOMOTRON_PIM_REQUIRE=1` and the explicit native binding site, plus Ruff and diff checks. Verify optional dependency/install behavior and source/wheel inclusion of new Python/EDN assets. Do not mutate live stores or existing plan ledgers.
 5. **Finish:** inspect the actual merge/fix commits and recorded checks, then fast-forward main to the validated integration result. Update this record and report remaining limitations. Do not push or redeploy as part of this request.
+
+## Outcome
+
+- **Review** ([initial-review.md](initial-review.md)): one HIGH finding. `submit` took acceptance checks (argv, cwd, params) and the result/artifact locations from the worker-editable `packet.json`. There was also one MEDIUM finding (freeze is not coordinated with live workers or transactional) and several LOW observations.
+- **Candidate** ([candidate-validation.md](candidate-validation.md)): the non-fast-forward merge of `296cc44` onto `eaa4a69` was clean. 508 passed with 0 skipped, and Ruff passed. The wheel includes the new modules and EDN assets, and the base install runs without `pim` or `pydantic`.
+- **Repair** ([submission-repair.md](submission-repair.md)):
+  - `submit` rebuilds node, checks, `working_dir`, `result_path` and `artifact_dir` from PIM state and canonical paths after the ownership and stale checks. `--as-holder` reads the holder from PIM.
+  - 12 regression tests cover plan tasks and process occurrences.
+  - Freeze limits are documented, not redesigned.
+  - 520 passed with 0 skipped.
+- **Final verification** ([final-verification.md](final-verification.md)): the repaired source was inspected independently. Focused PIM tests: 74 passed, 0 skipped. Ruff and diff checks are clean. The merge commit contains the repaired tree, with parents `eaa4a69` and `296cc44`.
+- **Remaining limitations:**
+  - Freeze requires quiescent workers and may leave partial stores if it fails midway.
+  - The worker's OS-level write reach is not constrained.
+  - LOW review observations remain documented.
+  - Slow tests and the no-binding run were not repeated after the repair.
 
 ## Boundaries
 

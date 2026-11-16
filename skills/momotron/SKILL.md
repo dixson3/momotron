@@ -191,6 +191,15 @@ select a different root with config `planning_process` or `plan start --workflow
 must use its own ID. `examples/` in this skill shows both. A replacement review process
 must keep a human approval gate (name it with `approval_gate`).
 
+## Optional PIM backend
+
+Everything above uses the default YAML backend. A separate PIM EDN backend exists behind the
+`momotron pim …` verbs; use it only when the operator has opted in (`backend: pim`) and the
+separately built `pim` binding is available (`momotron pim binding` reports it). Parallel CLI
+workers on one PIM workspace each need a distinct `--claimant` or `MOMOTRON_CLAIMANT`. Review,
+approval, the `acpx` adapter, progress and supervision are YAML-only. `pim submit` takes the
+checks and result location from PIM, not from `packet.json`; editing the packet changes nothing.
+
 ## Do not
 
 - edit the ledger, other attempts, `processes/`, `planning/` or the live `plan.yaml` /

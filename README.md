@@ -266,6 +266,16 @@ Planning can use a checkout before any product plan exists: a planning workflow 
 to another machine keeps the logical name and must be rebound (`binding-stale` otherwise).
 `--request` is always literal text; use `--request-file` to read the request from a file.
 
+## Optional PIM backend
+
+YAML is the default backend and needs nothing extra. An optional backend keeps plan and process
+state in PIM EDN documents. It is used only through the separate `momotron pim …` verbs and
+only after an explicit opt-in (`--set backend=pim` or config `backend: pim`). The `pim` native
+binding is not installed with Momotron; build it separately from a local PIM checkout
+(`momotron pim binding …`). Concurrent CLI workers on one PIM workspace need distinct
+`--claimant` / `MOMOTRON_CLAIMANT` values. Review, approval, the `acpx` adapter, progress and
+supervision remain YAML-only. See [docs/pim-backend.md](docs/pim-backend.md).
+
 ## Limitations
 
 - A BPMN-*inspired* subset, not BPMN 2.0: no parallel/inclusive/event gateways or XML

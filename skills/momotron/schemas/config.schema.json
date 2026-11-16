@@ -14,7 +14,9 @@
     "max_review_cycles": {},
     "planning_process": {},
     "revision_process": {},
-    "max_revision_rounds": {}
+    "max_revision_rounds": {},
+    "backend": {},
+    "pim": {}
   },
   "required": []
 }

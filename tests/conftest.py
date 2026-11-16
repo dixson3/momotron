@@ -97,3 +97,42 @@ class Momo:
         if expect is not None:
             assert p.returncode == expect, (args, p.returncode, out)
         return p.returncode, out
+
+
+# ------------------------------------------------------------------ PIM backend (optional)
+
+
+def _pim_checkout() -> Path | None:
+    """MOMOTRON_PIM_CHECKOUT, else a sibling `pim` checkout of this repository's parent."""
+    env = os.environ.get("MOMOTRON_PIM_CHECKOUT")
+    cands = [Path(env)] if env else [ROOT.parent / "pim", ROOT.parent.parent / "pim"]
+    for c in cands:
+        if (c / "crates" / "pim-py" / "scripts" / "build_native.py").is_file():
+            return c.resolve()
+    return None
+
+
+@pytest.fixture(scope="session")
+def pim_binding():
+    """The `pim` binding for PIM-backed tests: MOMOTRON_PIM_SITE, an importable `pim`, or the
+    checkout's unpacked wheel (`<checkout>/target/pim-py/site`). Building that wheel (PIM's
+    build_native.py, a Rust build) happens only when MOMOTRON_PIM_BUILD=1. Skips cleanly when no
+    binding can be found; set MOMOTRON_PIM_REQUIRE=1 to fail instead."""
+    from momotron_lib import pim_backend as PB
+    from momotron_lib.errors import MomoError
+
+    def unavailable(why):
+        if os.environ.get("MOMOTRON_PIM_REQUIRE") == "1":
+            pytest.fail(f"PIM binding required but unavailable: {why}")
+        pytest.skip(f"PIM binding unavailable: {why}")
+
+    checkout = _pim_checkout()
+    try:
+        return PB.binding(cfg_values={"pim": {"checkout": str(checkout)}} if checkout else None)
+    except MomoError as e:
+        if checkout is None or os.environ.get("MOMOTRON_PIM_BUILD") != "1":
+            unavailable(f"{e.message} (set MOMOTRON_PIM_BUILD=1 to build it from a PIM checkout)")
+    try:
+        return PB.binding(PB.build_binding(checkout))
+    except MomoError as e:
+        unavailable(f"{e.message}: {e.detail.get('log', '')[-500:]}")
