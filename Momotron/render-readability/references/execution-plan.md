@@ -1,6 +1,6 @@
 # Execution plan
 
-Status: frozen, schema-valid and reviewed. Conformance, independent red-team review and portability passed. The Opus 5.5 controller validated every submitted review attempt. Product execution is waiting at `review/approval` for the operator.
+Status: approved by James Dixson at the designated review gate. Product execution has started with the projection worker. Conformance, independent red-team review and portability passed; the Opus 5.5 controller validated every submitted review attempt.
 
 1. **Projections:** derive process-instance hierarchy, vertical layouts, complete decision paths and contextual completion labels without changing executable graphs.
 2. **Integration:** make product views prominent, expose process details accessibly, preserve comments/status/navigation/downloads, and update the skill documentation.

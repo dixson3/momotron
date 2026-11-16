@@ -8,4 +8,4 @@ Review: `reviews/red-team-review-1-attempt-1.md`. Verdict: pass; zero BLOCKING f
 - **RT4 / readability:** the default nested workflow must expose process-instance hierarchy with readable text and without a multi-thousand-pixel horizontal strip. Capture desktop geometry and screenshots and document limitations; do not treat document containment alone as proof.
 - **RT5 / model portability:** `magpie/claude/claude-opus-5-5` is this machine's advertised model ID, selected from its configured provider. The acpx worker receipt confirms that exact model was acknowledged. Session IDs and provider configuration are execution observations, not executable graph semantics.
 
-Human approval remains pending at the review's designated gate. No product work has been dispatched.
+James Dixson subsequently selected “Approve and implement” at the designated gate. Product execution is authorized within the frozen plan's scope.
