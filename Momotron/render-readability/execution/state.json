@@ -15,9 +15,52 @@
  "attempts": {
   "product:acceptance#1": {
    "adapter": "acpx",
+   "checks": [
+    {
+     "argv": [
+      "uv",
+      "run",
+      "pytest",
+      "-q"
+     ],
+     "exit": 0,
+     "name": "full-suite",
+     "output": "........................................................................ [ 16%]\n........................................................................ [ 32%]\n........................................................................ [ 48%]\n........................................................................ [ 64%]\n........................................................................ [ 80%]\n........................................................................ [ 96%]\n..............                                                           [100%]\n446 passed in 100.85s (0:01:40)\n",
+     "passed": true
+    },
+    {
+     "argv": [
+      "uv",
+      "run",
+      "ruff",
+      "check",
+      "."
+     ],
+     "exit": 0,
+     "name": "lint",
+     "output": "All checks passed!\n",
+     "passed": true
+    }
+   ],
    "claimant": "run:acpx",
    "claimed_at": "2026-11-16T14:23:33.480300Z",
-   "decision": null,
+   "decision": {
+    "at": "2026-11-16T14:41:23.193061Z",
+    "controller": "agent-controller",
+    "decision": "accept",
+    "effect": "succeeded",
+    "evidence": [
+     "worker_result.status = succeeded",
+     "check full-suite: exit 0, passed (uv run pytest -q: 446 passed)",
+     "check lint: exit 0, passed (ruff check .: All checks passed)",
+     "node.outputs [independent-acceptance] present in worker_result.outputs",
+     "worker summary: C1-C7 pass, 0 BLOCKING; NONBLOCKING: review revision path near reject label, plain-edge gates labelled 'after any decision', local panel scroll at 390px; DEFERRED: Chrome download throttle after ~10 per page",
+     "worker reports bundle bytes unchanged after rendering; 44 artifacts",
+     "node.kind = task, outcomes = []"
+    ],
+    "reason": "Worker result status is succeeded and both declared acceptance checks passed (full-suite exit 0, lint exit 0). The declared output independent-acceptance is present, and the worker reports C1-C7 pass with no BLOCKING findings. The node is a task, not a gateway, so no outcome is chosen.",
+    "revision": 55
+   },
    "id": "product:acceptance#1",
    "n": 1,
    "node": "acceptance",
@@ -104,9 +147,9 @@
     },
     "session": "momo-render-readability-acceptance-906ca1bca60fa117cdbd"
    },
-   "result": null,
+   "result": "execution/blobs/results/76bfd66cb5b9dc054047bd592fb8341839c7e451b218cbd10866932bd14d2007.json",
    "run": "product",
-   "state": "running"
+   "state": "decided"
   },
   "product:integration#1": {
    "adapter": "acpx",
@@ -660,6 +703,23 @@
   "repo": "/Users/james/workspace/dixson3/momotron"
  },
  "decisions": {
+  "product:acceptance#1": {
+   "at": "2026-11-16T14:41:23.193061Z",
+   "controller": "agent-controller",
+   "decision": "accept",
+   "effect": "succeeded",
+   "evidence": [
+    "worker_result.status = succeeded",
+    "check full-suite: exit 0, passed (uv run pytest -q: 446 passed)",
+    "check lint: exit 0, passed (ruff check .: All checks passed)",
+    "node.outputs [independent-acceptance] present in worker_result.outputs",
+    "worker summary: C1-C7 pass, 0 BLOCKING; NONBLOCKING: review revision path near reject label, plain-edge gates labelled 'after any decision', local panel scroll at 390px; DEFERRED: Chrome download throttle after ~10 per page",
+    "worker reports bundle bytes unchanged after rendering; 44 artifacts",
+    "node.kind = task, outcomes = []"
+   ],
+   "reason": "Worker result status is succeeded and both declared acceptance checks passed (full-suite exit 0, lint exit 0). The declared output independent-acceptance is present, and the worker reports C1-C7 pass with no BLOCKING findings. The node is a task, not a gateway, so no outcome is chosen.",
+   "revision": 55
+  },
   "product:integration#1": {
    "at": "2026-11-16T14:23:33.291619Z",
    "controller": "agent-controller",
@@ -931,6 +991,21 @@
    "at": "2026-11-16T14:23:33.495396Z",
    "event": "claim",
    "revision": 49
+  },
+  {
+   "at": "2026-11-16T14:40:50.358597Z",
+   "event": "result submitted for product:acceptance#1",
+   "revision": 53
+  },
+  {
+   "at": "2026-11-16T14:40:50.466659Z",
+   "event": "bindings recorded: ['repo']",
+   "revision": 54
+  },
+  {
+   "at": "2026-11-16T14:41:23.193177Z",
+   "event": "decision for product:acceptance#1",
+   "revision": 55
   }
  ],
  "identity": {
@@ -1010,11 +1085,57 @@
    },
    "host": "d3-mbp-m5.local",
    "kind": "bindings"
+  },
+  {
+   "at": "2026-11-16T14:40:50.466481Z",
+   "bindings": {
+    "repo": "/Users/james/workspace/dixson3/momotron"
+   },
+   "host": "d3-mbp-m5.local",
+   "kind": "bindings"
   }
  ],
  "plan_id": "render-readability",
  "planning": null,
  "progress": {
+  "product:acceptance#1": {
+   "archives": [],
+   "asserted": null,
+   "event_ids": [],
+   "events": [
+    {
+     "at": "2026-11-16T14:40:50.358378Z",
+     "data": {
+      "checks": [
+       {
+        "exit": 0,
+        "name": "full-suite",
+        "passed": true
+       },
+       {
+        "exit": 0,
+        "name": "lint",
+        "passed": true
+       }
+      ]
+     },
+     "kind": "check-result",
+     "seq": null,
+     "source": "runner"
+    }
+   ],
+   "heartbeats": 0,
+   "liveness": null,
+   "seq": 0,
+   "verified": {
+    "at": "2026-11-16T14:40:50.358378Z",
+    "by": "runner-checks",
+    "checks": [
+     "full-suite",
+     "lint"
+    ]
+   }
+  },
   "product:integration#1": {
    "archives": [],
    "asserted": null,
@@ -1054,11 +1175,12 @@
    }
   }
  },
- "revision": 52,
+ "revision": 55,
  "runs": {
   "product": {
    "created_at": "2026-11-16T05:03:57.869466Z",
    "digest": "cb0a54d85d4556638f21575ccbb2602fba658addb5e97487abf93327d9deda82",
+   "finished_at": "2026-11-16T14:41:23.193169Z",
    "id": "product",
    "kind": "product",
    "nodes": {
@@ -1067,7 +1189,7 @@
       "product:acceptance#1"
      ],
      "cycles": 0,
-     "state": "running"
+     "state": "succeeded"
     },
     "integration": {
      "attempts": [
@@ -1086,7 +1208,7 @@
     }
    },
    "process_digest": null,
-   "status": "active"
+   "status": "completed"
   },
   "review-1": {
    "approval_recorded": true,

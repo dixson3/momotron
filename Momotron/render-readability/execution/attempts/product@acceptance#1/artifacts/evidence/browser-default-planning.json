@@ -1,0 +1,1167 @@
+{
+ "name": "default-planning",
+ "html": "cp.html",
+ "external_requests": [],
+ "console_errors": [],
+ "default_open_1440": [
+  [
+   "planning--v1",
+   false
+  ],
+  [
+   "planning--v2",
+   false
+  ],
+  [
+   "planning--v3",
+   false
+  ],
+  [
+   "planning--v4",
+   false
+  ],
+  [
+   "revision--v1",
+   false
+  ]
+ ],
+ "section_order_1440": [
+  "Plan",
+  "Product",
+  "Planning, revision and review detail",
+  "Planning",
+  "Details"
+ ],
+ "metrics_1440": {
+  "iw": 1440,
+  "sw": 1440,
+  "views": [
+   {
+    "view": "product",
+    "key": "product",
+    "open": true,
+    "rendered": {
+     "x": 34.59375,
+     "y": 2386.75,
+     "w": 266,
+     "h": 856
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 856
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Establish package, CLI and shared configuration",
+     "Consolidate helpers, editorial callers and rule handling",
+     "Implement explicit legacy migration and recovery",
+     "Complete documentation and distribution validation",
+     "Independently verify contractsand final source changes",
+     "Implementation complete",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "completion",
+     "completion",
+     "completion-path"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 0,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "foundation",
+      "state-pending"
+     ],
+     [
+      "consolidate",
+      "state-pending"
+     ],
+     [
+      "migration",
+      "state-pending"
+     ],
+     [
+      "integration",
+      "state-pending"
+     ],
+     [
+      "acceptance",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "planning",
+    "key": "planning",
+    "open": true,
+    "rendered": {
+     "x": 34.59375,
+     "y": 3840.859375,
+     "w": 306,
+     "h": 976.09375
+    },
+    "viewBox": {
+     "w": 306,
+     "h": 976.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Start Planning",
+     "Planning scope",
+     "Planning investigation",
+     "Planning draft and publish",
+     "Candidate review handoff",
+     "Planning ends",
+     "When this round ends, planning reads the candidate review outcome: approved \u2192 planning is approved; revision requested \u2192 another revision round starts only if the revision budget remains, otherwise planning is revision-exhausted; rejected, or no review \u2192 planning stops for an operator decision.",
+     "Planning scope complete",
+     "Planning investigation complete",
+     "Planning draft and publish complete",
+     "Review outcome returned",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "subprocess",
+     "subprocess",
+     "subprocess",
+     "subprocess",
+     "note",
+     "note-link"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 4,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "planning/start",
+      "state-succeeded"
+     ],
+     [
+      "planning/end",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "planning--v1",
+    "key": "planning:planning/scope",
+    "open": true,
+    "rendered": {
+     "x": 55.171875,
+     "y": 4946.296875,
+     "w": 454,
+     "h": 838.09375
+    },
+    "viewBox": {
+     "w": 454,
+     "h": 838.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Planning scope",
+     "Capture request",
+     "Scope",
+     "Scope approval",
+     "Planning scope complete \u2014 return to Planning",
+     "Rejected \u2014 planning round stops; operator action required",
+     "reject",
+     "approve",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "router",
+     "terminal",
+     "terminal",
+     "route",
+     "terminal-path",
+     "terminal-path"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 5,
+    "inactiveFlows": 1,
+    "states": [
+     [
+      "planning/scope/start",
+      "state-succeeded"
+     ],
+     [
+      "planning/scope/capture",
+      "state-succeeded"
+     ],
+     [
+      "planning/scope/scope",
+      "state-succeeded"
+     ],
+     [
+      "planning/scope/scope-approval",
+      "state-succeeded"
+     ],
+     [
+      "planning/scope/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "planning--v2",
+    "key": "planning:planning/investigate",
+    "open": true,
+    "rendered": {
+     "x": 55.171875,
+     "y": 5916.921875,
+     "w": 266,
+     "h": 388.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 388.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Planning investigation",
+     "Investigate",
+     "Planning investigation complete \u2014 return to Planning",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 2,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "planning/investigate/start",
+      "state-succeeded"
+     ],
+     [
+      "planning/investigate/investigate",
+      "state-succeeded"
+     ],
+     [
+      "planning/investigate/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "planning--v3",
+    "key": "planning:planning/draft",
+    "open": true,
+    "rendered": {
+     "x": 55.171875,
+     "y": 6437.546875,
+     "w": 266,
+     "h": 538.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 538.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Planning draft and publish",
+     "Draft candidate",
+     "Publish candidate",
+     "Planning draft and publish complete \u2014 return to Planning",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 3,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "planning/draft/start",
+      "state-succeeded"
+     ],
+     [
+      "planning/draft/draft",
+      "state-succeeded"
+     ],
+     [
+      "planning/draft/publish",
+      "state-succeeded"
+     ],
+     [
+      "planning/draft/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "planning--v4",
+    "key": "planning:planning/review",
+    "open": true,
+    "rendered": {
+     "x": 55.171875,
+     "y": 7108.171875,
+     "w": 266,
+     "h": 386.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 386.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Candidate review handoff",
+     "Review candidate",
+     "Review outcome returned toPlanning",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 1,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "planning/review/start",
+      "state-succeeded"
+     ],
+     [
+      "planning/review/review",
+      "state-cancelled"
+     ],
+     [
+      "planning/review/end",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "revision",
+    "key": "revision",
+    "open": true,
+    "rendered": {
+     "x": 34.59375,
+     "y": 7637.171875,
+     "w": 306,
+     "h": 826.09375
+    },
+    "viewBox": {
+     "w": 306,
+     "h": 826.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Start Planning revision",
+     "Revise candidate",
+     "Publish candidate",
+     "Candidate review handoff",
+     "Planning revision ends",
+     "When this round ends, planning reads the candidate review outcome: approved \u2192 planning is approved; revision requested \u2192 another revision round starts only if the revision budget remains, otherwise planning is revision-exhausted; rejected, or no review \u2192 planning stops for an operator decision.",
+     "Review outcome returned",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "subprocess",
+     "note",
+     "note-link"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 3,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "revision/start",
+      "state-succeeded"
+     ],
+     [
+      "revision/revise",
+      "state-succeeded"
+     ],
+     [
+      "revision/publish",
+      "state-succeeded"
+     ],
+     [
+      "revision/end",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "revision--v1",
+    "key": "revision:revision/review",
+    "open": true,
+    "rendered": {
+     "x": 55.171875,
+     "y": 8592.609375,
+     "w": 267.84375,
+     "h": 386.09375
+    },
+    "viewBox": {
+     "w": 267.8559875488281,
+     "h": 386.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Candidate review handoff",
+     "Review candidate",
+     "Review outcome returned to Planning revision",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 1,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "revision/review/start",
+      "state-succeeded"
+     ],
+     [
+      "revision/review/review",
+      "state-running"
+     ],
+     [
+      "revision/review/end",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "review",
+    "key": "review",
+    "open": true,
+    "rendered": {
+     "x": 34.59375,
+     "y": 9120.609375,
+     "w": 736,
+     "h": 1276.09375
+    },
+    "viewBox": {
+     "w": 736,
+     "h": 1276.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Start Planning review",
+     "Mechanical conformance",
+     "Independent red-team review",
+     "Verdict",
+     "Record revision request",
+     "Portability validation",
+     "Human approval",
+     "Planning review ends",
+     "Rejected \u2014 review ends; operator action required",
+     "A revision request records the request and ends this review; the review never edits the plan. When planning started the review, planning decides whether a budgeted revision round follows.",
+     "reject",
+     "pass",
+     "revise",
+     "approve \u2014 review approved",
+     "Revision requested \u2014 review ends",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "router",
+     "terminal",
+     "terminal",
+     "note",
+     "route",
+     "terminal-path",
+     "terminal-path",
+     "note-link"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 5,
+    "inactiveFlows": 2,
+    "states": [
+     [
+      "review/start",
+      "state-succeeded"
+     ],
+     [
+      "review/conformance",
+      "state-succeeded"
+     ],
+     [
+      "review/red-team",
+      "state-succeeded"
+     ],
+     [
+      "review/verdict",
+      "state-succeeded"
+     ],
+     [
+      "review/revise",
+      "state-skipped"
+     ],
+     [
+      "review/portability",
+      "state-succeeded"
+     ],
+     [
+      "review/approval",
+      "state-pending"
+     ],
+     [
+      "review/end",
+      "state-pending"
+     ]
+    ]
+   }
+  ]
+ },
+ "default_open_390": [
+  [
+   "planning--v1",
+   false
+  ],
+  [
+   "planning--v2",
+   false
+  ],
+  [
+   "planning--v3",
+   false
+  ],
+  [
+   "planning--v4",
+   false
+  ],
+  [
+   "revision--v1",
+   false
+  ]
+ ],
+ "section_order_390": [
+  "Plan",
+  "Product",
+  "Planning, revision and review detail",
+  "Planning",
+  "Details"
+ ],
+ "metrics_390": {
+  "iw": 390,
+  "sw": 390,
+  "views": [
+   {
+    "view": "product",
+    "key": "product",
+    "open": true,
+    "rendered": {
+     "x": 20.1875,
+     "y": 3729.921875,
+     "w": 266,
+     "h": 856
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 856
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Establish package, CLI and shared configuration",
+     "Consolidate helpers, editorial callers and rule handling",
+     "Implement explicit legacy migration and recovery",
+     "Complete documentation and distribution validation",
+     "Independently verify contractsand final source changes",
+     "Implementation complete",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "completion",
+     "completion",
+     "completion-path"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 0,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "foundation",
+      "state-pending"
+     ],
+     [
+      "consolidate",
+      "state-pending"
+     ],
+     [
+      "migration",
+      "state-pending"
+     ],
+     [
+      "integration",
+      "state-pending"
+     ],
+     [
+      "acceptance",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "planning",
+    "key": "planning",
+    "open": true,
+    "rendered": {
+     "x": 20.1875,
+     "y": 5336.28125,
+     "w": 306,
+     "h": 976.09375
+    },
+    "viewBox": {
+     "w": 306,
+     "h": 976.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Start Planning",
+     "Planning scope",
+     "Planning investigation",
+     "Planning draft and publish",
+     "Candidate review handoff",
+     "Planning ends",
+     "When this round ends, planning reads the candidate review outcome: approved \u2192 planning is approved; revision requested \u2192 another revision round starts only if the revision budget remains, otherwise planning is revision-exhausted; rejected, or no review \u2192 planning stops for an operator decision.",
+     "Planning scope complete",
+     "Planning investigation complete",
+     "Planning draft and publish complete",
+     "Review outcome returned",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "subprocess",
+     "subprocess",
+     "subprocess",
+     "subprocess",
+     "note",
+     "note-link"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 4,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "planning/start",
+      "state-succeeded"
+     ],
+     [
+      "planning/end",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "planning--v1",
+    "key": "planning:planning/scope",
+    "open": true,
+    "rendered": {
+     "x": 29.578125,
+     "y": 6483.171875,
+     "w": 454,
+     "h": 838.09375
+    },
+    "viewBox": {
+     "w": 454,
+     "h": 838.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": true,
+    "texts": [
+     "Enter Planning scope",
+     "Capture request",
+     "Scope",
+     "Scope approval",
+     "Planning scope complete \u2014 return to Planning",
+     "Rejected \u2014 planning round stops; operator action required",
+     "reject",
+     "approve",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "router",
+     "terminal",
+     "terminal",
+     "route",
+     "terminal-path",
+     "terminal-path"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 5,
+    "inactiveFlows": 1,
+    "states": [
+     [
+      "planning/scope/start",
+      "state-succeeded"
+     ],
+     [
+      "planning/scope/capture",
+      "state-succeeded"
+     ],
+     [
+      "planning/scope/scope",
+      "state-succeeded"
+     ],
+     [
+      "planning/scope/scope-approval",
+      "state-succeeded"
+     ],
+     [
+      "planning/scope/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "planning--v2",
+    "key": "planning:planning/investigate",
+    "open": true,
+    "rendered": {
+     "x": 29.578125,
+     "y": 7495.25,
+     "w": 266,
+     "h": 388.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 388.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Planning investigation",
+     "Investigate",
+     "Planning investigation complete \u2014 return to Planning",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 2,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "planning/investigate/start",
+      "state-succeeded"
+     ],
+     [
+      "planning/investigate/investigate",
+      "state-succeeded"
+     ],
+     [
+      "planning/investigate/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "planning--v3",
+    "key": "planning:planning/draft",
+    "open": true,
+    "rendered": {
+     "x": 29.578125,
+     "y": 8057.328125,
+     "w": 266,
+     "h": 538.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 538.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Planning draft and publish",
+     "Draft candidate",
+     "Publish candidate",
+     "Planning draft and publish complete \u2014 return to Planning",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 3,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "planning/draft/start",
+      "state-succeeded"
+     ],
+     [
+      "planning/draft/draft",
+      "state-succeeded"
+     ],
+     [
+      "planning/draft/publish",
+      "state-succeeded"
+     ],
+     [
+      "planning/draft/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "planning--v4",
+    "key": "planning:planning/review",
+    "open": true,
+    "rendered": {
+     "x": 29.578125,
+     "y": 8769.40625,
+     "w": 266,
+     "h": 386.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 386.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Candidate review handoff",
+     "Review candidate",
+     "Review outcome returned toPlanning",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 1,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "planning/review/start",
+      "state-succeeded"
+     ],
+     [
+      "planning/review/review",
+      "state-cancelled"
+     ],
+     [
+      "planning/review/end",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "revision",
+    "key": "revision",
+    "open": true,
+    "rendered": {
+     "x": 20.1875,
+     "y": 9341.90625,
+     "w": 306,
+     "h": 826.09375
+    },
+    "viewBox": {
+     "w": 306,
+     "h": 826.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Start Planning revision",
+     "Revise candidate",
+     "Publish candidate",
+     "Candidate review handoff",
+     "Planning revision ends",
+     "When this round ends, planning reads the candidate review outcome: approved \u2192 planning is approved; revision requested \u2192 another revision round starts only if the revision budget remains, otherwise planning is revision-exhausted; rejected, or no review \u2192 planning stops for an operator decision.",
+     "Review outcome returned",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "subprocess",
+     "note",
+     "note-link"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 3,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "revision/start",
+      "state-succeeded"
+     ],
+     [
+      "revision/revise",
+      "state-succeeded"
+     ],
+     [
+      "revision/publish",
+      "state-succeeded"
+     ],
+     [
+      "revision/end",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "revision--v1",
+    "key": "revision:revision/review",
+    "open": true,
+    "rendered": {
+     "x": 29.578125,
+     "y": 10338.796875,
+     "w": 267.84375,
+     "h": 386.09375
+    },
+    "viewBox": {
+     "w": 267.8559875488281,
+     "h": 386.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Candidate review handoff",
+     "Review candidate",
+     "Review outcome returned to Planning revision",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 1,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "revision/review/start",
+      "state-succeeded"
+     ],
+     [
+      "revision/review/review",
+      "state-running"
+     ],
+     [
+      "revision/review/end",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "review",
+    "key": "review",
+    "open": true,
+    "rendered": {
+     "x": 20.1875,
+     "y": 10866.796875,
+     "w": 736,
+     "h": 1276.09375
+    },
+    "viewBox": {
+     "w": 736,
+     "h": 1276.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": true,
+    "texts": [
+     "Start Planning review",
+     "Mechanical conformance",
+     "Independent red-team review",
+     "Verdict",
+     "Record revision request",
+     "Portability validation",
+     "Human approval",
+     "Planning review ends",
+     "Rejected \u2014 review ends; operator action required",
+     "A revision request records the request and ends this review; the review never edits the plan. When planning started the review, planning decides whether a budgeted revision round follows.",
+     "reject",
+     "pass",
+     "revise",
+     "approve \u2014 review approved",
+     "Revision requested \u2014 review ends",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "router",
+     "terminal",
+     "terminal",
+     "note",
+     "route",
+     "terminal-path",
+     "terminal-path",
+     "note-link"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 5,
+    "inactiveFlows": 2,
+    "states": [
+     [
+      "review/start",
+      "state-succeeded"
+     ],
+     [
+      "review/conformance",
+      "state-succeeded"
+     ],
+     [
+      "review/red-team",
+      "state-succeeded"
+     ],
+     [
+      "review/verdict",
+      "state-succeeded"
+     ],
+     [
+      "review/revise",
+      "state-skipped"
+     ],
+     [
+      "review/portability",
+      "state-succeeded"
+     ],
+     [
+      "review/approval",
+      "state-pending"
+     ],
+     [
+      "review/end",
+      "state-pending"
+     ]
+    ]
+   }
+  ]
+ },
+ "interactions": {
+  "keyboard_enter_opens": true,
+  "focus_after_open": "SUMMARY",
+  "keyboard_space_opens": true,
+  "click_opens": true,
+  "deep_node": "planning/scope/start",
+  "nav_reveals_ancestors": true,
+  "click_selects": "startIDplanning/scope/startKindStartStatesucceededAssetsplanning/workflow/planning-scope/agents/capture.mdplanning/workflow/planning-scope/agents/scoper.mdplanning/workflow/planning-scope/context.mdpl",
+  "comment_target_after_click": "planning/scope/start",
+  "keyboard_selects": {
+   "target": "node-foundation",
+   "comment_target": "foundation"
+  },
+  "overview_keyboard_selects": {
+   "target": "overview-node-foundation",
+   "comment_target": "foundation"
+  },
+  "terminal_click_changes_target": false,
+  "terminal_pointer_events": "none",
+  "downloads": [
+   {
+    "key": "overview",
+    "file": "overview.mmd",
+    "bytes": 361,
+    "first_line": "flowchart TB"
+   },
+   {
+    "key": "product",
+    "file": "product.bpmn",
+    "bytes": 3194,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "planning",
+    "file": "planning.bpmn",
+    "bytes": 4426,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "planning--v1",
+    "file": "planning--v1.bpmn",
+    "bytes": 4103,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "planning--v2",
+    "file": "planning--v2.bpmn",
+    "bytes": 1842,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "planning--v3",
+    "file": "planning--v3.bpmn",
+    "bytes": 2315,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "planning--v4",
+    "file": "planning--v4.bpmn",
+    "bytes": 1848,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "revision",
+    "file": "revision.bpmn",
+    "bytes": 3554,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "revision--v1",
+    "file": "revision--v1.bpmn",
+    "bytes": 1857,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "review",
+    "file": "review.bpmn",
+    "bytes": 7151,
+    "isExecutable": "false",
+    "parses": true
+   }
+  ]
+ }
+}

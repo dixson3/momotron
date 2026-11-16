@@ -1,0 +1,23 @@
+{
+ "product--v9": {
+  "embedded": [
+   "bpmn",
+   1808
+  ],
+  "download": "product--v9.bpmn"
+ },
+ "product--v8": {
+  "embedded": [
+   "bpmn",
+   1787
+  ],
+  "download": "product--v8.bpmn"
+ },
+ "review": {
+  "embedded": [
+   "bpmn",
+   3629
+  ],
+  "download": "review.bpmn"
+ }
+}

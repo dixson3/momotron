@@ -1,0 +1,477 @@
+[
+ {
+  "bundle": "/private/tmp/claude-501/-private-var-folders-xc-y6k9w0m55k37b1571xch-2cw0000gn-T-magpie-claude-work-501/0a8ae17d-9677-4231-8111-42c308473a2b/scratchpad/fx/cp",
+  "figures": {
+   "product": {
+    "views": [
+     {
+      "slug": "product",
+      "title": "Product plan",
+      "parent": null,
+      "depth": 0,
+      "instance": "",
+      "entry": null,
+      "exit": null,
+      "flows": 5,
+      "synthetic_roles": [
+       "completion",
+       "completion-path"
+      ]
+     }
+    ],
+    "gates": []
+   },
+   "planning": {
+    "views": [
+     {
+      "slug": "planning",
+      "title": "Planning",
+      "parent": null,
+      "depth": 0,
+      "instance": "planning/",
+      "entry": "planning/start",
+      "exit": "planning/end",
+      "flows": 5,
+      "synthetic_roles": [
+       "note",
+       "note-link",
+       "subprocess"
+      ]
+     },
+     {
+      "slug": "planning--v1",
+      "title": "Planning scope",
+      "parent": "planning",
+      "depth": 1,
+      "instance": "planning/scope/",
+      "entry": "planning/scope/start",
+      "exit": "planning/scope/end",
+      "flows": 6,
+      "synthetic_roles": [
+       "route",
+       "router",
+       "terminal",
+       "terminal-path"
+      ]
+     },
+     {
+      "slug": "planning--v2",
+      "title": "Planning investigation",
+      "parent": "planning",
+      "depth": 1,
+      "instance": "planning/investigate/",
+      "entry": "planning/investigate/start",
+      "exit": "planning/investigate/end",
+      "flows": 2,
+      "synthetic_roles": []
+     },
+     {
+      "slug": "planning--v3",
+      "title": "Planning draft and publish",
+      "parent": "planning",
+      "depth": 1,
+      "instance": "planning/draft/",
+      "entry": "planning/draft/start",
+      "exit": "planning/draft/end",
+      "flows": 3,
+      "synthetic_roles": []
+     },
+     {
+      "slug": "planning--v4",
+      "title": "Candidate review handoff",
+      "parent": "planning",
+      "depth": 1,
+      "instance": "planning/review/",
+      "entry": "planning/review/start",
+      "exit": "planning/review/end",
+      "flows": 2,
+      "synthetic_roles": []
+     }
+    ],
+    "gates": [
+     {
+      "view": "planning--v1",
+      "node": "planning/scope/scope-approval",
+      "kind": "gate",
+      "declared": [
+       "approve",
+       "reject"
+      ],
+      "exit_labels": [
+       "",
+       "reject",
+       "approve"
+      ],
+      "router": true
+     }
+    ]
+   },
+   "revision": {
+    "views": [
+     {
+      "slug": "revision",
+      "title": "Planning revision",
+      "parent": null,
+      "depth": 0,
+      "instance": "revision/",
+      "entry": "revision/start",
+      "exit": "revision/end",
+      "flows": 4,
+      "synthetic_roles": [
+       "note",
+       "note-link",
+       "subprocess"
+      ]
+     },
+     {
+      "slug": "revision--v1",
+      "title": "Candidate review handoff",
+      "parent": "revision",
+      "depth": 1,
+      "instance": "revision/review/",
+      "entry": "revision/review/start",
+      "exit": "revision/review/end",
+      "flows": 2,
+      "synthetic_roles": []
+     }
+    ],
+    "gates": []
+   },
+   "review": {
+    "views": [
+     {
+      "slug": "review",
+      "title": "Planning review",
+      "parent": null,
+      "depth": 0,
+      "instance": "review/",
+      "entry": "review/start",
+      "exit": "review/end",
+      "flows": 10,
+      "synthetic_roles": [
+       "note",
+       "note-link",
+       "route",
+       "router",
+       "terminal",
+       "terminal-path"
+      ]
+     }
+    ],
+    "gates": [
+     {
+      "view": "review",
+      "node": "review/verdict",
+      "kind": "gateway",
+      "declared": [
+       "pass",
+       "revise"
+      ],
+      "exit_labels": [
+       "pass",
+       "revise"
+      ],
+      "router": false
+     },
+     {
+      "view": "review",
+      "node": "review/approval",
+      "kind": "gate",
+      "declared": [
+       "approve",
+       "reject"
+      ],
+      "exit_labels": [
+       "",
+       "reject",
+       "approve \u2014 review approved"
+      ],
+      "router": true
+     }
+    ]
+   }
+  },
+  "problems": []
+ },
+ {
+  "bundle": "/private/tmp/claude-501/-private-var-folders-xc-y6k9w0m55k37b1571xch-2cw0000gn-T-magpie-claude-work-501/0a8ae17d-9677-4231-8111-42c308473a2b/scratchpad/fx/rr",
+  "figures": {
+   "product": {
+    "views": [
+     {
+      "slug": "product",
+      "title": "Product plan",
+      "parent": null,
+      "depth": 0,
+      "instance": "",
+      "entry": null,
+      "exit": null,
+      "flows": 3,
+      "synthetic_roles": [
+       "completion",
+       "completion-path"
+      ]
+     }
+    ],
+    "gates": []
+   },
+   "review": {
+    "views": [
+     {
+      "slug": "review",
+      "title": "Planning review",
+      "parent": null,
+      "depth": 0,
+      "instance": "review/",
+      "entry": "review/start",
+      "exit": "review/end",
+      "flows": 10,
+      "synthetic_roles": [
+       "note",
+       "note-link",
+       "route",
+       "router",
+       "terminal",
+       "terminal-path"
+      ]
+     }
+    ],
+    "gates": [
+     {
+      "view": "review",
+      "node": "review/verdict",
+      "kind": "gateway",
+      "declared": [
+       "pass",
+       "revise"
+      ],
+      "exit_labels": [
+       "pass",
+       "revise"
+      ],
+      "router": false
+     },
+     {
+      "view": "review",
+      "node": "review/approval",
+      "kind": "gate",
+      "declared": [
+       "approve",
+       "reject"
+      ],
+      "exit_labels": [
+       "",
+       "reject",
+       "approve \u2014 review approved"
+      ],
+      "router": true
+     }
+    ]
+   }
+  },
+  "problems": []
+ },
+ {
+  "bundle": "/private/tmp/claude-501/-private-var-folders-xc-y6k9w0m55k37b1571xch-2cw0000gn-T-magpie-claude-work-501/0a8ae17d-9677-4231-8111-42c308473a2b/scratchpad/rep/proj/Momotron/plan-a",
+  "figures": {
+   "product": {
+    "views": [
+     {
+      "slug": "product",
+      "title": "Product plan",
+      "parent": null,
+      "depth": 0,
+      "instance": "",
+      "entry": null,
+      "exit": null,
+      "flows": 8,
+      "synthetic_roles": [
+       "completion",
+       "completion-path",
+       "route",
+       "router",
+       "subprocess",
+       "terminal",
+       "terminal-path"
+      ]
+     },
+     {
+      "slug": "product--v1",
+      "title": "Alpha stage",
+      "parent": "product",
+      "depth": 1,
+      "instance": "alpha/",
+      "entry": "alpha/start",
+      "exit": "alpha/end",
+      "flows": 4,
+      "synthetic_roles": [
+       "subprocess"
+      ]
+     },
+     {
+      "slug": "product--v2",
+      "title": "check",
+      "parent": "product:alpha",
+      "depth": 2,
+      "instance": "alpha/c1/",
+      "entry": "alpha/c1/start",
+      "exit": "alpha/c1/end",
+      "flows": 2,
+      "synthetic_roles": []
+     },
+     {
+      "slug": "product--v3",
+      "title": "Second check",
+      "parent": "product:alpha",
+      "depth": 2,
+      "instance": "alpha/c2/",
+      "entry": "alpha/c2/start",
+      "exit": "alpha/c2/end",
+      "flows": 2,
+      "synthetic_roles": []
+     },
+     {
+      "slug": "product--v4",
+      "title": "Beta stage",
+      "parent": "product",
+      "depth": 1,
+      "instance": "beta/",
+      "entry": "beta/start",
+      "exit": "beta/end",
+      "flows": 4,
+      "synthetic_roles": [
+       "subprocess"
+      ]
+     },
+     {
+      "slug": "product--v5",
+      "title": "check",
+      "parent": "product:beta",
+      "depth": 2,
+      "instance": "beta/c1/",
+      "entry": "beta/c1/start",
+      "exit": "beta/c1/end",
+      "flows": 2,
+      "synthetic_roles": []
+     },
+     {
+      "slug": "product--v6",
+      "title": "Second check",
+      "parent": "product:beta",
+      "depth": 2,
+      "instance": "beta/c2/",
+      "entry": "beta/c2/start",
+      "exit": "beta/c2/end",
+      "flows": 2,
+      "synthetic_roles": []
+     },
+     {
+      "slug": "product--v7",
+      "title": "Gamma stage",
+      "parent": "product",
+      "depth": 1,
+      "instance": "gamma/",
+      "entry": "gamma/start",
+      "exit": "gamma/end",
+      "flows": 4,
+      "synthetic_roles": [
+       "subprocess"
+      ]
+     },
+     {
+      "slug": "product--v8",
+      "title": "check",
+      "parent": "product:gamma",
+      "depth": 2,
+      "instance": "gamma/c1/",
+      "entry": "gamma/c1/start",
+      "exit": "gamma/c1/end",
+      "flows": 2,
+      "synthetic_roles": []
+     },
+     {
+      "slug": "product--v9",
+      "title": "Second check",
+      "parent": "product:gamma",
+      "depth": 2,
+      "instance": "gamma/c2/",
+      "entry": "gamma/c2/start",
+      "exit": "gamma/c2/end",
+      "flows": 2,
+      "synthetic_roles": []
+     }
+    ],
+    "gates": [
+     {
+      "view": "product",
+      "node": "midgate",
+      "kind": "gate",
+      "declared": [
+       "approve",
+       "reject"
+      ],
+      "exit_labels": [
+       "after any decision"
+      ],
+      "router": false
+     },
+     {
+      "view": "product",
+      "node": "release",
+      "kind": "gate",
+      "declared": [
+       "approve",
+       "reject",
+       "defer"
+      ],
+      "exit_labels": [
+       "",
+       "reject",
+       "defer",
+       "approve"
+      ],
+      "router": true
+     }
+    ]
+   },
+   "review": {
+    "views": [
+     {
+      "slug": "review",
+      "title": "test-review",
+      "parent": null,
+      "depth": 0,
+      "instance": "review/",
+      "entry": "review/start",
+      "exit": "review/end",
+      "flows": 5,
+      "synthetic_roles": [
+       "route",
+       "router",
+       "terminal",
+       "terminal-path"
+      ]
+     }
+    ],
+    "gates": [
+     {
+      "view": "review",
+      "node": "review/approve",
+      "kind": "gate",
+      "declared": [
+       "approve",
+       "reject"
+      ],
+      "exit_labels": [
+       "",
+       "reject",
+       "approve \u2014 review approved"
+      ],
+      "router": true
+     }
+    ]
+   }
+  },
+  "problems": []
+ }
+]

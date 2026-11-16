@@ -1,0 +1,1303 @@
+{
+ "name": "repeated",
+ "html": "rep.html",
+ "external_requests": [],
+ "console_errors": [],
+ "default_open_1440": [
+  [
+   "product--v1",
+   false
+  ],
+  [
+   "product--v2",
+   false
+  ],
+  [
+   "product--v3",
+   false
+  ],
+  [
+   "product--v4",
+   false
+  ],
+  [
+   "product--v5",
+   false
+  ],
+  [
+   "product--v6",
+   false
+  ],
+  [
+   "product--v7",
+   false
+  ],
+  [
+   "product--v8",
+   false
+  ],
+  [
+   "product--v9",
+   false
+  ]
+ ],
+ "section_order_1440": [
+  "Plan",
+  "Product",
+  "Planning, revision and review detail",
+  "Details"
+ ],
+ "metrics_1440": {
+  "iw": 1440,
+  "sw": 1440,
+  "views": [
+   {
+    "view": "product",
+    "key": "product",
+    "open": true,
+    "rendered": {
+     "x": 34.59375,
+     "y": 1590.5,
+     "w": 714,
+     "h": 1008
+    },
+    "viewBox": {
+     "w": 714,
+     "h": 1008
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Alpha stage",
+     "Beta stage",
+     "Continue after beta?",
+     "Gamma stage",
+     "Release?",
+     "Rejected \u2014 run ends, decision recorded; operator action required",
+     "Defer \u2014 run ends, decision recorded; operator action required",
+     "Implementation complete",
+     "reject",
+     "defer",
+     "Alpha stage complete",
+     "Beta stage complete",
+     "after any decision",
+     "Gamma stage complete",
+     "approve",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "subprocess",
+     "subprocess",
+     "subprocess",
+     "router",
+     "terminal",
+     "terminal",
+     "terminal",
+     "terminal",
+     "completion",
+     "completion",
+     "route",
+     "terminal-path",
+     "terminal-path",
+     "terminal-path",
+     "terminal-path",
+     "completion-path",
+     "completion-path"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 2,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "midgate",
+      "state-pending"
+     ],
+     [
+      "release",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "product--v1",
+    "key": "product:alpha",
+    "open": true,
+    "rendered": {
+     "x": 55.171875,
+     "y": 2727.84375,
+     "w": 266,
+     "h": 686.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 686.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Alpha stage",
+     "Prepare stage",
+     "check",
+     "Second check",
+     "Alpha stage complete \u2014 return to Product plan",
+     "check complete",
+     "Second check complete",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "subprocess",
+     "subprocess"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 4,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "alpha/start",
+      "state-succeeded"
+     ],
+     [
+      "alpha/prep",
+      "state-succeeded"
+     ],
+     [
+      "alpha/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "product--v2",
+    "key": "product:alpha/c1",
+    "open": true,
+    "rendered": {
+     "x": 75.75,
+     "y": 3543.28125,
+     "w": 266.296875,
+     "h": 386.09375
+    },
+    "viewBox": {
+     "w": 266.3110046386719,
+     "h": 386.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter check",
+     "work",
+     "check complete \u2014 return to Alpha stage",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 2,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "alpha/c1/start",
+      "state-succeeded"
+     ],
+     [
+      "alpha/c1/work",
+      "state-succeeded"
+     ],
+     [
+      "alpha/c1/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "product--v3",
+    "key": "product:alpha/c2",
+    "open": true,
+    "rendered": {
+     "x": 75.75,
+     "y": 4061.90625,
+     "w": 266,
+     "h": 386.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 386.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Second check",
+     "work",
+     "Second check complete \u2014 return to Alpha stage",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 2,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "alpha/c2/start",
+      "state-succeeded"
+     ],
+     [
+      "alpha/c2/work",
+      "state-succeeded"
+     ],
+     [
+      "alpha/c2/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "product--v4",
+    "key": "product:beta",
+    "open": true,
+    "rendered": {
+     "x": 55.171875,
+     "y": 4586.90625,
+     "w": 266,
+     "h": 686.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 686.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Beta stage",
+     "Prepare stage",
+     "check",
+     "Second check",
+     "Beta stage complete \u2014 return to Product plan",
+     "check complete",
+     "Second check complete",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "subprocess",
+     "subprocess"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 4,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "beta/start",
+      "state-succeeded"
+     ],
+     [
+      "beta/prep",
+      "state-succeeded"
+     ],
+     [
+      "beta/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "product--v5",
+    "key": "product:beta/c1",
+    "open": true,
+    "rendered": {
+     "x": 75.75,
+     "y": 5402.34375,
+     "w": 266.296875,
+     "h": 386.09375
+    },
+    "viewBox": {
+     "w": 266.3110046386719,
+     "h": 386.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter check",
+     "work",
+     "check complete \u2014 return to Beta stage",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 2,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "beta/c1/start",
+      "state-succeeded"
+     ],
+     [
+      "beta/c1/work",
+      "state-succeeded"
+     ],
+     [
+      "beta/c1/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "product--v6",
+    "key": "product:beta/c2",
+    "open": true,
+    "rendered": {
+     "x": 75.75,
+     "y": 5920.96875,
+     "w": 266,
+     "h": 386.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 386.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Second check",
+     "work",
+     "Second check complete \u2014 return to Beta stage",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 2,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "beta/c2/start",
+      "state-succeeded"
+     ],
+     [
+      "beta/c2/work",
+      "state-succeeded"
+     ],
+     [
+      "beta/c2/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "product--v7",
+    "key": "product:gamma",
+    "open": true,
+    "rendered": {
+     "x": 55.171875,
+     "y": 6445.96875,
+     "w": 266,
+     "h": 686.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 686.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Gamma stage",
+     "Prepare stage",
+     "check",
+     "Second check",
+     "Gamma stage complete \u2014 return to Product plan",
+     "check complete",
+     "Second check complete",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "subprocess",
+     "subprocess"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 0,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "gamma/start",
+      "state-pending"
+     ],
+     [
+      "gamma/prep",
+      "state-pending"
+     ],
+     [
+      "gamma/end",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "product--v8",
+    "key": "product:gamma/c1",
+    "open": true,
+    "rendered": {
+     "x": 75.75,
+     "y": 7261.40625,
+     "w": 266,
+     "h": 386.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 386.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter check",
+     "work",
+     "check complete \u2014 return to Gamma stage",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 0,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "gamma/c1/start",
+      "state-pending"
+     ],
+     [
+      "gamma/c1/work",
+      "state-pending"
+     ],
+     [
+      "gamma/c1/end",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "product--v9",
+    "key": "product:gamma/c2",
+    "open": true,
+    "rendered": {
+     "x": 75.75,
+     "y": 7780.03125,
+     "w": 266,
+     "h": 386.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 386.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Second check",
+     "work",
+     "Second check complete \u2014 return to Gamma stage",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 0,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "gamma/c2/start",
+      "state-pending"
+     ],
+     [
+      "gamma/c2/work",
+      "state-pending"
+     ],
+     [
+      "gamma/c2/end",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "review",
+    "key": "review",
+    "open": true,
+    "rendered": {
+     "x": 34.59375,
+     "y": 8426.453125,
+     "w": 454,
+     "h": 686.09375
+    },
+    "viewBox": {
+     "w": 454,
+     "h": 686.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Start test-review",
+     "check",
+     "approve",
+     "test-review ends",
+     "Rejected \u2014 review ends; operator action required",
+     "reject",
+     "approve \u2014 review approved",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "router",
+     "terminal",
+     "terminal",
+     "route",
+     "terminal-path",
+     "terminal-path"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 4,
+    "inactiveFlows": 1,
+    "states": [
+     [
+      "review/start",
+      "state-succeeded"
+     ],
+     [
+      "review/check",
+      "state-succeeded"
+     ],
+     [
+      "review/approve",
+      "state-succeeded"
+     ],
+     [
+      "review/end",
+      "state-succeeded"
+     ]
+    ]
+   }
+  ]
+ },
+ "default_open_390": [
+  [
+   "product--v1",
+   false
+  ],
+  [
+   "product--v2",
+   false
+  ],
+  [
+   "product--v3",
+   false
+  ],
+  [
+   "product--v4",
+   false
+  ],
+  [
+   "product--v5",
+   false
+  ],
+  [
+   "product--v6",
+   false
+  ],
+  [
+   "product--v7",
+   false
+  ],
+  [
+   "product--v8",
+   false
+  ],
+  [
+   "product--v9",
+   false
+  ]
+ ],
+ "section_order_390": [
+  "Plan",
+  "Product",
+  "Planning, revision and review detail",
+  "Details"
+ ],
+ "metrics_390": {
+  "iw": 390,
+  "sw": 390,
+  "views": [
+   {
+    "view": "product",
+    "key": "product",
+    "open": true,
+    "rendered": {
+     "x": 20.1875,
+     "y": 1910.34375,
+     "w": 714,
+     "h": 1008
+    },
+    "viewBox": {
+     "w": 714,
+     "h": 1008
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": true,
+    "texts": [
+     "Alpha stage",
+     "Beta stage",
+     "Continue after beta?",
+     "Gamma stage",
+     "Release?",
+     "Rejected \u2014 run ends, decision recorded; operator action required",
+     "Defer \u2014 run ends, decision recorded; operator action required",
+     "Implementation complete",
+     "reject",
+     "defer",
+     "Alpha stage complete",
+     "Beta stage complete",
+     "after any decision",
+     "Gamma stage complete",
+     "approve",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "subprocess",
+     "subprocess",
+     "subprocess",
+     "router",
+     "terminal",
+     "terminal",
+     "terminal",
+     "terminal",
+     "completion",
+     "completion",
+     "route",
+     "terminal-path",
+     "terminal-path",
+     "terminal-path",
+     "terminal-path",
+     "completion-path",
+     "completion-path"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 2,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "midgate",
+      "state-pending"
+     ],
+     [
+      "release",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "product--v1",
+    "key": "product:alpha",
+    "open": true,
+    "rendered": {
+     "x": 29.578125,
+     "y": 3067.390625,
+     "w": 266,
+     "h": 686.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 686.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Alpha stage",
+     "Prepare stage",
+     "check",
+     "Second check",
+     "Alpha stage complete \u2014 return to Product plan",
+     "check complete",
+     "Second check complete",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "subprocess",
+     "subprocess"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 4,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "alpha/start",
+      "state-succeeded"
+     ],
+     [
+      "alpha/prep",
+      "state-succeeded"
+     ],
+     [
+      "alpha/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "product--v2",
+    "key": "product:alpha/c1",
+    "open": true,
+    "rendered": {
+     "x": 38.96875,
+     "y": 3902.53125,
+     "w": 266.296875,
+     "h": 386.09375
+    },
+    "viewBox": {
+     "w": 266.3110046386719,
+     "h": 386.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter check",
+     "work",
+     "check complete \u2014 return to Alpha stage",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 2,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "alpha/c1/start",
+      "state-succeeded"
+     ],
+     [
+      "alpha/c1/work",
+      "state-succeeded"
+     ],
+     [
+      "alpha/c1/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "product--v3",
+    "key": "product:alpha/c2",
+    "open": true,
+    "rendered": {
+     "x": 38.96875,
+     "y": 4440.859375,
+     "w": 266,
+     "h": 386.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 386.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Second check",
+     "work",
+     "Second check complete \u2014 return to Alpha stage",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 2,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "alpha/c2/start",
+      "state-succeeded"
+     ],
+     [
+      "alpha/c2/work",
+      "state-succeeded"
+     ],
+     [
+      "alpha/c2/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "product--v4",
+    "key": "product:beta",
+    "open": true,
+    "rendered": {
+     "x": 29.578125,
+     "y": 4985.5625,
+     "w": 266,
+     "h": 686.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 686.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Beta stage",
+     "Prepare stage",
+     "check",
+     "Second check",
+     "Beta stage complete \u2014 return to Product plan",
+     "check complete",
+     "Second check complete",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "subprocess",
+     "subprocess"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 4,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "beta/start",
+      "state-succeeded"
+     ],
+     [
+      "beta/prep",
+      "state-succeeded"
+     ],
+     [
+      "beta/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "product--v5",
+    "key": "product:beta/c1",
+    "open": true,
+    "rendered": {
+     "x": 38.96875,
+     "y": 5820.703125,
+     "w": 266.296875,
+     "h": 386.09375
+    },
+    "viewBox": {
+     "w": 266.3110046386719,
+     "h": 386.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter check",
+     "work",
+     "check complete \u2014 return to Beta stage",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 2,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "beta/c1/start",
+      "state-succeeded"
+     ],
+     [
+      "beta/c1/work",
+      "state-succeeded"
+     ],
+     [
+      "beta/c1/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "product--v6",
+    "key": "product:beta/c2",
+    "open": true,
+    "rendered": {
+     "x": 38.96875,
+     "y": 6359.03125,
+     "w": 266,
+     "h": 386.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 386.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Second check",
+     "work",
+     "Second check complete \u2014 return to Beta stage",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 2,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "beta/c2/start",
+      "state-succeeded"
+     ],
+     [
+      "beta/c2/work",
+      "state-succeeded"
+     ],
+     [
+      "beta/c2/end",
+      "state-succeeded"
+     ]
+    ]
+   },
+   {
+    "view": "product--v7",
+    "key": "product:gamma",
+    "open": true,
+    "rendered": {
+     "x": 29.578125,
+     "y": 6903.734375,
+     "w": 266,
+     "h": 686.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 686.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Gamma stage",
+     "Prepare stage",
+     "check",
+     "Second check",
+     "Gamma stage complete \u2014 return to Product plan",
+     "check complete",
+     "Second check complete",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "subprocess",
+     "subprocess"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 0,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "gamma/start",
+      "state-pending"
+     ],
+     [
+      "gamma/prep",
+      "state-pending"
+     ],
+     [
+      "gamma/end",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "product--v8",
+    "key": "product:gamma/c1",
+    "open": true,
+    "rendered": {
+     "x": 38.96875,
+     "y": 7738.875,
+     "w": 266,
+     "h": 386.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 386.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter check",
+     "work",
+     "check complete \u2014 return to Gamma stage",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 0,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "gamma/c1/start",
+      "state-pending"
+     ],
+     [
+      "gamma/c1/work",
+      "state-pending"
+     ],
+     [
+      "gamma/c1/end",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "product--v9",
+    "key": "product:gamma/c2",
+    "open": true,
+    "rendered": {
+     "x": 38.96875,
+     "y": 8277.203125,
+     "w": 266,
+     "h": 386.09375
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 386.1000061035156
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Enter Second check",
+     "work",
+     "Second check complete \u2014 return to Gamma stage",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [],
+    "syntheticClickable": 0,
+    "activeFlows": 0,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "gamma/c2/start",
+      "state-pending"
+     ],
+     [
+      "gamma/c2/work",
+      "state-pending"
+     ],
+     [
+      "gamma/c2/end",
+      "state-pending"
+     ]
+    ]
+   },
+   {
+    "view": "review",
+    "key": "review",
+    "open": true,
+    "rendered": {
+     "x": 20.1875,
+     "y": 8967.125,
+     "w": 454,
+     "h": 686.09375
+    },
+    "viewBox": {
+     "w": 454,
+     "h": 686.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": true,
+    "texts": [
+     "Start test-review",
+     "check",
+     "approve",
+     "test-review ends",
+     "Rejected \u2014 review ends; operator action required",
+     "reject",
+     "approve \u2014 review approved",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "router",
+     "terminal",
+     "terminal",
+     "route",
+     "terminal-path",
+     "terminal-path"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 4,
+    "inactiveFlows": 1,
+    "states": [
+     [
+      "review/start",
+      "state-succeeded"
+     ],
+     [
+      "review/check",
+      "state-succeeded"
+     ],
+     [
+      "review/approve",
+      "state-succeeded"
+     ],
+     [
+      "review/end",
+      "state-succeeded"
+     ]
+    ]
+   }
+  ]
+ },
+ "interactions": {
+  "keyboard_enter_opens": true,
+  "focus_after_open": "SUMMARY",
+  "keyboard_space_opens": true,
+  "click_opens": true,
+  "deep_node": "alpha/c1/start",
+  "nav_reveals_ancestors": true,
+  "click_selects": "startIDalpha/c1/startKindStartStatesucceededAssetsprocesses/check/process.yaml",
+  "comment_target_after_click": "alpha/c1/start",
+  "keyboard_selects": {
+   "target": "node-midgate",
+   "comment_target": "midgate"
+  },
+  "overview_keyboard_selects": {
+   "target": "overview-node-alpha",
+   "comment_target": "alpha"
+  },
+  "terminal_click_changes_target": false,
+  "terminal_pointer_events": "none",
+  "downloads": [
+   {
+    "key": "overview",
+    "file": "overview.mmd",
+    "bytes": 171,
+    "first_line": "flowchart TB"
+   },
+   {
+    "key": "product",
+    "file": "product.bpmn",
+    "bytes": 5649,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "product--v1",
+    "file": "product--v1.bpmn",
+    "bytes": 2965,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "product--v2",
+    "file": "product--v2.bpmn",
+    "bytes": 1787,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "product--v3",
+    "file": "product--v3.bpmn",
+    "bytes": 1808,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "product--v4",
+    "file": "product--v4.bpmn",
+    "bytes": 2962,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "product--v5",
+    "file": "product--v5.bpmn",
+    "bytes": 1786,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "product--v6",
+    "file": "product--v6.bpmn",
+    "bytes": 1807,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "product--v7",
+    "file": "product--v7.bpmn",
+    "bytes": 2965,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "product--v8",
+    "file": "product--v8.bpmn",
+    "bytes": 1787,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "product--v9",
+    "file": "product--v9.bpmn",
+    "bytes": 1808,
+    "isExecutable": "false",
+    "parses": true
+   },
+   {
+    "key": "review",
+    "file": "review.bpmn",
+    "bytes": 3629,
+    "isExecutable": "false",
+    "parses": true
+   }
+  ]
+ }
+}

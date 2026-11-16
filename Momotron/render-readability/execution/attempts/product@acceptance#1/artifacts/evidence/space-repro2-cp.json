@@ -1,0 +1,50 @@
+{
+ "Space": {
+  "view": "planning--v1",
+  "focused_shape": true,
+  "open": true,
+  "keydowns": [
+   [
+    "shape",
+    " ",
+    false
+   ],
+   [
+    "doc",
+    " ",
+    true,
+    "g"
+   ]
+  ],
+  "toggles": [
+   [
+    "view-planning--v1",
+    true
+   ]
+  ]
+ },
+ "Enter": {
+  "view": "planning--v1",
+  "focused_shape": true,
+  "open": true,
+  "keydowns": [
+   [
+    "shape",
+    "Enter",
+    false
+   ],
+   [
+    "doc",
+    "Enter",
+    true,
+    "g"
+   ]
+  ],
+  "toggles": [
+   [
+    "view-planning--v1",
+    true
+   ]
+  ]
+ }
+}

@@ -1,0 +1,73 @@
+{
+ "browser": "157.0.8103.51",
+ "'Enter'": {
+  "open": true,
+  "toggles": [
+   [
+    "view-planning--v1",
+    true,
+    "SUMMARY"
+   ]
+  ]
+ },
+ "' '": {
+  "open": true,
+  "toggles": [
+   [
+    "view-planning--v1",
+    true,
+    "SUMMARY"
+   ],
+   [
+    "view-planning--v1",
+    true,
+    "SUMMARY"
+   ]
+  ]
+ },
+ "'Space'": {
+  "open": true,
+  "toggles": [
+   [
+    "view-planning--v1",
+    true,
+    "SUMMARY"
+   ],
+   [
+    "view-planning--v1",
+    true,
+    "SUMMARY"
+   ],
+   [
+    "view-planning--v1",
+    true,
+    "SUMMARY"
+   ]
+  ]
+ },
+ "space_after_keydown": true,
+ "space_after_keyup": true,
+ "space_split_toggles": [
+  [
+   "view-planning--v1",
+   true,
+   "SUMMARY"
+  ],
+  [
+   "view-planning--v1",
+   true,
+   "SUMMARY"
+  ],
+  [
+   "view-planning--v1",
+   true,
+   "SUMMARY"
+  ],
+  [
+   "view-planning--v1",
+   true,
+   "SUMMARY"
+  ]
+ ],
+ "view": "planning--v1"
+}

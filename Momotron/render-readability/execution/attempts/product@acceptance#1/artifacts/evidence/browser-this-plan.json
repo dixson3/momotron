@@ -1,0 +1,301 @@
+{
+ "name": "this-plan",
+ "html": "rr.html",
+ "external_requests": [],
+ "console_errors": [],
+ "default_open_1440": [],
+ "section_order_1440": [
+  "Plan",
+  "Product",
+  "Planning, revision and review detail",
+  "Details"
+ ],
+ "metrics_1440": {
+  "iw": 1440,
+  "sw": 1440,
+  "views": [
+   {
+    "view": "product",
+    "key": "product",
+    "open": true,
+    "rendered": {
+     "x": 34.59375,
+     "y": 1977.015625,
+     "w": 266,
+     "h": 556
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 556
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Preserve hierarchy and expose outcomes in vertical projections",
+     "Integrate product-first views and preserve review interactions",
+     "Independently verify readability and unchanged execution behavior",
+     "Implementation complete",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "completion",
+     "completion",
+     "completion-path"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 2,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "projections",
+      "state-succeeded"
+     ],
+     [
+      "integration",
+      "state-succeeded"
+     ],
+     [
+      "acceptance",
+      "state-running"
+     ]
+    ]
+   },
+   {
+    "view": "review",
+    "key": "review",
+    "open": true,
+    "rendered": {
+     "x": 34.59375,
+     "y": 2780.59375,
+     "w": 736,
+     "h": 1276.09375
+    },
+    "viewBox": {
+     "w": 736,
+     "h": 1276.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Start Planning review",
+     "Mechanical conformance",
+     "Independent red-team review",
+     "Verdict",
+     "Record revision request",
+     "Portability validation",
+     "Human approval",
+     "Planning review ends",
+     "Rejected \u2014 review ends; operator action required",
+     "A revision request records the request and ends this review; the review never edits the plan. When planning started the review, planning decides whether a budgeted revision round follows.",
+     "reject",
+     "pass",
+     "revise",
+     "approve \u2014 review approved",
+     "Revision requested \u2014 review ends",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "router",
+     "terminal",
+     "terminal",
+     "note",
+     "route",
+     "terminal-path",
+     "terminal-path",
+     "note-link"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 7,
+    "inactiveFlows": 3,
+    "states": [
+     [
+      "review/start",
+      "state-succeeded"
+     ],
+     [
+      "review/conformance",
+      "state-succeeded"
+     ],
+     [
+      "review/red-team",
+      "state-succeeded"
+     ],
+     [
+      "review/verdict",
+      "state-succeeded"
+     ],
+     [
+      "review/revise",
+      "state-skipped"
+     ],
+     [
+      "review/portability",
+      "state-succeeded"
+     ],
+     [
+      "review/approval",
+      "state-succeeded"
+     ],
+     [
+      "review/end",
+      "state-succeeded"
+     ]
+    ]
+   }
+  ]
+ },
+ "default_open_390": [],
+ "section_order_390": [
+  "Plan",
+  "Product",
+  "Planning, revision and review detail",
+  "Details"
+ ],
+ "metrics_390": {
+  "iw": 390,
+  "sw": 390,
+  "views": [
+   {
+    "view": "product",
+    "key": "product",
+    "open": true,
+    "rendered": {
+     "x": 20.1875,
+     "y": 3340.9375,
+     "w": 266,
+     "h": 556
+    },
+    "viewBox": {
+     "w": 266,
+     "h": 556
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": false,
+    "texts": [
+     "Preserve hierarchy and expose outcomes in vertical projections",
+     "Integrate product-first views and preserve review interactions",
+     "Independently verify readability and unchanged execution behavior",
+     "Implementation complete",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "completion",
+     "completion",
+     "completion-path"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 2,
+    "inactiveFlows": 0,
+    "states": [
+     [
+      "projections",
+      "state-succeeded"
+     ],
+     [
+      "integration",
+      "state-succeeded"
+     ],
+     [
+      "acceptance",
+      "state-running"
+     ]
+    ]
+   },
+   {
+    "view": "review",
+    "key": "review",
+    "open": true,
+    "rendered": {
+     "x": 20.1875,
+     "y": 4188.015625,
+     "w": 736,
+     "h": 1276.09375
+    },
+    "viewBox": {
+     "w": 736,
+     "h": 1276.0999755859375
+    },
+    "scale": 1,
+    "minFontPx": 11,
+    "overlaps": [],
+    "clickBlocked": [],
+    "localScroll": true,
+    "texts": [
+     "Start Planning review",
+     "Mechanical conformance",
+     "Independent red-team review",
+     "Verdict",
+     "Record revision request",
+     "Portability validation",
+     "Human approval",
+     "Planning review ends",
+     "Rejected \u2014 review ends; operator action required",
+     "A revision request records the request and ends this review; the review never edits the plan. When planning started the review, planning decides whether a budgeted revision round follows.",
+     "reject",
+     "pass",
+     "revise",
+     "approve \u2014 review approved",
+     "Revision requested \u2014 review ends",
+     "Powered by bpmn.io"
+    ],
+    "synthetic": [
+     "router",
+     "terminal",
+     "terminal",
+     "note",
+     "route",
+     "terminal-path",
+     "terminal-path",
+     "note-link"
+    ],
+    "syntheticClickable": 0,
+    "activeFlows": 7,
+    "inactiveFlows": 3,
+    "states": [
+     [
+      "review/start",
+      "state-succeeded"
+     ],
+     [
+      "review/conformance",
+      "state-succeeded"
+     ],
+     [
+      "review/red-team",
+      "state-succeeded"
+     ],
+     [
+      "review/verdict",
+      "state-succeeded"
+     ],
+     [
+      "review/revise",
+      "state-skipped"
+     ],
+     [
+      "review/portability",
+      "state-succeeded"
+     ],
+     [
+      "review/approval",
+      "state-succeeded"
+     ],
+     [
+      "review/end",
+      "state-succeeded"
+     ]
+    ]
+   }
+  ]
+ },
+ "interactions": {}
+}

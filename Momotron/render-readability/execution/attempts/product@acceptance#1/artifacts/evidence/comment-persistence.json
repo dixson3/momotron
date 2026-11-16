@@ -1,0 +1,43 @@
+{
+ "selected": "planning/scope/capture",
+ "status": "Saved to disk (revision 1).",
+ "served_external_requests": [],
+ "saved_on_disk": {
+  "comments": [
+   {
+    "author": "acceptance",
+    "created_at": "2026-11-16T14:36:10.230672Z",
+    "id": "2ef7dd1f-5712-40c7-ab67-164c6034ed98",
+    "target": "planning/scope/capture",
+    "text": "acceptance: nested-node comment"
+   }
+  ],
+  "revision": 1
+ },
+ "rerender": {
+  "html": "/private/tmp/claude-501/-private-var-folders-xc-y6k9w0m55k37b1571xch-2cw0000gn-T-magpie-claude-work-501/5c2f64a4-c33d-4aaa-9bc9-47b7db2c5f5a/scratchpad/cpc/plan.html",
+  "sha256": "5a64a6b0eed15cf9c8f30a961bb3c80a1627a69d61c8fbf3eff245fae59921df",
+  "comments": 1,
+  "orphaned": 0
+ },
+ "after_rerender": {
+  "comments": [
+   {
+    "author": "acceptance",
+    "created_at": "2026-11-16T14:36:10.230672Z",
+    "id": "2ef7dd1f-5712-40c7-ab67-164c6034ed98",
+    "orphaned": false,
+    "target": "planning/scope/capture",
+    "text": "acceptance: nested-node comment"
+   }
+  ],
+  "revision": 1
+ },
+ "file_mode_comment_list": "acceptance: acceptance: nested-node comment",
+ "file_mode_hidden_node_revealed": false,
+ "file_external_requests": [],
+ "non_html_bundle_files_unchanged": false,
+ "changed": [
+  "execution/.html.lock"
+ ]
+}

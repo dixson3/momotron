@@ -1,0 +1,16 @@
+{
+ "planning/scope/capture": {
+  "revealed": true,
+  "focused": true,
+  "comment_target": "planning/scope/capture",
+  "comments": "acceptance: acceptance: nested-node comment"
+ }
+}
+{
+ "beta/c2/work": {
+  "revealed": true,
+  "focused": true,
+  "comment_target": "beta/c2/work",
+  "comments": ""
+ }
+}
