@@ -1,4 +1,5 @@
 """Verb registrations. Each verb returns a JSON-serialisable envelope."""
+
 from __future__ import annotations
 
 from . import config as cfgmod
@@ -7,8 +8,13 @@ from .cli import command
 
 def common(p):
     p.add_argument("--project", help="project root (default: git top-level, else cwd)")
-    p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
-                   help="highest-precedence config override (JSON value or string)")
+    p.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="highest-precedence config override (JSON value or string)",
+    )
 
 
 def load_config(args) -> cfgmod.Config:
@@ -32,4 +38,3 @@ def _config_args(p):
 @command("config", "show resolved configuration with provenance", _config_args)
 def cmd_config(args):
     return {"result": "ok", **load_config(args).to_json()}
-
