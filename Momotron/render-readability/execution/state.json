@@ -1,5 +1,17 @@
 {
- "approvals": [],
+ "approvals": [
+  {
+   "actor": "James Dixson",
+   "at": "2026-11-16T05:03:57.861785Z",
+   "authority": "designated-gate",
+   "digest": "cb0a54d85d4556638f21575ccbb2602fba658addb5e97487abf93327d9deda82",
+   "evidence": "Operator selected Approve and implement for the reviewed three-step render-readability plan using Opus 5.5 controller and worker sessions through acpx; no push or deployment.",
+   "gate": "review/approval",
+   "review_process": "planning-review",
+   "review_process_digest": "4a5ccf44386e350b1495ff9159799c9b9d13a3d029123e3d060a67991929a465",
+   "review_run": "review-1"
+  }
+ ],
  "attempts": {
   "review-1:review/conformance#1": {
    "adapter": "internal",
@@ -339,6 +351,11 @@
    "at": "2026-11-16T05:00:55.872989Z",
    "event": "decision for review-1:review/portability#1",
    "revision": 20
+  },
+  {
+   "at": "2026-11-16T05:03:57.869527Z",
+   "event": "gate review/approval approve by James Dixson",
+   "revision": 21
   }
  ],
  "identity": {
@@ -366,19 +383,53 @@
  ],
  "plan_id": "render-readability",
  "planning": null,
- "revision": 20,
+ "revision": 21,
  "runs": {
+  "product": {
+   "created_at": "2026-11-16T05:03:57.869466Z",
+   "digest": "cb0a54d85d4556638f21575ccbb2602fba658addb5e97487abf93327d9deda82",
+   "id": "product",
+   "kind": "product",
+   "nodes": {
+    "acceptance": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "integration": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    },
+    "projections": {
+     "attempts": [],
+     "cycles": 0,
+     "state": "pending"
+    }
+   },
+   "process_digest": null,
+   "status": "active"
+  },
   "review-1": {
+   "approval_recorded": true,
    "created_at": "2026-11-16T04:56:50.860285Z",
    "digest": "cb0a54d85d4556638f21575ccbb2602fba658addb5e97487abf93327d9deda82",
    "extended": false,
+   "finished_at": "2026-11-16T05:03:57.856584Z",
    "id": "review-1",
    "kind": "review",
    "nodes": {
     "review/approval": {
      "attempts": [],
      "cycles": 0,
-     "state": "pending"
+     "gate": {
+      "actor": "James Dixson",
+      "at": "2026-11-16T05:03:57.852112Z",
+      "evidence": "Operator selected Approve and implement for the reviewed three-step render-readability plan using Opus 5.5 controller and worker sessions through acpx; no push or deployment.",
+      "outcome": "approve"
+     },
+     "selection": "approve",
+     "state": "succeeded"
     },
     "review/conformance": {
      "attempts": [
@@ -390,7 +441,7 @@
     "review/end": {
      "attempts": [],
      "cycles": 0,
-     "state": "pending"
+     "state": "succeeded"
     },
     "review/portability": {
      "attempts": [
@@ -427,7 +478,7 @@
    },
    "process_digest": "4a5ccf44386e350b1495ff9159799c9b9d13a3d029123e3d060a67991929a465",
    "started_by": "James Dixson",
-   "status": "active"
+   "status": "approved"
   }
  },
  "schema_version": 2
