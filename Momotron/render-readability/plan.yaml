@@ -1,0 +1,207 @@
+schema_version: 1
+id: render-readability
+type: Plan
+okf_spec: MOMOTRON-PLAN
+title: Readable hierarchical plan diagrams
+objective: Address GitHub issue 1 with hierarchical top-to-bottom views and complete visible outcomes
+  while preserving Momotron execution semantics and review interactions.
+motivation: The a966e71 renderer flattens nested subprocesses, obscures internal exits, produces wide
+  horizontal strips, and omits terminating gate outcomes.
+review_process: planning-review
+scope:
+  include:
+  - Presentation-only hierarchy, vertical layout, outcome paths, and contextual completion labels
+  - Product-first HTML, separate or expandable process details, stable canonical node identity
+  - Native source downloads, offline rendering, regression tests, and skill documentation
+  exclude:
+  - Changes to execution graphs, readiness, branching, approvals, revision policy, or ledger semantics
+  - BPMN execution or import, new scheduling machinery, live trials, deployment, GitHub issue closure,
+    and code push
+bindings:
+  repo:
+    description: Momotron source checkout and uv development environment
+inputs:
+- references/request.md
+- references/issue-1.md
+- plan-assets/render-contract.md
+outputs:
+- Hierarchical native plan renderer
+- Updated skill instructions and diagram documentation
+- Independent acceptance report with browser evidence
+steps:
+- id: projections
+  title: Preserve hierarchy and expose outcomes in vertical projections
+  type: task
+  description: Implement sections 1-3 of plan-assets/render-contract.md in diagram_sources.py and, if
+    useful, a small presentation-only module. Preserve nested and repeated subprocess instance boundaries
+    using graph node provenance and frozen process definitions; do not change graph.py or runner semantics.
+    Render the product overview top-to-bottom. Produce bounded parent summaries and separately renderable
+    child views instead of a rotated flattened strip. Give internal exits contextual labels. Include declared
+    but unconnected gate outcomes as display-only terminal paths, and create routing helpers only for
+    multiple displayed paths. Add meaningful projection regressions. Keep existing renderer callers working,
+    or provide a compatible entry point until the integration task adopts the new views. Record the view/projection
+    interface and identity mappings in the result for the next worker.
+  attachments:
+  - plan-assets/render-contract.md
+  executor:
+    kind: agent
+    role: plan-assets/roles/worker.md
+    cwd: repo
+  rework:
+    max_cycles: 2
+  checks:
+  - name: projection-and-render-regressions
+    argv:
+    - uv
+    - run
+    - pytest
+    - -q
+    - tests/test_native_diagrams.py
+    - tests/test_render.py
+    timeout: 600
+  - name: lint
+    argv:
+    - uv
+    - run
+    - ruff
+    - check
+    - .
+    timeout: 120
+  outputs:
+  - projection-interface
+  - projection-regressions
+- id: integration
+  title: Integrate product-first views and preserve review interactions
+  type: task
+  depends_on:
+  - projections
+  description: Integrate the projection interface into render.py, diagrams.py and render.js/render.css
+    following sections 4-6 of the contract. Put the product dependency overview and product workflow first;
+    make planning/revision/review details secondary with clear hierarchy and accessible navigation. Preserve
+    canonical details, status/selected paths, comment targets across rerenders, source downloads, keyboard
+    activation and focus visibility. Display-only helpers must not become ledger nodes or misrepresent
+    rejection/automatic revision policy. Update SKILL.md, references/diagrams.md, README.md, SPEC.md and
+    docs/architecture.md only as needed to describe the final behavior. Add browser tests for the default
+    nested planning workflow, repeated subprocess instances, outcomes and panel interactions. Use real
+    Chrome via existing Playwright fixtures; inspect screenshots. Keep all rendering offline.
+  attachments:
+  - plan-assets/render-contract.md
+  executor:
+    kind: agent
+    role: plan-assets/roles/worker.md
+    cwd: repo
+  rework:
+    max_cycles: 2
+  checks:
+  - name: renderer-and-comments
+    argv:
+    - uv
+    - run
+    - pytest
+    - -q
+    - tests/test_native_diagrams.py
+    - tests/test_render.py
+    - tests/test_comments.py
+    - tests/test_diagram_backend.py
+    timeout: 600
+  - name: lint
+    argv:
+    - uv
+    - run
+    - ruff
+    - check
+    - .
+    timeout: 120
+  outputs:
+  - integration-evidence
+  - browser-evidence
+- id: acceptance
+  title: Independently verify readability and unchanged execution behavior
+  type: task
+  depends_on:
+  - integration
+  description: In a fresh session independently inspect the final diff and verify C1-C7 against the implementation.
+    Follow plan-assets/render-contract.md. Use the full suite and lint as runner acceptance checks; independently
+    exercise a default nested planning workflow, a revision and review, and repeated subprocess instances.
+    Verify real browser geometry and screenshots, complete outcomes, click and keyboard selection, persisted
+    comments, native downloads and offline loading. Verify rendering leaves definitions, approval and
+    execution state unchanged. Inspect standalone-review versus planning-bound revise behavior without
+    changing it. Write acceptance.md and actual command/browser evidence in your artifact directory. Classify
+    findings BLOCKING/NONBLOCKING/DEFERRED; fail for unresolved correctness, readability or safety acceptance
+    failures. Do not edit implementation, invent extra mandatory harnesses, commit application code, close
+    issues or deploy anything.
+  attachments:
+  - plan-assets/render-contract.md
+  executor:
+    kind: agent
+    role: plan-assets/roles/reviewer.md
+    cwd: repo
+    allowed_operations:
+    - read-bundle
+    - write-artifacts
+  rework:
+    max_cycles: 1
+  checks:
+  - name: full-suite
+    argv:
+    - uv
+    - run
+    - pytest
+    - -q
+    timeout: 1200
+  - name: lint
+    argv:
+    - uv
+    - run
+    - ruff
+    - check
+    - .
+    timeout: 120
+  outputs:
+  - independent-acceptance
+criteria:
+- id: C1
+  text: Default nested planning and revision views show explicit process-instance boundaries with clear
+    entry and completion; repeated instances remain distinct.
+  verified_by:
+  - projections
+  - acceptance
+- id: C2
+  text: Product overview is top-to-bottom and prominent; default planning is split into readable bounded
+    views rather than a multi-thousand-pixel horizontal strip.
+  verified_by:
+  - projections
+  - integration
+  - acceptance
+- id: C3
+  text: Every displayed decision exposes all declared outcomes including terminating rejection; helpers
+    and terminal paths are display-only and routing diamonds have multiple displayed exits.
+  verified_by:
+  - projections
+  - integration
+  - acceptance
+- id: C4
+  text: Labels distinguish subprocess, review, approval and product completion; revise finishes the review
+    and describes any existing budgeted planning transition without inventing approval or an editing loop.
+  verified_by:
+  - projections
+  - integration
+  - acceptance
+- id: C5
+  text: Canonical details, keyboard/click navigation, ledger statuses, selected paths, persisted comments
+    and per-view native downloads remain correct across panels and rerenders.
+  verified_by:
+  - integration
+  - acceptance
+- id: C6
+  text: Rendering stays self-contained and offline, runs no project scripts, and does not mutate definitions,
+    approval, executable graphs or execution state.
+  verified_by:
+  - integration
+  - acceptance
+- id: C7
+  text: Focused tests, full test suite, lint and independent browser acceptance pass; documentation matches
+    implemented behavior.
+  verified_by:
+  - integration
+  - acceptance

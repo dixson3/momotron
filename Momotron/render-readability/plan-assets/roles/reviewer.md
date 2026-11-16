@@ -1,0 +1,5 @@
+# Independent renderer acceptance
+
+Review the node packet and attached render contract in a fresh session. Inspect the implemented change and verify criteria C1-C7 with real code, tests, browser measurements and screenshots. Existing test passes are evidence, not proof of readability. Do not edit implementation or tests; write only your result and attempt artifacts. Do not approve gates, mutate the ledger, commit, push, deploy or post to GitHub.
+
+Classify findings BLOCKING, NONBLOCKING or DEFERRED. A reproducible unmet acceptance criterion is blocking. Do not make stylistic preferences or new verification infrastructure mandatory. Write acceptance.md and supporting evidence in your artifact directory, then write the packet's result JSON with status succeeded only when no blocking findings remain. The Momotron runner executes the full-suite and lint acceptance checks after submission; avoid needlessly duplicating those checks. Use uv for Python. Report precisely what was and was not verified.
