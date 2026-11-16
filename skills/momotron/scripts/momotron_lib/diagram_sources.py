@@ -7,7 +7,7 @@ execution authority; BPMN import is not an execution feature.
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import graph as G
 
@@ -26,7 +26,11 @@ class Projection:
     kind: str
     source: str
     nodes: dict[str, str]  # renderer model ID -> canonical Momotron node ID
-    edges: dict[str, G.Edge]
+    edges: dict[str, G.Edge]  # renderer model ID -> actual continuation edge of the Graph
+    # Renderer model ID -> display-only metadata ({"role": ..., ...}). Synthetic elements
+    # (collapsed subprocess shapes, routing helpers, terminal paths, notes) never carry a
+    # canonical node identity and never become ledger, detail or comment targets.
+    synthetic: dict[str, dict] = field(default_factory=dict)
 
 
 def _add(parent, prefix, tag, **attrs):
@@ -122,7 +126,7 @@ def bpmn(g: G.Graph) -> Projection:
 def overview(plan: dict) -> Projection:
     """Mermaid dependency overview; controlled IDs never come from titles."""
     names = {step["id"]: f"N{i}" for i, step in enumerate(plan["steps"])}
-    lines = ["flowchart LR"]
+    lines = ["flowchart TB"]
     for step in plan["steps"]:
         text = _short(step["title"])
         # Mermaid entity syntax prevents labels becoming directives, HTML or edges.

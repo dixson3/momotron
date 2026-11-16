@@ -1,8 +1,9 @@
 # Plan diagram rendering
 
-Momotron renders a Mermaid flowchart for top-level plan dependencies and real BPMN 2.0 diagrams
-for expanded planning, revision, review and product graphs. BPMN source includes Diagram
-Interchange (DI) coordinates derived from deterministic graph layering. The plan's YAML, graph
+Momotron renders a top-to-bottom Mermaid flowchart for top-level plan dependencies and real BPMN
+2.0 diagrams for the planning, revision, review and product graphs. Each process instance
+(including each repeated use of one process) gets its own bounded, vertical view; BPMN source
+includes Diagram Interchange (DI) coordinates derived from deterministic graph layering. The plan's YAML, graph
 and ledger remain the execution authority: these are non-executable documentation projections,
 not a BPMN import/export execution engine.
 
@@ -40,9 +41,23 @@ and comments. It needs no installed renderer or network connection to open. Node
 focusable and retain stable Momotron IDs; both the Mermaid overview and BPMN nodes open the same
 details/comment panel. Process overview nodes summarize their expanded child states.
 
-Each figure provides a **Download Mermaid** or **Download BPMN** button. A human gate is a BPMN
-user task, followed by a display-only exclusive gateway when it routes outcomes. Those helper
-shapes are not executable nodes. Canonical node/edge annotations preserve Momotron topology;
+The page shows the product overview and product workflow first, then a secondary "Planning,
+revision and review detail" section. In each view a child process instance is a collapsed
+subprocess shape carrying its aggregate status; activating it (click, Enter or Space) opens the
+child's nested panel, which shows the instance's own entry and completion events with contextual
+labels. A **Views** list links every panel; links and node activation open any collapsed
+ancestor panels before focusing. Canonical nodes keep `id="node-<id>"` (each appears in exactly
+one view); renderer IDs are namespaced per view.
+
+Each view provides a **Download Mermaid** or **Download BPMN** button for its exact source. A
+human gate is a BPMN user task. When it has two or more displayed exits it is followed by a
+display-only exclusive gateway; a single-path decision gets none. A declared outcome without an
+executable successor ends in a dashed, display-only terminal whose wording states the result
+(for example "Rejected — planning round stops; operator action required"). Planning roots carry
+a note that a revision request starts another round only while the revision budget remains;
+a standalone review's revise branch records the request and ends the review. Helper shapes are
+marked `data-synthetic`/`data-display-only`, are not clickable, and are never executable
+nodes, ledger entries or comment targets. Canonical node/edge annotations preserve Momotron topology;
 selected-path joins and bounded revision rounds keep their Momotron semantics. bpmn.io
 attribution remains visible in the BPMN export.
 
@@ -54,7 +69,8 @@ conflict handling. Diagram source downloads describe the captured snapshot, not 
 
 The self-contained backend in `scripts/momotron_lib/diagram_backend.py` is adapted from James
 Dixson's MIT-licensed slidetool renderer. Momotron does not import a slidetool checkout or need
-the slidetool skill installed. `diagram_sources.py` projects the graph; `diagrams.py` validates,
+the slidetool skill installed. `diagram_sources.py` builds the overview and compatible flat BPMN; `diagram_views.py` derives
+the per-instance view hierarchy; `diagrams.py` validates,
 caches, namespaces and annotates the native SVG. Renderer package notices remain with their
 installed dependencies. Inline SVG rejects active elements, external resource references and
 untrusted handlers; node interactions come from Momotron's own script.

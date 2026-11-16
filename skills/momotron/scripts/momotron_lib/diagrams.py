@@ -205,6 +205,22 @@ def _decode_mermaid_text(root: ET.Element) -> None:
                     element.text = value[:lo] + insert + value[hi:]
 
 
+SYNTHETIC_FLOWS = {"route", "terminal-path", "completion-path", "note-link"}
+
+
+def synthetic_flow_status(meta: dict, states: dict[str, dict]) -> str:
+    """Display state of a synthetic flow, derived from the recorded state of the gate it explains."""
+    nid = meta.get("for")
+    st = (states.get(nid) or {}) if nid else {}
+    if st.get("state") == "skipped":
+        return "inactive"
+    if st.get("state") != "succeeded":
+        return "pending"
+    if meta.get("outcome") is None:
+        return "active"
+    return "active" if st.get("selection") == meta["outcome"] else "inactive"
+
+
 def interactive_svg(
     raw: str,
     projection: Projection,
@@ -212,8 +228,19 @@ def interactive_svg(
     nodes: dict[str, dict],
     states: dict[str, dict],
     graph: G.Graph | None = None,
+    *,
+    subviews: dict[str, dict] | None = None,
+    figure: str | None = None,
+    label: str | None = None,
 ) -> str:
-    """Map version-tested native SVG identities to Momotron's canonical records."""
+    """Map version-tested native SVG identities to Momotron's canonical records.
+
+    ``graph_id`` namespaces renderer IDs (one per displayed view). Canonical nodes keep the
+    ``node-<id>`` DOM ID because each appears in exactly one view. Synthetic (display-only)
+    elements are annotated with ``data-synthetic`` and never receive canonical identities;
+    ``subviews`` maps a collapsed subprocess shape to ``{slug, title, state}`` so it can open
+    the child view."""
+    subviews = subviews or {}
     root = _safe_svg(raw)
     if projection.kind == "mermaid":
         # Text remains text: XML serialization escapes decoded characters safely.
@@ -263,8 +290,36 @@ def interactive_svg(
             if ed.outcome:
                 el.set("data-outcome", ed.outcome)
             el.attrib.update({k: v for k, v in attrs.items() if k not in el.attrib})
+        elif semantic in projection.synthetic:
+            meta = projection.synthetic[semantic]
+            role = str(meta.get("role", ""))
+            attrs = dict(el.attrib)
+            own = attrs.get("class", "")
+            new = {"data-synthetic": role, "data-display-only": "true"}
+            if role in SYNTHETIC_FLOWS:
+                new["class"] = f"flow-synthetic edge-{synthetic_flow_status(meta, states)} {own}".strip()
+            else:
+                new["class"] = f"synthetic synthetic-{role} {own}".strip()
+            sub = subviews.get(semantic) if role == "subprocess" else None
+            if sub:
+                new.update(
+                    {
+                        "class": f"synthetic synthetic-subprocess state-{sub['state']} {own}".strip(),
+                        "data-view-link": sub["slug"],
+                        "role": "button",
+                        "tabindex": "0",
+                        "aria-controls": f"view-{sub['slug']}",
+                        "aria-label": f"Subprocess: {sub['title']}, {sub['state']}. Open its view",
+                    }
+                )
+            el.attrib.clear()
+            el.attrib.update(new)
+            el.attrib.update({k: v for k, v in attrs.items() if k not in el.attrib})
         elif semantic.endswith("_label") and semantic[:-6] in projection.nodes:
             el.set("data-node-link", projection.nodes[semantic[:-6]])
+        elif semantic.endswith("_label") and semantic[:-6] in projection.synthetic:
+            el.set("data-synthetic", str(projection.synthetic[semantic[:-6]].get("role", "")))
+            el.set("data-display-only", "true")
     if found != set(projection.nodes.values()) or found_edges != set(projection.edges):
         raise MomoError(
             "diagram-id-mismatch",
@@ -285,6 +340,8 @@ def interactive_svg(
     root.set("id", root_id)
     root.set("class", "overview" if graph_id == "overview" else "process")
     root.set("data-renderer", projection.kind)
+    if figure:
+        root.set("data-figure", figure)
     root.set("role", "group")
-    root.set("aria-label", f"{graph_id} graph")
+    root.set("aria-label", label or f"{graph_id} graph")
     return ET.tostring(root, encoding="unicode")

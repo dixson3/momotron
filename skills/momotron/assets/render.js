@@ -13,6 +13,32 @@
     return n;
   }
 
+  // Open every collapsed panel that contains n (child views are nested <details>).
+  function reveal(n) {
+    for (var p = n; p; p = p.parentElement) {
+      if (p.tagName === "DETAILS" && !p.open) p.open = true;
+    }
+  }
+
+  function openView(slug, focus) {
+    var v = document.getElementById("view-" + slug);
+    if (!v) return;
+    reveal(v);
+    var target = v.tagName === "DETAILS" ? v.querySelector(":scope > summary") : v.querySelector(".view-heading");
+    if (target) {
+      target.scrollIntoView({block: "start"});
+      if (focus) target.focus();
+    }
+  }
+
+  function focusNode(id) {
+    var n = document.getElementById("node-" + id) || document.getElementById("overview-node-" + id);
+    if (!n) return;
+    reveal(n);
+    n.scrollIntoView({block: "center"});
+    n.focus();
+  }
+
   function showDetails(id) {
     var d = data.nodes[id];
     if (!d) return;
@@ -40,6 +66,11 @@
         var li = el("li"); li.appendChild(el("a", l.text, { href: l.href })); ul.appendChild(li);
       });
       body.appendChild(el("h4", "Assets")); body.appendChild(ul);
+    }
+    if (d.view) {
+      var open = el("button", "Open process view", {type: "button", "data-open-view": d.view});
+      open.addEventListener("click", function () { openView(d.view, true); });
+      body.appendChild(open);
     }
     document.getElementById("comment-target").textContent = id;
     renderComments();
@@ -73,8 +104,18 @@
   document.querySelectorAll("[data-node-link]").forEach(function (a) {
     a.addEventListener("click", function (ev) {
       var id = a.getAttribute("data-node-link");
-      if (data.nodes[id]) { ev.preventDefault(); showDetails(id); var n = document.getElementById("node-" + id) || document.getElementById("overview-node-" + id); if (n) n.focus(); }
+      if (data.nodes[id]) { ev.preventDefault(); showDetails(id); focusNode(id); }
     });
+  });
+  // Navigation links and collapsed subprocess shapes open (and focus) the child view panel.
+  document.querySelectorAll("[data-view-link]").forEach(function (a) {
+    var slug = a.getAttribute("data-view-link");
+    a.addEventListener("click", function (ev) { ev.preventDefault(); openView(slug, true); });
+    if (a.tagName !== "A") {
+      a.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openView(slug, true); }
+      });
+    }
   });
 
   document.querySelectorAll("[data-diagram-source]").forEach(function (button) {
@@ -125,4 +166,7 @@
     });
   }
   showDetails("plan");
+  var hash = decodeURIComponent(location.hash.slice(1));
+  if (hash.indexOf("view-") === 0) openView(hash.slice(5), false);
+  else if (hash.indexOf("node-") === 0 && data.nodes[hash.slice(5)]) { showDetails(hash.slice(5)); focusNode(hash.slice(5)); }
 })();

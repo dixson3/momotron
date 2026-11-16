@@ -293,21 +293,29 @@ HTML renderers shall provide portable plan views and clickable process diagrams 
 validated topology, with safe content handling and accessible details.
 
 - **.a** `render` writes a single self-contained `plan.html` (inline CSS, JS, SVG; no network
-  references). With planning state it adds a planning section (status, rounds, candidate
-  revisions, questions) and one figure each for the planning and revision workflows; revision
-  rounds are separate runs and are never drawn as a graph cycle.
+  references). The product dependency overview and product workflow come first. With planning
+  state a secondary section adds planning status (rounds, candidate revisions, questions) and
+  one figure each for the planning and revision workflows, followed by the review workflow;
+  revision rounds are separate runs and are never drawn as a graph cycle. Each figure shows one
+  top-to-bottom view per process instance; child instances are collapsed subprocess shapes that
+  open keyboard-accessible nested panels, revealed before a hidden node is focused.
 - **.b** Each execution-graph node is an SVG element with `id="node-<escaped id>"`,
   `role="button"`, `tabindex="0"` and an accessible label; activating it shows a details panel.
   Canonical edges annotated in the SVG equal the execution graph edges; extra routing shapes
   introduced solely for BPMN notation have no executable-node or canonical-edge identity.
+  Each canonical node and edge appears in exactly one view. Display-only elements (collapsed
+  subprocesses, routing helpers, terminal paths, notes) are marked `data-synthetic` and are
+  never details, ledger or comment targets.
 - **.c** Status overlays reflect the ledger. All text is HTML-escaped; asset links are
   bundle-relative and never `javascript:` or absolute URLs.
 - **.d** Rendering never executes project or process scripts.
 - **.e** A Mermaid dependency overview and bpmn-js process views shall be rendered at build
   time into inline SVG. BPMN source includes explicit DI layout. Human gates project as user
-  tasks, with display-only exclusive routing helpers where needed. Canonical node/edge
+  tasks, with display-only exclusive routing helpers only where two or more outcome paths are
+  displayed. Declared outcomes without a successor end in display-only terminals with accurate
+  wording; they add nothing to the graph or ledger. Canonical node/edge
   annotations match the execution graph; renderer helpers do not become execution nodes.
-  Embedded sources are downloadable. BPMN files are non-executable views, not accepted input
+  Each view's embedded source is downloadable. BPMN files are non-executable views, not accepted input
   to the runner; selected-path joins retain REQ-MOMO-005 semantics.
 - **.f** `diagrams setup` explicitly provisions the optional renderer, preferring compatible
   installed packages and Chrome. Exact tested package versions are selected; `diagrams status`

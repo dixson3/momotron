@@ -322,11 +322,15 @@ review run decides. Herdr is a future adapter.
 
 ## HTML (REQ-MOMO-009, REQ-MOMO-010)
 
-`render` builds a Mermaid top-level dependency overview and bpmn-js SVGs of the expanded
-review/product graphs, plus planning and revision workflows when present. Revision rounds
-remain separate runs. `diagram_sources.py` generates controlled Mermaid IDs and real BPMN XML
-with deterministic DI coordinates from longest-path graph layers. Human gates are user tasks;
-extra exclusive gateways explain routing without adding execution nodes. These models are
+`render` builds a top-to-bottom Mermaid dependency overview and bpmn-js SVGs of the product,
+planning, revision and review graphs; product content comes first. Revision rounds remain
+separate runs. `diagram_sources.py` generates controlled Mermaid IDs. `diagram_views.py`
+recovers the process-instance hierarchy from the expanded graph (canonical ID prefixes checked
+against node source metadata and frozen definitions) and emits one vertical BPMN view per
+instance, with deterministic DI coordinates and child instances collapsed into linked
+subprocess shapes. The graph itself is unchanged. Human gates are user tasks; exclusive
+gateways appear only where several outcome paths are displayed, and declared outcomes without a
+successor end in display-only terminals. None of these add execution nodes. These models are
 non-executable projections, and Momotron remains authoritative for selected-path joins.
 
 `diagrams setup` provisions the optional, self-contained backend adapted from slidetool. It

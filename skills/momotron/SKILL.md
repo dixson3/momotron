@@ -151,9 +151,12 @@ During planning, record a deliberate manual edit with `$MOMO plan adopt <plan> -
 
 ## Browser review
 
-`$MOMO render <plan>` builds a Mermaid dependency overview and BPMN 2.0 views of the expanded
-planning, revision, review and product graphs. Native SVG nodes retain keyboard/click details,
-ledger status and comment targets. Each figure can download its Mermaid or BPMN source.
+`$MOMO render <plan>` builds a top-to-bottom Mermaid dependency overview and one vertical BPMN 2.0
+view per process instance. The product overview and product workflow come first; planning,
+revision and review detail follow in a secondary section. Subprocesses appear as collapsed shapes
+that open their own nested panel (click, Enter or Space; a **Views** list links every panel).
+Native SVG nodes retain keyboard/click details, ledger status and comment targets. Each view can
+download its Mermaid or BPMN source.
 
 Before the first render on a build machine, provision the optional renderer:
 
@@ -172,6 +175,8 @@ See [diagram rendering](references/diagrams.md) for setup, compatibility and lim
 These BPMN files are non-executable projections; Momotron's graph and ledger govern readiness,
 selected branches and joins. They are not a new process-import format. Human gates remain user
 tasks; display-only routing gateways explain outcome selection without creating execution nodes.
+A declared outcome with no successor ends in a dashed display-only terminal (for example
+"Rejected — operator action required"); it is never a ledger node or comment target.
 
 `$MOMO serve <plan>` serves the HTML on 127.0.0.1; each comment **Save** is written into
 `plan.html` on disk. `$MOMO feedback import <plan>` snapshots comments into `reviews/`.

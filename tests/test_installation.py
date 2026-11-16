@@ -90,6 +90,7 @@ def test_installed_tree_is_complete_and_independent(installed):
         "scripts/momotron_lib/runner.py",
         "scripts/momotron_lib/diagram_backend.py",
         "scripts/momotron_lib/diagram_sources.py",
+        "scripts/momotron_lib/diagram_views.py",
         "scripts/momotron_lib/diagrams.py",
         "references/diagrams.md",
         "agents/worker.md",

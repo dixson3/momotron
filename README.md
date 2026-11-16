@@ -186,10 +186,12 @@ momotron render demo
 momotron serve demo                     # optional loopback server for saving comments
 ```
 
-The dependency overview uses **Mermaid**. Expanded planning, revision, review and product
-processes use **bpmn-js**, generated from actual BPMN 2.0 XML with explicit layout coordinates.
-Nodes remain clickable and keyboard-accessible; details, ledger status and comment targets
-use Momotron's canonical IDs. Each figure can download its `.mmd` or `.bpmn` source.
+The top-to-bottom dependency overview uses **Mermaid**. Planning, revision, review and product
+processes use **bpmn-js**, generated from actual BPMN 2.0 XML with explicit layout coordinates:
+one vertical view per process instance, with subprocesses collapsed into shapes that open nested
+panels. The product overview and workflow come first; planning, revision and review detail
+follow. Nodes remain clickable and keyboard-accessible; details, ledger status and comment
+targets use Momotron's canonical IDs. Each view can download its `.mmd` or `.bpmn` source.
 
 Setup pins bpmn-js 18.31.1, Mermaid 12.3.0 and Playwright 1.58.0 and provisions missing build
 dependencies explicitly. Rendering runs offline; a missing setup reports an actionable error

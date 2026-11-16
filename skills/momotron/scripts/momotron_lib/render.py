@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 from urllib.parse import quote
 
-from . import diagram_sources, diagrams, skill_root
+from . import diagram_sources, diagram_views, diagrams, skill_root
 from . import graph as gmod
 from .bundle import Bundle
 from .errors import MomoError
@@ -187,6 +187,91 @@ def _planning_section(state: dict) -> str:
     )
 
 
+# ------------------------------------------------------------- views
+
+
+def aggregate_state(children: list[str]) -> str:
+    """Display state of a group of nodes (a process step or subprocess instance)."""
+    if children and all(s == "skipped" for s in children):
+        return "skipped"
+    if children and all(s in ("succeeded", "skipped") for s in children):
+        return "succeeded"
+    return next(
+        (s for s in ("failed", "blocked", "running", "awaiting-decision", "cancelled") if s in children),
+        "pending",
+    )
+
+
+def _instance_state(states: dict, prefix: str) -> str:
+    return aggregate_state([v.get("state", "pending") for k, v in states.items() if k.startswith(prefix)])
+
+
+def _view_label(view: diagram_views.View) -> str:
+    process = f" (process {view.process})" if view.process else ""
+    return f"{view.title}{process}"
+
+
+def _view_panel(view, by_key: dict, svgs: dict[str, str], states: dict) -> str:
+    """One view: root views are always open; child views are collapsible panels nested in their
+    parent, so the hierarchy reads top to bottom and keyboard users can expand each level."""
+    path, cur = [], by_key.get(view.parent)
+    while cur is not None:
+        path.insert(0, cur.title)
+        cur = by_key.get(cur.parent)
+    meta = []
+    if view.process:
+        meta.append(f"process <code>{e(view.process)}</code>")
+    if view.depth:
+        meta.append(e(_instance_state(states, view.instance)))
+    within = f'<p class="view-path muted">Within: {e(" › ".join(path))}</p>' if path else ""
+    entry = (
+        '<p class="view-entry muted">Starts when the parent flow enters it; completes and returns '
+        "to the parent at its end event.</p>"
+        if view.depth
+        else ""
+    )
+    download = (
+        f'<button type="button" data-diagram-source="{e(view.slug)}">Download BPMN</button>'
+        if view.slug in svgs
+        else ""
+    )
+    body = (
+        f'{within}{entry}<div class="view-tools">{download}</div>'
+        f'<div class="scroll">{svgs.get(view.slug, "<p>No executable nodes yet.</p>")}</div>'
+        + "".join(_view_panel(by_key[c], by_key, svgs, states) for c in view.children)
+    )
+    attrs = (
+        f'id="view-{e(view.slug)}" data-view="{e(view.slug)}" data-view-key="{e(view.key)}" '
+        f'data-depth="{view.depth}"'
+    )
+    if not view.depth:
+        return (
+            f'<div class="view view-root" {attrs}><h4 class="view-heading" tabindex="-1">{e(view.title)}'
+            f' <span class="view-meta">{" · ".join(meta)}</span></h4>{body}</div>'
+        )
+    return (
+        f'<details class="view view-child" {attrs}><summary><span class="view-title">{e(view.title)}</span>'
+        f' <span class="view-meta">{" · ".join(meta)}</span></summary>{body}</details>'
+    )
+
+
+def _view_nav(views: list) -> str:
+    def items(parent: str | None) -> str:
+        kids = [v for v in views if v.parent == parent]
+        if not kids:
+            return ""
+        return (
+            "<ul>"
+            + "".join(
+                f'<li><a href="#view-{e(v.slug)}" data-view-link="{e(v.slug)}">{e(v.title)}</a>{items(v.key)}</li>'
+                for v in kids
+            )
+            + "</ul>"
+        )
+
+    return items(None)
+
+
 # ------------------------------------------------------------- comments
 
 
@@ -236,40 +321,29 @@ def render_html(bundle: Bundle, comments: dict | None = None) -> str:
             "links": [],
         }
     }
-    figures = []
-    planned = _planning_figures(bundle, state)
-    views = [
-        *planned,
-        ("review", graphs.get("review"), rev_states, rev_run, ""),
-        ("product", graphs["product"], prod_states, prod_run, ""),
+    # Product first; planning, revision and review detail follow as secondary figures.
+    figure_specs = [
+        ("product", graphs["product"], prod_states, prod_run, "Product workflow"),
+        *_planning_figures(bundle, state),
+        ("review", graphs.get("review"), rev_states, rev_run, "Review workflow"),
     ]
-    views = [view for view in views if view[1] is not None]
+    figure_specs = [spec for spec in figure_specs if spec[1] is not None]
     projections = {"overview": diagram_sources.overview(plan)}
-    for key, g, states, _run_id, _note in views:
+    fig_views: dict[str, list] = {}
+    for key, g, states, _run_id, _note in figure_specs:
         graphs[key] = g
         for n in g.ordered():
             details[n.id] = _node_details(bundle, n, states.get(n.id, {}), closure)
-        if g.nodes:
-            projections[key] = diagram_sources.bpmn(g)
+        fig_views[key] = diagram_views.views(g, bundle, key)
+        for view in fig_views[key]:
+            projections[view.slug] = view.projection
+    all_views = [v for vs in fig_views.values() for v in vs]
+    by_key = {v.key: v for v in all_views}
     overview_states = {}
     for step in plan["steps"]:
         sid = step["id"]
         if step["type"] == "process":
-            children = [v["state"] for k, v in prod_states.items() if k.startswith(sid + "/")]
-            state_name = "pending"
-            if children and all(s == "skipped" for s in children):
-                state_name = "skipped"
-            elif children and all(s in ("succeeded", "skipped") for s in children):
-                state_name = "succeeded"
-            else:
-                state_name = next(
-                    (
-                        s
-                        for s in ("failed", "blocked", "running", "awaiting-decision", "cancelled")
-                        if s in children
-                    ),
-                    "pending",
-                )
+            state_name = _instance_state(prod_states, sid + "/")
             overview_states[sid] = {"state": state_name}
             details[sid] = {
                 "id": sid,
@@ -281,33 +355,57 @@ def render_html(bundle: Bundle, comments: dict | None = None) -> str:
                 "params": step.get("params", {}),
                 "links": [],
             }
+            view = next((v for v in fig_views.get("product", []) if v.instance == sid + "/"), None)
+            if view is not None:
+                details[sid]["view"] = view.slug
         else:
             overview_states[sid] = prod_states.get(sid, {})
     rendered = dict(zip(projections, diagrams.render_many(list(projections.values())), strict=True))
     overview_svg = diagrams.interactive_svg(
         rendered["overview"], projections["overview"], "overview", details, overview_states
     )
-    figures.append(
-        '<figure class="graph" id="graph-overview"><figcaption>Plan dependencies — Mermaid '
+    product_figures = [
+        '<figure class="graph" id="graph-overview"><figcaption>Plan dependencies — Mermaid, top to bottom '
         '<button type="button" data-diagram-source="overview">Download Mermaid</button></figcaption>'
         f'<div class="scroll">{overview_svg}</div></figure>'
-    )
-    for key, g, states, run_id, note in views:
-        caption = (note or f"{key.title()} graph") + (f" — run {e(run_id)}" if run_id else " — not started")
-        svg = (
-            diagrams.interactive_svg(rendered[key], projections[key], key, details, states, g)
-            if key in projections
+    ]
+    secondary_figures = []
+    slug_of = {v.key: v.slug for v in all_views}
+    for key, g, states, run_id, note in figure_specs:
+        svgs = {}
+        for view in fig_views[key]:
+            subviews = {
+                sid: {
+                    "slug": slug_of[meta["view"]],
+                    "title": by_key[meta["view"]].title,
+                    "state": _instance_state(states, meta["instance"]),
+                }
+                for sid, meta in view.projection.synthetic.items()
+                if meta.get("role") == "subprocess" and meta.get("view") in slug_of
+            }
+            svgs[view.slug] = diagrams.interactive_svg(
+                rendered[view.slug],
+                view.projection,
+                view.slug,
+                details,
+                states,
+                g,
+                subviews=subviews,
+                figure=key,
+                label=f"{_view_label(view)} diagram",
+            )
+        caption = note + (f" — run {e(run_id)}" if run_id else " — not started")
+        root_view = fig_views[key][0] if fig_views[key] else None
+        body = (
+            _view_panel(root_view, by_key, svgs, states)
+            if root_view is not None
             else "<p>No executable nodes yet.</p>"
         )
-        download = (
-            f' <button type="button" data-diagram-source="{e(key)}">Download BPMN</button>'
-            if key in projections
-            else ""
+        html_fig = (
+            f'<figure class="graph" id="graph-{e(key)}" data-figure="{e(key)}">'
+            f"<figcaption>{caption}</figcaption>{body}</figure>"
         )
-        figures.append(
-            f'<figure class="graph" id="graph-{key}"><figcaption>{caption}{download}</figcaption>'
-            f'<div class="scroll">{svg}</div></figure>'
-        )
+        (product_figures if key == "product" else secondary_figures).append(html_fig)
     node_ids = set(details)
     for c in comments["comments"]:
         c["orphaned"] = c.get("target") not in node_ids
@@ -342,7 +440,18 @@ def render_html(bundle: Bundle, comments: dict | None = None) -> str:
         "nodes": details,
         "graphs": {k: g.to_json() for k, g in graphs.items() if g is not None},
         "diagram_sources": {key: {"kind": p.kind, "source": p.source} for key, p in projections.items()},
+        "views": [v.to_json() for v in all_views],
     }
+    nav = _view_nav(all_views)
+    secondary = (
+        '<section id="process-detail" aria-labelledby="process-detail-h">'
+        '<h2 id="process-detail-h">Planning, revision and review detail</h2>'
+        '<p class="muted">How this plan was produced and is reviewed. These workflows are separate '
+        "runs from the product workflow above.</p>"
+        f"{_planning_section(state)}{''.join(secondary_figures)}</section>"
+        if secondary_figures or state.get("planning")
+        else ""
+    )
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -370,8 +479,12 @@ Saving comments requires <code>momotron serve {e(plan["id"])}</code>.</p>
 <tbody>{rows}</tbody></table>
 <h3>Success criteria</h3><ul>{criteria}</ul>
 </section>
-{_planning_section(state)}
-<section id="graphs" aria-label="Process graphs"><p class="muted">Mermaid shows plan dependencies; BPMN shows expanded processes. These are read-only projections: execution readiness and selected-path joins follow Momotron's graph and ledger, not a BPMN engine.</p>{"".join(figures)}</section>
+<section id="graphs" aria-labelledby="graphs-h">
+<h2 id="graphs-h">Product</h2>
+<p class="muted">Mermaid shows plan dependencies; BPMN shows each process instance as its own top-to-bottom view, with subprocesses collapsed into shapes that open their own panel. These are read-only projections: execution readiness and selected-path joins follow Momotron's graph and ledger, not a BPMN engine. Dashed grey paths and end events marked as display-only explain outcomes; they are not executable steps.</p>
+<nav id="view-nav" aria-label="Diagram views"><h3>Views</h3>{nav}</nav>
+{"".join(product_figures)}</section>
+{secondary}
 <aside id="details" aria-live="polite" aria-labelledby="details-h">
 <h2 id="details-h">Details</h2>
 <div id="details-body"><p class="muted">Select a node (click, or focus and press Enter) to see its details.</p></div>
