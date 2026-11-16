@@ -6,7 +6,10 @@ description: How momotron is built — one skill tree, frozen process closures, 
 # momotron architecture
 
 Normative statements live in [SPEC.md](../SPEC.md); this document explains the shape and the
-reasons. Requirement IDs in parentheses point at the governing clause.
+reasons. Requirement IDs in parentheses point at the governing clause. The
+[explanatory narrative](how-momotron-works.md) adds BPMN 2.0 documentation models and UML diagrams.
+[Current validation](validation/current-state.md) distinguishes tested behavior from known
+conformance gaps; a requirement in the SPEC is not by itself evidence of enforcement.
 
 ## Distribution (REQ-MOMO-002)
 
@@ -33,6 +36,11 @@ installed as a wheel those data directories are force-included inside the packag
 
 The only third-party runtime dependency is PyYAML. No Rust, no `yf`, no beads.
 
+Skill discovery and Python installation are independent. `uv sync` installs an editable CLI
+into the checkout's `.venv`; it does not register the skill with an agent. The skills installer
+chooses project or user scope for the selected agent; `uv tool install` provides a user-wide
+CLI separately. `init` creates project configuration and bundle storage, not a skill install.
+
 ## Configuration (REQ-MOMO-003)
 
 Four tiers merge in order: built-in → user → project → CLI. Scalars take the highest tier;
@@ -48,8 +56,10 @@ directory is disposable by contract — nothing authoritative is ever written th
 A plan bundle is an OKF folder. `plan.yaml` is the definition; narrative lives beside it.
 `freeze` resolves each referenced process through config, copies its whole closure into the
 bundle's `processes/` and pins per-file digests in `processes/closure.yaml`. From then on the
-bundle never looks outside itself for definitions, which is what makes copying a bundle
-copy its semantics.
+bundle never looks outside itself when loading that frozen definition. New staged candidates
+are different: `validate_stage` currently calls `freeze_into` against current configuration
+again. Continued drafting or revision may therefore need the original custom process sources,
+even though the separately frozen planning workflow is portable.
 
 The **definition digest** covers exactly what decides behaviour: `plan.yaml`, `plan-assets/`
 and `processes/`. Ledger state, reviews, comments, logs and `planning/` are excluded so that
@@ -62,7 +72,10 @@ subset is deliberately small: start, end, task, subprocess, exclusive gateway an
 Joins are implicit all-required dependencies. Exclusive branching deactivates edges; a node
 with no active incoming edge is skipped, which propagates. Cycles are forbidden; the only
 repetition is bounded rework of a single task, driven by controller `retry` decisions within
-`rework.max_cycles`. This keeps every run finite and every diagram a DAG.
+`rework.max_cycles`. Each run is acyclic and retry-bounded. Normal coordination follows
+declaration order; the low-level claim API can claim different ready nodes concurrently.
+Neither acyclicity nor a retry budget bounds a human wait or guarantees termination of an
+external command.
 
 ## Planning execution (REQ-MOMO-014)
 
@@ -105,13 +118,16 @@ disk already matches, rolled forward if every member is either old or new, and o
 conflict that blocks for a human — the conservative choice, because a half-applied
 definition whose provenance is unclear must not be reviewed.
 
-**Publication exclusion.** The publish lock alone serializes only publishers, recovery and
-`freeze`; other transitions take just the ledger lock. Exclusion therefore lives in the
-durable intent: every transition that could approve, claim, review or rewrite the definition
-calls `require_no_publication` inside its own transaction and refuses while an intent is
-prepared or a conflict is unreconciled. Because the intent is written before any file
-changes and survives a crash, exclusion holds through recovery, with no window between
-preparation and replacement. Lock order is publish lock before ledger lock, never the reverse.
+**Publication exclusion.** Publication uses an outer publish lock and a durable intent; other
+transitions use ledger transactions to check pending intent or unreconciled conflict. This
+protects approve, claim, review and lifecycle mutations while a publication is pending. The
+intent precedes member replacement and survives a crash. Lock order is publish lock before
+ledger lock, never the reverse.
+
+**Known exclusion gap:** `freeze` holds the publish lock but only reads the ledger before
+replacing the closure. It does not hold the ledger lock across that check and replacement, so
+static review identifies a race with a first product claim. Do not run `freeze` concurrently
+with execution transitions. This remains a gap against REQ-MOMO-014.c1, not a weaker contract.
 The intent stores per-member old/new digests, so recovery judges `.pubtmp`/`.pubold`
 intermediates and damaged copies against recorded values rather than trusting the copies.
 `plan.yaml` is swapped by a single atomic rename so the bundle identity stays readable at every
@@ -196,9 +212,16 @@ product work never overlap. Graphs are built lazily per run, so a bootstrap bund
 product closure can plan. The first product claim locks the digest; later edits fail closed
 and require a successor bundle.
 
-The built-in `rules` controller accepts a result whose status is `succeeded` and whose
-acceptance checks pass, retries within budget otherwise, and fails at exhaustion. An agent
-controller may be substituted; its output passes the same validation.
+The built-in `rules` controller proposes acceptance for successful results with passing
+checks, otherwise retry. The runner enforces the retry budget; exhaustion blocks the node for
+human recovery. An explicit controller `fail` is a different transition. An agent controller
+may be substituted; its output passes the same validation.
+
+`run` is a foreground coordination invocation, not a daemon. It advances automatic steps and
+returns at work-ready, in-progress or a human boundary. The caller must submit current-adapter
+work and invoke `run` again, or invoke it later to collect an acpx result. A submitted result
+can remain `awaiting-decision`; an adapter's live process does not apply that transition by
+itself. No scheduler is installed with the CLI.
 
 ## Progress (REQ-MOMO-015)
 
@@ -206,13 +229,16 @@ Repeated heartbeats or a worker saying "tests pass" are not progress. `progress.
 keeps three clocks: `liveness` (anything reported), `asserted` (worker claims) and `verified`
 (evidence the runner produced itself: a hashed artifact inside the attempt's `artifact_dir`, or
 the node's own acceptance checks passing at `submit`). A supervisor can then tell "alive but not
-advancing" from "advancing". Events live in the ledger under `progress[attempt]` and are written
-only through `progress emit`, one transaction each, so ordering, idempotency and concurrency
-reuse the ledger lock instead of a second store. Per-attempt sequence numbers make duplicates
+advancing" from "advancing". Hashing establishes observed bytes, not their correctness; task
+acceptance still needs submission, checks and a controller decision. Events live under
+`progress[attempt]`: worker events enter through `progress emit`, and `submit` adds runner
+check evidence. Both use the ledger lock instead of a second store. Per-attempt sequence numbers make duplicates
 no-ops and expose reordering as `progress-gap` rather than silently accepting it. Events sit
 outside the definition digest and never touch nodes, decisions or approvals, so a forged or
 noisy event cannot complete or approve work. Views stay bounded: heartbeats are counted, and old
-events move to immutable blobs linked from `archives`.
+events move to immutable blobs linked from `archives`. Replay lookup currently considers only
+inline events and the most recent 200 event IDs, and counted heartbeats have no inline replay
+record. That falls short of the broader idempotency requirement.
 
 ## Supervision (REQ-MOMO-016)
 
@@ -238,40 +264,56 @@ result and checks, and a new generation starts from a handoff the runner builds 
 happens only when a new task is dispatched, so no running turn is cut off. A missing, replaced or
 relocated session is never presented as the same session; the runner starts a new generation.
 A group containing an interrupted attempt waits for human recovery rather than reusing a
-conversation whose last effect is unknown. Reviewers stay fresh by schema rule.
+conversation whose last effect is unknown. acpx review runs and independent steps select fresh
+sessions. The `current` adapter uses the caller's conversation, so the harness must arrange a
+fresh reviewer; `command` isolation depends on its configured command. Handoff hash comparisons
+currently consult inline progress events, not archived proof records; this is a known gap.
 
 ## Advisory controller (REQ-MOMO-018)
 
-A model can be useful for reading ambiguous progress, but a prompt telling it "you may only
-propose" is not a boundary. The advisor is therefore given nothing to misuse: it runs in an empty
-temporary directory with a minimal environment and never learns where the repository or ledger is.
-Before it is used at all, the runner probes the exact configured backend by asking it to write a
-file, run a shell command and launch a worker, and checks whether those effects happened. A missing
-effect proves nothing unless the backend finished the probe normally (exit 0, valid output): a
-backend that hangs or crashes also leaves no trace, so it stays uncertified; a
-backend that does any of them, or was never probed, leaves supervision rules-only. Its output is
-data: proposals validated against the current revision and the supervisor lease, applied in one
-transaction, recorded with their validation and effect. The most a proposal can do is request a
-checkpoint, ask a human, or ask the session group to rotate at its next task. Cancel proposals are
-escalations, because cancellation with unknown side effects is a human decision.
+The advisor is invoked separately with `advise run`; `supervise run` does not call it
+implicitly. It receives a compact event packet and runs as an ordinary subprocess in a temporary
+working directory with a reduced environment, including `HOME` and `PATH`. This reduces incidental
+context, but provides no operating-system filesystem or process sandbox. Worker event text can
+still contain paths; redaction currently targets credential patterns rather than all paths.
+
+Before advice is enabled, `advise probe` asks the configured backend to write a file, run a shell
+command and launch a worker, then inspects the requested canaries. A missing effect proves nothing
+unless the backend finished normally with valid output: timeout, crash, missing output or
+malformed output leaves it uncertified. Certification applies only to the attempted operations
+and the recorded argv/environment-name fingerprint. It does not prove general confinement or
+pin executable contents and environment values. Use a trusted backend with independently
+restricted tools; absence of a usable probe leaves rules-only supervision.
+
+Advisor output is data: proposals validated against the current revision and the supervisor lease,
+applied in one transaction, recorded with validation and effect. The most a proposal can do is
+request a checkpoint, ask a human, or request session rotation at the next dispatch. Cancel
+proposals escalate to a human; they do not signal a worker. The call budget is reserved before
+invocation, but a source-level concurrent-counter gap remains documented in the validation report.
 
 ## Trial harness and status (REQ-MOMO-019)
 
-The live comparison spends real money and an operator's time, so its accounting cannot live in
-a worker's report. The harness records the operator's authorization, every prompt reservation
-(taken before the send and never refunded, so an uncertain send stays spent), and per-attempt
-active and suspended time in the ledger; the trial manifest is derived from those records, and
-the plan's frozen checker compares them with the gate evidence. Human decisions needed inside a
-child bundle go through an operator-only verb: a worker can ask, the parent attempt waits, and
-an actor string from the worker is not accepted as a human. `status` shows each clock with its
-source and age, so a reader can tell a fresh worker claim from evidence the runner produced.
-Repair successors are counted along the chain; a third needs an explicit operator re-scope.
+`trial.py` records operator authorization, never-refunded prompt reservations, active/suspended
+time segments and child-decision records in the ledger. The evaluator must call these APIs before
+sending prompts and around waits: ordinary adapter dispatch does not reserve a trial prompt.
+`trial request` records a pending child decision; it does not itself suspend execution.
+`trial decide` compares supplied and requested digests and records a response; it does not load the
+child's current definition, apply its gate or resume its worker. The caller must perform those
+steps. Actor-name checks record the harness's authorization convention, not authenticated identity.
+
+The repository's frozen `supervised-live` process separates authorization, evidence evaluation
+and human rollout. It is a plan asset, not part of the installed process catalog. Rejecting live
+authorization skips evaluation and rollout. Accepted evidence can honestly report FAIL or
+INCONCLUSIVE; it does not imply the experiment succeeded or authorize adoption. The final local
+execution skipped this process's live trial. `status` labels evidence sources and ages. Repair
+successors are counted along the chain; a third requires explicit operator re-scope.
 
 ## Adapters (REQ-MOMO-008)
 
 `current` hands the packet back to the calling session. `command` runs an argv template
-without a shell. `acpx` launches one named session per attempt in the background and records
-a receipt before reporting launch. All three consume the same packet and produce the same
+without a shell. `acpx` defaults to a fresh named session per attempt and can opt into group/role
+reuse; its dispatch runs in the background and records a receipt before reporting launch. All
+three consume the same packet and produce the same
 result file. Runner-owned planning operations use the internal `builtin` adapter: they are
 never dispatched to an agent, and on `resume` a review-candidate attempt stays live while its
 review run decides. Herdr is a future adapter.

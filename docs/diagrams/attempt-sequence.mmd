@@ -1,0 +1,20 @@
+sequenceDiagram
+  autonumber
+  actor Caller as Operator or calling agent
+  participant Runner as Momotron runner
+  participant Ledger as Bundle ledger
+  participant Worker as Worker via adapter
+  participant Checks as Acceptance checks
+  Caller->>Runner: run(bundle)
+  Runner->>Ledger: Claim eligible node under lock
+  Ledger-->>Runner: Durable attempt and packet
+  Runner->>Worker: Dispatch packet
+  Note over Caller,Worker: Current adapter returns work-ready.<br/>acpx returns in-progress. Caller runs again later.
+  Worker-->>Runner: Typed result file
+  Runner->>Checks: Run declared acceptance checks
+  Checks-->>Runner: Recorded results
+  Runner->>Ledger: Submit result and check evidence
+  Note over Runner,Ledger: awaiting-decision is not success
+  Runner->>Runner: Controller proposes accept / retry / fail
+  Runner->>Ledger: Validate and apply decision
+  Runner-->>Caller: Next work, human gate, or completed

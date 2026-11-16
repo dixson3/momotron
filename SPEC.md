@@ -5,7 +5,7 @@ description: Normative requirements for momotron, a portable planning skill with
 ---
 # momotron specification
 
-**Version:** 0.1.0 · **Status:** bootstrap · **Requirement IDs are stable.**
+**Version:** 0.1.0 · **Status:** implemented; local acceptance passed, conformance gaps recorded below; live trials not certified · **Requirement IDs are stable.**
 
 momotron is one installable agent skill plus a uv-managed Python CLI. It authors portable
 plan bundles, runs a configurable review cycle, and executes plans as finite process graphs
@@ -17,7 +17,40 @@ whose state lives inside the bundle. The architecture rationale is in
 Keywords *shall*, *shall not* and *may* are normative. Each clause carries an ID of the form
 `REQ-MOMO-NNN.x`; tests associate with the parent ID through the pytest marker
 `@pytest.mark.req("REQ-MOMO-NNN")`. A coverage test fails if any requirement below has no
-associated test.
+associated test. Requirement-marker coverage proves association, not complete satisfaction of
+every clause. The conformance notes below distinguish the implemented behavior from these
+normative requirements.
+
+## Conformance and trust boundaries
+
+The 2026-11-15 local acceptance ran 390 tests with clean Ruff; the implementation's final
+independent acceptance passed. Live evaluation and rollout were explicitly skipped. These
+results do not establish live-provider behavior, universal capability isolation or complete
+conformance. [Current validation](docs/validation/current-state.md) records the evidence and gaps.
+
+The CLI operates in a trusted local workspace. Human actor names record authorization supplied
+by the calling harness; they are not authenticated identities. Filesystem write access and
+backend tool restrictions remain operator responsibilities. A capability probe tests selected
+operations; it is not an operating-system sandbox.
+
+Known implementation gaps, retained against the requirements rather than waived:
+
+| Requirement | Current limitation |
+| :-- | :-- |
+| 003.d | Equality-based version validation accepts Boolean `true` and numeric `1.0` as version 1. |
+| 004.f / 014 | New candidate staging re-resolves product/review dependencies from configuration; continued drafting after relocation can still need original process sources. |
+| 014.a1 | Planning state can be committed before binding validation or request capture finishes; startup errors require status inspection. |
+| 014.b | Composition validation checks for an ancestor, not a required stage/publish operation on every selected path. |
+| 014.c1 | Static review found a `freeze` lock-check/replacement window against a concurrent product claim; do not freeze concurrently with execution transitions. |
+| 015.b | Replay lookup omits counted heartbeats and archived events; event-ID deduplication retains only the latest 200 IDs. |
+| 017.c | Handoff verification consults inline verified events, not archived proof records. |
+| 018.a | Worker event text can carry paths into the advisor packet; credential-pattern redaction is not general path removal. |
+| 018.d | Concurrent advisor passes can overwrite the call counter from a stale pre-transaction read. |
+| 019.b | Trial APIs record requests and decisions; evaluator integration must suspend work, record timing, reserve every send and apply the actual child gate. The resolver compares supplied/requested digests, not the child's current definition. |
+
+These are source-review findings; they are not newly repaired or reclassified as complete by
+this documentation update. More specific evidence and retained follow-ups are in the validation
+report.
 
 ## REQ-MOMO-001 — Bootstrap contract
 
@@ -27,7 +60,7 @@ target SPEC, OKF profiles and requirement matrix before implementation.
 - **.a** `docs/validation/target-binding.md` records origin, visibility, baseline commit or
   unborn state and cleanliness, written before any implementation file.
 - **.b** This SPEC, `docs/architecture.md`, `docs/okf-profile.md` and
-  `docs/requirements-matrix.md` exist and name all fourteen requirements.
+  `docs/requirements-matrix.md` exist and cover the current requirement set (001–019).
 - **.c** Every requirement in this SPEC has at least one associated test (coverage gate).
 
 ## REQ-MOMO-002 — Distribution
@@ -558,7 +591,8 @@ never gains execution, decision, recovery or approval authority.
   cost telemetry. A worker may only request a child-gate decision (the parent is suspended); only
   `trial decide --actor <human>` resolves it, refusing stale digests, conflicting repeats and
   expired requests. `write_manifest` derives `prompt_count` and `elapsed_seconds` from the ledger;
-  any breach is FAIL with violations, otherwise anything short of a full PASS is INCONCLUSIVE.
+  any recorded budget breach or failed run/check yields FAIL; complete successful evidence yields
+  PASS, and insufficient evidence without a recorded failure yields INCONCLUSIVE.
   Disposable fixtures are recreated from immutable inputs with a recorded input digest.
 - **.c** `momotron successor --repair` counts repair successors along the chain
   (`successor_of.repairs`); more than two needs an explicit human re-scope (`--rescope-actor`,
@@ -572,6 +606,7 @@ never gains execution, decision, recovery or approval authority.
 | 2026-11-14 | Initial specification landed from bootstrap plan `plan-074-james-dixson-b204eb` before implementation. | REQ-MOMO-001 … 013 |
 | 2026-11-14 | Replaced the partial-join clause with the mixed branch/dependency rule from the architecture contract (the former wording rejected well-defined multi-arm merges); added single start/end, outcome-edge rules and edgeless outcomes (.d2). Landed before the graph implementation. | REQ-MOMO-005 |
 | 2026-11-14 | Added explicit `review start`, review-cycle bound, review-run supersession, approval→product-run creation and human recovery from rework exhaustion (.f, .f2); agent executors may declare `cwd`. Landed before the runner. | REQ-MOMO-007 |
+| 2026-11-15 | Reconciled docs with implementation and final local acceptance: added conformance/trust boundaries, updated current requirement coverage, and clarified trial FAIL/PASS/INCONCLUSIVE terminology. Normative requirements remain in force where gaps are recorded. | REQ-MOMO-001, 003–004, 014–019 |
 | 2026-11-15 | Supervision status, budgeted trial harness and bounded repair successors (REQ-MOMO-019). | REQ-MOMO-019 |
 | 2026-11-15 | Optional advisory controller with capability probe and validated proposals (REQ-MOMO-018). | REQ-MOMO-018 |
 | 2026-11-15 | Opt-in group/role session policies with verified rotation (REQ-MOMO-017). | REQ-MOMO-017 |

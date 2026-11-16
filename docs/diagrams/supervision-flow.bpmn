@@ -1,0 +1,212 @@
+<?xml version='1.0' encoding='utf-8'?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="supervision_flow_Definitions" targetNamespace="https://github.com/dixson3/momotron/docs" exporter="Momotron narrative documentation">
+  <bpmn:process id="supervision_flow" isExecutable="false" name="supervision flow">
+    <bpmn:startEvent id="Event" name="Progress event">
+      <bpmn:outgoing>S1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:serviceTask id="Clocks" name="Record liveness, assertions and evidence">
+      <bpmn:incoming>S1</bpmn:incoming>
+      <bpmn:outgoing>S2</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="Health" name="Compute deterministic health">
+      <bpmn:incoming>S2</bpmn:incoming>
+      <bpmn:outgoing>S3</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:task id="Invoke" name="Caller invokes optional advisor">
+      <bpmn:incoming>S3</bpmn:incoming>
+      <bpmn:outgoing>S4</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:serviceTask id="Probe" name="Probe configured backend">
+      <bpmn:incoming>S4</bpmn:incoming>
+      <bpmn:outgoing>S5</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="Allowed" name="Success, valid output and no tested effects?">
+      <bpmn:incoming>S5</bpmn:incoming>
+      <bpmn:outgoing>S6</bpmn:outgoing>
+      <bpmn:outgoing>S8</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="Rules" name="Retain rules-only supervision">
+      <bpmn:incoming>S6</bpmn:incoming>
+      <bpmn:outgoing>S7</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="RulesEnd" name="No model advice">
+      <bpmn:incoming>S7</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:task id="Propose" name="Return structured proposals">
+      <bpmn:incoming>S8</bpmn:incoming>
+      <bpmn:outgoing>S9</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:serviceTask id="Validate" name="Validate revision, lease and proposal">
+      <bpmn:incoming>S9</bpmn:incoming>
+      <bpmn:outgoing>S10</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="Action" name="Which permitted action?">
+      <bpmn:incoming>S10</bpmn:incoming>
+      <bpmn:outgoing>S11</bpmn:outgoing>
+      <bpmn:outgoing>S13</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="Checkpoint" name="Record checkpoint or next-dispatch rotation">
+      <bpmn:incoming>S11</bpmn:incoming>
+      <bpmn:outgoing>S12</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="Recorded" name="Request recorded">
+      <bpmn:incoming>S12</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:serviceTask id="Human" name="Record human escalation">
+      <bpmn:incoming>S13</bpmn:incoming>
+      <bpmn:outgoing>S14</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="Wait" name="Await operator">
+      <bpmn:incoming>S14</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="S1" sourceRef="Event" targetRef="Clocks" />
+    <bpmn:sequenceFlow id="S2" sourceRef="Clocks" targetRef="Health" />
+    <bpmn:sequenceFlow id="S3" sourceRef="Health" targetRef="Invoke" />
+    <bpmn:sequenceFlow id="S4" sourceRef="Invoke" targetRef="Probe" />
+    <bpmn:sequenceFlow id="S5" sourceRef="Probe" targetRef="Allowed" />
+    <bpmn:sequenceFlow id="S6" sourceRef="Allowed" targetRef="Rules" name="No" />
+    <bpmn:sequenceFlow id="S7" sourceRef="Rules" targetRef="RulesEnd" />
+    <bpmn:sequenceFlow id="S8" sourceRef="Allowed" targetRef="Propose" name="Yes" />
+    <bpmn:sequenceFlow id="S9" sourceRef="Propose" targetRef="Validate" />
+    <bpmn:sequenceFlow id="S10" sourceRef="Validate" targetRef="Action" />
+    <bpmn:sequenceFlow id="S11" sourceRef="Action" targetRef="Checkpoint" name="Checkpoint / rotate" />
+    <bpmn:sequenceFlow id="S12" sourceRef="Checkpoint" targetRef="Recorded" />
+    <bpmn:sequenceFlow id="S13" sourceRef="Action" targetRef="Human" name="Ask / cancel" />
+    <bpmn:sequenceFlow id="S14" sourceRef="Human" targetRef="Wait" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="supervision_flow_Diagram">
+    <bpmndi:BPMNPlane id="supervision_flow_Plane" bpmnElement="supervision_flow">
+      <bpmndi:BPMNShape id="Event_di" bpmnElement="Event">
+        <dc:Bounds x="40" y="100" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="-7.0" y="144" width="130" height="40" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Clocks_di" bpmnElement="Clocks">
+        <dc:Bounds x="125" y="80" width="120" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Health_di" bpmnElement="Health">
+        <dc:Bounds x="300" y="80" width="120" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Invoke_di" bpmnElement="Invoke">
+        <dc:Bounds x="475" y="80" width="120" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Probe_di" bpmnElement="Probe">
+        <dc:Bounds x="650" y="80" width="120" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Allowed_di" bpmnElement="Allowed" isMarkerVisible="true">
+        <dc:Bounds x="840" y="93" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="875" y="170" width="150" height="45" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Rules_di" bpmnElement="Rules">
+        <dc:Bounds x="970" y="80" width="120" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="RulesEnd_di" bpmnElement="RulesEnd">
+        <dc:Bounds x="1140" y="100" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1093.0" y="144" width="130" height="40" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Propose_di" bpmnElement="Propose">
+        <dc:Bounds x="805" y="250" width="120" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Validate_di" bpmnElement="Validate">
+        <dc:Bounds x="610" y="250" width="120" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Action_di" bpmnElement="Action" isMarkerVisible="true">
+        <dc:Bounds x="475" y="263" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="515" y="335" width="150" height="35" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Checkpoint_di" bpmnElement="Checkpoint">
+        <dc:Bounds x="290" y="250" width="120" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Recorded_di" bpmnElement="Recorded">
+        <dc:Bounds x="200" y="270" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="153.0" y="314" width="130" height="40" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Human_di" bpmnElement="Human">
+        <dc:Bounds x="440" y="420" width="120" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Wait_di" bpmnElement="Wait">
+        <dc:Bounds x="665" y="440" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="618.0" y="484" width="130" height="40" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="S1_di" bpmnElement="S1">
+        <di:waypoint x="76" y="118" />
+        <di:waypoint x="125" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="S2_di" bpmnElement="S2">
+        <di:waypoint x="245" y="118" />
+        <di:waypoint x="300" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="S3_di" bpmnElement="S3">
+        <di:waypoint x="420" y="118" />
+        <di:waypoint x="475" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="S4_di" bpmnElement="S4">
+        <di:waypoint x="595" y="118" />
+        <di:waypoint x="650" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="S5_di" bpmnElement="S5">
+        <di:waypoint x="770" y="118" />
+        <di:waypoint x="840" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="S6_di" bpmnElement="S6">
+        <di:waypoint x="890" y="118" />
+        <di:waypoint x="970" y="118" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="910" y="90" width="40" height="20" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="S7_di" bpmnElement="S7">
+        <di:waypoint x="1090" y="118" />
+        <di:waypoint x="1140" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="S8_di" bpmnElement="S8">
+        <di:waypoint x="865" y="143" />
+        <di:waypoint x="865" y="250" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="885" y="210" width="40" height="20" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="S9_di" bpmnElement="S9">
+        <di:waypoint x="805" y="288" />
+        <di:waypoint x="730" y="288" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="S10_di" bpmnElement="S10">
+        <di:waypoint x="610" y="288" />
+        <di:waypoint x="525" y="288" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="S11_di" bpmnElement="S11">
+        <di:waypoint x="475" y="288" />
+        <di:waypoint x="410" y="288" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="380" y="220" width="150" height="25" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="S12_di" bpmnElement="S12">
+        <di:waypoint x="290" y="288" />
+        <di:waypoint x="236" y="288" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="S13_di" bpmnElement="S13">
+        <di:waypoint x="500" y="313" />
+        <di:waypoint x="500" y="420" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="515" y="380" width="100" height="25" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="S14_di" bpmnElement="S14">
+        <di:waypoint x="560" y="458" />
+        <di:waypoint x="665" y="458" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

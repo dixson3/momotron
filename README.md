@@ -5,40 +5,71 @@ plus a small uv-managed Python CLI.
 
 momotron turns an objective into a **plan bundle**: a folder holding the YAML definition,
 captured context, reviews, a frozen copy of every process it uses, and the execution ledger.
-Copy the folder to another machine and it still validates, reports status and resumes.
+Copy the folder to another machine and it still validates and reports status; execution resumes
+after rebinding local paths and reconciling any interrupted work.
+
+For a guided explanation, read [How Momotron works](docs/how-momotron-works.md), or open the
+[self-contained HTML narrative](docs/how-momotron-works.html) locally. It includes BPMN 2.0
+process diagrams rendered by bpmn-js and UML views rendered by Mermaid, with editable sources.
 
 - **One skill**, `momotron`: plan → review → approve → execute — and the planning order itself
   is a configurable process, not prose in the skill.
 - **Processes as data.** Planning, review and research are replaceable, composable process
   bundles (YAML + agent prompts + scripts), rendered as clickable BPMN-inspired diagrams.
-- **Honest execution.** Workers submit typed results; a controller proposes a decision; the
-  runner verifies checks, budgets, digests and gates before recording anything. Exit 0 is
-  never success, and agents can never pass a human gate.
+- **Verified transitions.** Workers submit typed results; a controller proposes a decision;
+  the runner enforces checks, budgets, digests and gates before accepting the node. Exit 0
+  alone never completes a task. Human decisions require operator authorization; actor labels
+  are provenance, not an authentication system.
 - **No Rust, no beads, no database.** Python ≥ 3.12, PyYAML, `uv`.
 
 ## Install
 
-The skill directory is self-contained, so the Vercel `skills` installer works:
+Skill discovery, the CLI and project configuration have separate scopes. Installing one does
+not install the others.
+
+| Scope | What it provides | How to use it |
+| :-- | :-- | :-- |
+| Checkout | Source and a project-local CLI after `uv sync` | `uv run momotron …` from the checkout |
+| Project skill | Agent discovery in the selected project's skill directory | Run the skills installer from that project |
+| User skill | Agent discovery across projects for the selected agent | Add `--global` to the skills installer |
+| User CLI | A `momotron` executable on the uv tools PATH | `uv tool install --from <source> momotron` |
+| Project config | `.momotron/` and a plans directory | `momotron init`; this does not install the skill |
+
+The skill tree is self-contained. The example pins the `npx skills add` installer to the tested
+version and installs a project-scoped copy for Claude Code:
 
 ```bash
-# private repository (requires GitHub access to dixson3/momotron)
-npx skills add dixson3/momotron --skill momotron
-# or from a local checkout
-npx skills add /path/to/momotron --skill momotron -y
+npx --yes --package=skills@1.8.1 skills add dixson3/momotron --skill momotron --agent claude-code --copy -y
+# User scope: add --global. For another agent, select its supported installer name.
+# Local source: replace dixson3/momotron with /path/to/momotron.
 ```
 
-Node.js is needed only for installation. Run the CLI from the installed skill or from a
-checkout:
+GitHub access is required if the repository is private. Node.js is used for skill installation;
+the runtime uses uv-managed Python 3.12 or newer. The tested project install above writes
+`.claude/skills/momotron/`; destination paths vary by agent and scope.
+
+Choose a CLI entry point:
 
 ```bash
-uv run ~/.claude/skills/momotron/scripts/momotron.py version     # installed skill (path varies by agent)
-uvx --from /path/to/momotron momotron version                   # checkout
-uvx --from git+https://github.com/dixson3/momotron momotron version   # authenticated Git
+# Develop from this checkout; uv sync creates an editable installation in .venv.
+uv sync
+uv run momotron version
+
+# Use an installed skill without a separate CLI installation.
+uv run .claude/skills/momotron/scripts/momotron.py version
+
+# Run once from a checkout or Git source.
+uvx --from /path/to/momotron momotron version
+uvx --from git+https://github.com/dixson3/momotron momotron version
+
+# Optional: install the CLI for use across projects.
+uv tool install --from git+https://github.com/dixson3/momotron momotron
 ```
 
-PyPI publication is not part of this release. uvx caches the wheel it builds from a local
-checkout and does not notice source edits without a version change; after updating a checkout
-use `uvx --refresh --from /path/to/momotron momotron …`.
+The examples below use `momotron` as shorthand: use the installed command, `uv run momotron`
+in a checkout, or the skill's `uv run …/scripts/momotron.py` entry point. PyPI publication is
+not part of this release. For a refreshed one-shot checkout build, use
+`uvx --refresh --from /path/to/momotron momotron …`; use the editable `uv run` path during development.
 
 ## Quick start
 
@@ -51,6 +82,7 @@ momotron run demo                               # work-ready → do the node fro
 momotron plan answer demo --question q1 --text "EU only" --actor alice      # when a node asks
 momotron gate demo --node planning/scope/scope-approval --outcome approve --actor alice --evidence "scope ok"
 momotron review start demo --actor alice        # the published candidate goes to review
+momotron run demo                               # complete/submit review packets until approval is ready
 momotron approve demo --actor alice --evidence "reviewed"
 momotron run demo --bind repo=$PWD              # product execution
 ```
@@ -67,6 +99,11 @@ momotron run demo                               # work-ready → do the node →
 momotron approve demo --actor alice --evidence "reviewed"
 momotron run demo --bind repo=$PWD              # product execution
 ```
+
+The examples show lifecycle checkpoints, not an unattended script. Repeat `run` and handle its
+packet or human request at each checkpoint. `approve` cannot bypass unfinished review.
+If `plan start` reports an error, inspect `plan status` before retrying: planning state may
+already exist, and corrected bindings can be supplied to `run`.
 
 Every verb prints one JSON envelope with a `result` of `ok`, `work-ready` (exit 10),
 `blocked-human` (11), `in-progress` (12), `completed` (0), `failed` (1) or `error` (2).
@@ -87,16 +124,25 @@ Every verb prints one JSON envelope with a `result` of `ok`, `work-ready` (exit 
 | `render` / `serve` / `feedback import` | HTML view / comment Save to disk / snapshot comments into `reviews/` |
 | `adapter status` / `adapter cancel` | Inspect or cancel a dispatched attempt |
 
-**Resume anywhere:** `momotron resume <plan>` then `momotron run <plan>`, from any session or
-machine with the bundle. Interrupted attempts are never retried automatically.
+**`run` is an invocation, not a background scheduler.** It advances automatic steps and returns
+when a worker, an adapter or a human must act. With `current`, the caller does the packet's work,
+submits its result and calls `run` again. With background acpx work, the caller calls `run`
+again to collect the result and apply the decision. A healthy adapter process does not mean the
+plan is advancing. `awaiting-decision` is not `succeeded`; completion is the ledger's product-run
+`completed` state.
+
+**Resume anywhere:** use `momotron status <plan>` to inspect the ledger and `momotron run <plan>`
+to continue ordinary execution. Use `momotron resume <plan>` to reconcile a suspected interruption;
+it may block attempts for human recovery. Rebind relocated checkouts with `--bind`. Interrupted
+attempts are never retried automatically.
 
 ### Adapters
 
 - `current` (default) — the calling agent session does each node from its packet.
 - `command` — a fresh harness session per node. Configure in `.momotron/config.json`:
   `{"command_adapter": {"argv": ["claude", "-p", "Follow the momotron packet at {packet}; write the result to {result}"], "timeout": 3600}}`.
-- `acpx` — one background [acpx](https://www.npmjs.com/package/acpx) session per node, with a
-  durable receipt, `adapter status` and `adapter cancel`. Defaults: agent `claude`,
+- `acpx` — background [acpx](https://www.npmjs.com/package/acpx) sessions, fresh per attempt by
+  default, with a durable receipt, `adapter status` and `adapter cancel`. Defaults: agent `claude`,
   timeout 1800 s, permission `approve-all` (the worker must be able to write its result file;
   narrow it with `acpx.permission`). Optional `acpx.model` and `acpx.config` (string option
   values) are checked against what the agent advertises and must be acknowledged before the
@@ -121,10 +167,13 @@ Progress events keep three clocks apart: liveness (anything reported), worker as
 runner-verified evidence (a hashed artifact or the node's own checks). `supervise` runs in the
 foreground and only reports, requests checkpoints and escalates. Agent steps may opt into shared
 acpx sessions per group and role (`executor.session`); the default stays one fresh session per
-attempt. The advisor (`config.advisor`) is rules-only until a capability probe shows its backend
-cannot write files, run shell commands or launch workers. `trial` keeps the budget, prompt
-reservations and child decisions of an operator-authorized live trial; `momotron status` shows
-each piece of evidence with its source and age.
+attempt. The advisor (`config.advisor`) is rules-only until a completed capability probe observes
+no requested file, shell or worker effects. That probe is evidence about the tested operations,
+not an OS sandbox or proof of universal isolation; use only a trusted backend with independently
+restricted tools. `trial` keeps the budget, prompt reservations and child decisions of an
+operator-authorized live trial; `momotron status` shows evidence with its source and age.
+The supervised live-evaluation process is supplied by the execution bundles in this repository,
+not installed as a built-in catalog process.
 
 ## Configuration
 
@@ -159,8 +208,10 @@ catalog or config edits never change an approved plan or an in-flight planning r
 **Planning catalog.** `planning` composes `planning-scope` → `planning-investigate` →
 `planning-draft` → `planning-review-handoff`; `planning-revision` runs each revision round;
 `planning-with-research` puts the `research` process before drafting (`plan start --workflow
-planning-with-research --param research_question="…"`). Contracts: a publish follows a
-`candidate: stage` node; a review handoff follows a publish.
+planning-with-research --param research_question="…"`). Keep staging → publication → review
+on an unavoidable path: current validation checks ancestor presence, not every selected branch.
+The planning workflow stays frozen, but new candidates re-resolve their product/review process
+sources. Keep those sources available when continuing drafting after relocation.
 
 - **Replace a component**: a project process with the same ID (e.g. `planning-draft`) wins;
   see `skills/momotron/examples/planning-draft/`.
@@ -192,15 +243,25 @@ to another machine keeps the logical name and must be rebound (`binding-stale` o
 
 ## Limitations
 
-- A BPMN-*inspired* subset, not BPMN 2.0: no parallel/inclusive/event gateways, no XML
-  interchange, one node at a time; bounded rework instead of loops.
+- A BPMN-*inspired* subset, not BPMN 2.0: no parallel/inclusive/event gateways or XML
+  interchange; bounded rework instead of graph loops. Normal coordination selects work in
+  declaration order, while low-level claims can start different ready nodes concurrently.
 - Only local filesystems for ledgers; no network filesystems or automatic multi-clone merge.
 - Process references are catalog ids, local paths or inline definitions — never URLs.
 - External side effects are not exactly-once: an ambiguous dispatch needs human `recover`.
-- The acpx adapter is verified against a deterministic fake; live acpx runs were not
-  certified in the bootstrap or for planning (see `docs/validation/bootstrap.md`).
-- Planning runs one node at a time; there is no parallel planning, no graph patching and no
-  database. Revision is bounded rounds, never a graph cycle.
+- Local acceptance passed **390 tests**, including installation checks, with clean Ruff
+  (2026-11-15). The final independent acceptance passed. The operator skipped the supervised
+  live trial and rollout: live provider efficacy and resilience remain uncertified. See
+  [current validation and limitations](docs/validation/current-state.md) and the historical
+  [bootstrap report](docs/validation/bootstrap.md).
+- Human gates rely on the calling harness honoring operator authorization. Local processes
+  with write access can invoke the CLI or alter files; actor strings are not identities verified
+  by an authentication service.
+- Planning normally follows a serial workflow. There is no graph patching or database;
+  revisions create bounded new runs rather than graph cycles.
+- Do not run `freeze` concurrently with claims or gates: source review identified a
+  lock-check/replacement race. Other conformance gaps, including progress replay and archived
+  handoff evidence, are listed in [current validation](docs/validation/current-state.md).
 - Review starts need a human: either `review start` each time or recorded standing
   authorization (`plan authorize`); an extension of review cycles or revision rounds is
   always a separate human decision.

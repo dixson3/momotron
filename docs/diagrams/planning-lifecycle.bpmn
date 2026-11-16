@@ -1,0 +1,188 @@
+<?xml version='1.0' encoding='utf-8'?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="planning_lifecycle_Definitions" targetNamespace="https://github.com/dixson3/momotron/docs" exporter="Momotron narrative documentation">
+  <bpmn:process id="planning_lifecycle" isExecutable="false" name="planning lifecycle">
+    <bpmn:startEvent id="Request" name="Request">
+      <bpmn:outgoing>P1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:userTask id="Scope" name="Operator approves scope">
+      <bpmn:incoming>P1</bpmn:incoming>
+      <bpmn:outgoing>P2</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:task id="Investigate" name="Investigate constraints">
+      <bpmn:incoming>P2</bpmn:incoming>
+      <bpmn:outgoing>P3</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:task id="Draft" name="Draft staged candidate">
+      <bpmn:incoming>P3</bpmn:incoming>
+      <bpmn:outgoing>P4</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:serviceTask id="Publish" name="Runner validates and publishes">
+      <bpmn:incoming>P4</bpmn:incoming>
+      <bpmn:outgoing>P5</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:task id="Review" name="Independent review">
+      <bpmn:incoming>P5</bpmn:incoming>
+      <bpmn:outgoing>P6</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:exclusiveGateway id="Blocking" name="Blocking finding?">
+      <bpmn:incoming>P6</bpmn:incoming>
+      <bpmn:outgoing>P7</bpmn:outgoing>
+      <bpmn:outgoing>P8</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="Revise" name="Request new round or human stop">
+      <bpmn:incoming>P7</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:userTask id="Decision" name="Operator decides approval">
+      <bpmn:incoming>P8</bpmn:incoming>
+      <bpmn:outgoing>P9</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="Approved" name="Approved?">
+      <bpmn:incoming>P9</bpmn:incoming>
+      <bpmn:outgoing>P10</bpmn:outgoing>
+      <bpmn:outgoing>P12</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:task id="Execute" name="Execute approved definition">
+      <bpmn:incoming>P10</bpmn:incoming>
+      <bpmn:outgoing>P11</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:endEvent id="Complete" name="Complete">
+      <bpmn:incoming>P11</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="Rejected" name="Rejected">
+      <bpmn:incoming>P12</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="P1" sourceRef="Request" targetRef="Scope" />
+    <bpmn:sequenceFlow id="P2" sourceRef="Scope" targetRef="Investigate" />
+    <bpmn:sequenceFlow id="P3" sourceRef="Investigate" targetRef="Draft" />
+    <bpmn:sequenceFlow id="P4" sourceRef="Draft" targetRef="Publish" />
+    <bpmn:sequenceFlow id="P5" sourceRef="Publish" targetRef="Review" />
+    <bpmn:sequenceFlow id="P6" sourceRef="Review" targetRef="Blocking" />
+    <bpmn:sequenceFlow id="P7" sourceRef="Blocking" targetRef="Revise" name="Yes" />
+    <bpmn:sequenceFlow id="P8" sourceRef="Blocking" targetRef="Decision" name="No" />
+    <bpmn:sequenceFlow id="P9" sourceRef="Decision" targetRef="Approved" />
+    <bpmn:sequenceFlow id="P10" sourceRef="Approved" targetRef="Execute" name="Yes" />
+    <bpmn:sequenceFlow id="P11" sourceRef="Execute" targetRef="Complete" />
+    <bpmn:sequenceFlow id="P12" sourceRef="Approved" targetRef="Rejected" name="No" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="planning_lifecycle_Diagram">
+    <bpmndi:BPMNPlane id="planning_lifecycle_Plane" bpmnElement="planning_lifecycle">
+      <bpmndi:BPMNShape id="Request_di" bpmnElement="Request">
+        <dc:Bounds x="40" y="100" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="-7.0" y="144" width="130" height="40" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Scope_di" bpmnElement="Scope">
+        <dc:Bounds x="125" y="80" width="120" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Investigate_di" bpmnElement="Investigate">
+        <dc:Bounds x="300" y="80" width="120" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Draft_di" bpmnElement="Draft">
+        <dc:Bounds x="475" y="80" width="120" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Publish_di" bpmnElement="Publish">
+        <dc:Bounds x="650" y="80" width="120" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Review_di" bpmnElement="Review">
+        <dc:Bounds x="825" y="80" width="120" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Blocking_di" bpmnElement="Blocking" isMarkerVisible="true">
+        <dc:Bounds x="860" y="260" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="820.0" y="318" width="130" height="40" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Revise_di" bpmnElement="Revise">
+        <dc:Bounds x="1030" y="267" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="983.0" y="311" width="130" height="40" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Decision_di" bpmnElement="Decision">
+        <dc:Bounds x="640" y="247" width="120" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Approved_di" bpmnElement="Approved" isMarkerVisible="true">
+        <dc:Bounds x="520" y="260" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="555" y="330" width="105" height="30" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Execute_di" bpmnElement="Execute">
+        <dc:Bounds x="320" y="247" width="120" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Complete_di" bpmnElement="Complete">
+        <dc:Bounds x="190" y="267" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="143.0" y="311" width="130" height="40" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Rejected_di" bpmnElement="Rejected">
+        <dc:Bounds x="527" y="420" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="480.0" y="464" width="130" height="40" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="P1_di" bpmnElement="P1">
+        <di:waypoint x="76" y="118" />
+        <di:waypoint x="125" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="P2_di" bpmnElement="P2">
+        <di:waypoint x="245" y="118" />
+        <di:waypoint x="300" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="P3_di" bpmnElement="P3">
+        <di:waypoint x="420" y="118" />
+        <di:waypoint x="475" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="P4_di" bpmnElement="P4">
+        <di:waypoint x="595" y="118" />
+        <di:waypoint x="650" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="P5_di" bpmnElement="P5">
+        <di:waypoint x="770" y="118" />
+        <di:waypoint x="825" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="P6_di" bpmnElement="P6">
+        <di:waypoint x="885" y="156" />
+        <di:waypoint x="885" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="P7_di" bpmnElement="P7">
+        <di:waypoint x="910" y="285" />
+        <di:waypoint x="1030" y="285" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="950" y="260" width="40" height="20" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="P8_di" bpmnElement="P8">
+        <di:waypoint x="860" y="285" />
+        <di:waypoint x="760" y="285" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="790" y="260" width="40" height="20" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="P9_di" bpmnElement="P9">
+        <di:waypoint x="640" y="285" />
+        <di:waypoint x="570" y="285" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="P10_di" bpmnElement="P10">
+        <di:waypoint x="520" y="285" />
+        <di:waypoint x="440" y="285" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="455" y="260" width="40" height="20" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="P11_di" bpmnElement="P11">
+        <di:waypoint x="320" y="285" />
+        <di:waypoint x="226" y="285" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="P12_di" bpmnElement="P12">
+        <di:waypoint x="545" y="310" />
+        <di:waypoint x="545" y="420" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="560" y="375" width="40" height="20" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

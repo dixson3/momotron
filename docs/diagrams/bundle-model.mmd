@@ -1,0 +1,41 @@
+classDiagram
+  direction LR
+  class PlanBundle {
+    plan.yaml
+    context and references
+    reviews and evidence
+  }
+  class Definition {
+    plan.yaml
+    plan-assets/
+    processes/
+    SHA256 digest
+  }
+  class PlanningWorkflow {
+    planning/workflow/
+    separate workflow digest
+  }
+  class Ledger {
+    execution/state.json
+    revision
+    runs and attempts
+    approvals and receipts
+  }
+  class Attempt {
+    packet
+    typed result
+    acceptance checks
+  }
+  class Approval {
+    candidate digest
+    review process digest
+    operator evidence
+  }
+  PlanBundle "1" *-- "1" Definition
+  PlanBundle "1" *-- "0..1" PlanningWorkflow
+  PlanBundle "1" *-- "1" Ledger
+  Ledger "1" *-- "0..*" Attempt
+  Ledger "1" *-- "0..*" Approval
+  Approval --> Definition : binds exact content
+  Attempt --> Definition : product or review
+  Attempt --> PlanningWorkflow : planning
