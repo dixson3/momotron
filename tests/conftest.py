@@ -40,7 +40,11 @@ def entry_script_env(tmp_path) -> dict:
 def run_entry(args, cwd, tmp_path):
     return subprocess.run(
         ["uv", "run", "--no-project", "--quiet", str(SKILL / "scripts" / "momotron.py"), *args],
-        cwd=cwd, capture_output=True, text=True, env=entry_script_env(tmp_path), timeout=300,
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        env=entry_script_env(tmp_path),
+        timeout=300,
     )
 
 
@@ -86,8 +90,15 @@ class Momo:
     def __call__(self, *args, expect=None):
         import json as _json
 
-        cmd = ["uv", "run", "--no-project", "--quiet", *(["--offline"] if self.offline else []),
-               str(self.script), *map(str, args)]
+        cmd = [
+            "uv",
+            "run",
+            "--no-project",
+            "--quiet",
+            *(["--offline"] if self.offline else []),
+            str(self.script),
+            *map(str, args),
+        ]
         p = subprocess.run(cmd, cwd=self.cwd, env=self.env, capture_output=True, text=True, timeout=300)
         self.calls += 1
         try:
