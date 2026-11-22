@@ -203,7 +203,8 @@ guards (ADR 0019) and runs each hook as its own invocation (ADR 0016).
 **Inputs.** The project policy file `.momotron/policy.json` (`momotron-policy/1`) lists rules:
 `id`, `hook` (`adr-sync` or `docs-sync`), `strength` (`must`, `should` or `may`), `scope`,
 `select` (`kind`, `alias` list, `prop` match), `params` (paths for the hook tools), `text` and
-`rationale`. The plan selects per owner with `:hooks {:adr-sync "include" :docs-sync "exclude"}`.
+`rationale`. The plan selects per owner with `:hooks {:adr-sync "include" :docs-sync "exclude"}`. `select.alias` is one alias or a list, matched exactly.
+Optional `gates` require a human decision before an owner starts or closes (see Execution).
 
 **Resolution** (`momotron graph policy-resolve <plan>`, against the latest plan revision):
 
@@ -224,8 +225,8 @@ selection and reason) and any conflicts. `policy-why` reports the latest resolut
 - the latest resolution of the latest plan revision (`stale-seal` otherwise);
 - no open policy conflict;
 - a validated revision (`plan-not-validated`);
-- that revision executing in this store (`plan-not-mounted`; mounting another revision belongs
-  to the execute item).
+- that revision executing in this store (`plan-not-mounted`; `graph mount`, or `execute`,
+  mounts a validated revision; see Execution).
 
 Every owner's guard is enabled and sealed with its hook set, or `--none`, for its current hook
 generation and the `plan` mount. pim refuses a different set for a sealed generation
@@ -239,13 +240,101 @@ invoked at the new generation. `plan-status` shows `hook_generation` for each at
 **Hooks.** `plan-adr-sync` runs compare (agent: `update` or `no-change` with evidence), then the
 gateway, then `index-entry` and `adr-index-check`. `plan-docs-sync` runs compare, then the
 gateway, then `index-entry` and `md-link-check`. Their tool tasks have `:rework {:max_cycles 0}`,
-so a failed check ends the run `exhausted`. `Policy.run_hook` is the minimal driver until the
-execute item lands. It requires the owner's children to be closed, then invokes the sealed hook
+so a failed check ends the run `exhausted`. `Policy.run_hook` drives one hook with a supplied
+agent through the shared `graph_execute.Driver`; the controller runs hooks the same way through
+its worker. It requires the owner's children to be closed, then invokes the sealed hook
 with its definition digest and inputs, retrying with `--retry --expect-attempt` after an attempt
 that ended without success. On success it publishes `artifacts/hooks/<hook>/<owner>/<run>/evidence.json`
 (decision, route, evidence, tool outputs, affected paths with sha256) and references it from the
 owner. `Policy.close` surfaces pim's `close_guarded` as `close-guarded`. A failed hook blocks only
 its owner's close, and the owner's dependents stay not ready.
+
+## Execution: controller, worker and observer
+
+[`graph_execute`](../skills/momotron/scripts/momotron_lib/graph_execute.py) drives a validated
+plan. Three roles, each with its own identity:
+
+| Role | Who | Does |
+| :-- | :-- | :-- |
+| Controller | `momotron graph execute <plan>` (run inside the run's controller session) | the only execution decision maker: selects, claims, dispatches, verifies, submits, runs hooks, closes |
+| Worker | the run's acpx worker session | receives one attempt-scoped `packet.json`, writes `result.json` |
+| Observer | the foreground: `momotron graph observe <plan>` | reads the heartbeat, graph state and open requests; relays the operator's answers |
+
+| Command | Effect |
+| :-- | :-- |
+| `momotron graph execute <plan> [--workspace DIR] [--max-steps N] [--acpx-agent A] [--timeout S]` | run the controller until the plan completes, nothing is actionable, or every remaining branch waits for a human (exit 0, 12 or 11) |
+| `momotron graph observe <plan>` | controller `health` (`healthy`, `quiet`, `stalled`, `lost`, `stopped`, `unknown`), phase, heartbeat age and restarts; every owner's state; open interventions; session names |
+| `momotron graph worker-reply <plan> --attempt A [--result FILE]` | hand a worker's result to the controller's acceptance path (replays are acknowledged, conflicts refused) |
+| `momotron graph mount <plan>` | mount the latest validated revision for execution (also done by `execute`) |
+| `momotron graph sessions <plan>` | create or reuse the controller and worker sessions; write their receipts |
+
+**Preparation.** `execute` requires a validated latest revision (`plan-not-validated`). It mounts
+that revision for execution, resolves the policy for it if needed, and seals it. A `must` conflict
+returns `blocked-human`. There are no routine approvals.
+
+**Revised plans.** pim never rebinds a mount name to another digest (ADR 0015), so a revision
+validated after the run started is mounted as `plan-r<N>` (copied to
+`inputs/revisions/<digest>.edn`). The mount is recorded as a `momotron-mount` node. Owners,
+seals, work and closes then use the new mount; earlier mounts, seals and runs stay readable, and
+the older resolution's seal is `stale-seal`. A revision that invokes a process not pinned at run
+start is refused (`process-not-pinned`).
+
+**Selection.** Each step reads pim readiness for the executing mount and walks leaves first.
+Epics are containers.
+- A ready **leaf** is invoked (`Pim.invoke`, hook `work`, the owner's hook generation, the
+  pinned definition digest). It runs its `:process`, or the bundled `plan-task` process (one
+  agent step that accepts `summary` and `artifacts`).
+- Gateways and tool steps progress automatically. Agent steps are claimed by `worker` and handed
+  to the worker. Every artifact a reply declares must exist inside the workspace; its sha256
+  becomes part of the result, and a missing one fails the attempt.
+- When the work run succeeds, or an epic's children are all closed, the owner's **sealed hooks**
+  run, each as its own invocation (`Policy.invoke_hook` keeps the sealed-generation,
+  owner-finished and `--retry --expect-attempt` checks). Then comes the **guarded close**.
+- The same ADR or docs definition runs at as many owners as the seal selects.
+
+**Attempt identity and replay.** Before a result goes to pim, the attempt id, occurrence,
+outcome and `result_sha256` are written to `attempts/<attempt>/pending.json`. pim's
+acknowledgement goes to `ack.json` afterwards. On start, a controller first **settles** every
+pending result that has no acknowledgement by re-sending it; pim acknowledges it as `replayed`
+and writes nothing. A step left `running` by a crash is re-driven with **its same attempt**: an
+agent step is handed to the worker again, and a tool step re-runs under its operation key, so a
+write applies once. Repeating an identical worker reply is acknowledged as replayed (counted in
+`ack.json` `replays`). A different reply for an accepted attempt is refused
+(`pim-result-conflict`) and the persisted result is left untouched.
+
+**Lease and heartbeat.** `runs/<id>/controller.json` holds the controller lease, using the same
+fencing-token model as `supervisor`: owner, token, pid, host and expiry. It also holds the
+heartbeat, phase, current owner, restart count and session names. A second live controller is
+refused with `controller-busy`. A controller whose token was superseded stops with
+`controller-fenced`. A lease held by a dead process is taken over with a higher token.
+
+**Sessions.** A plan run has two named, persistent acpx sessions,
+`momo-<plan>-<run-id>-controller-<hash>` and `momo-<plan>-<run-id>-worker-<hash>`. The hash
+covers the plan, run id, store uuid and role. Each is created once and reused after restarts.
+Receipts in `runs/<id>/sessions/<role>.json` record the name, the native ids acpx reports, when
+the session was created, whether it was reused, and the host. Only the worker session is
+prompted with packets. The controller session is the identity the controller runs under.
+
+**Interventions.** By default, progress is automatic. Every request is persisted in the graph
+(`momotron-intervention`, as in planning) before anything waits on it, so an observer that was
+not running can list and answer it later. Answers must name the request id and its generation
+(`stale-generation` otherwise).
+- **Decision gates.** A policy file `gates` entry,
+  `{"id", "select", "at": "start"|"close", "question", "options"}`, is resolved per owner into
+  the policy resolution. A gated owner pauses before it starts (or before it closes) until the
+  operator answers with the first option (`approve` by default); any other answer leaves it
+  paused. Generation = the owner's hook generation.
+- **Exhausted work or hooks.** A work or hook run that ends `exhausted` or `exception` pauses its
+  owner (options `retry`, `stop`; generation = invocation attempt). `retry` starts the next
+  invocation attempt with a fresh rework budget.
+- A failed guarded close also pauses its owner with pim's reason.
+
+Only the affected owner pauses. Its dependents wait through pim readiness, and unrelated work
+proceeds. Planning (`plan-next`) is not blocked by execution requests.
+
+**Audit.** `Controller.attempts()` reads every attempt of every work and hook run of the
+executing mount from pim. The tests check that each accepted result's `pim.result_digest`
+equals the persisted `result_sha256`, which gives one accepted result per attempt.
 
 ## Store owners
 
@@ -264,6 +353,7 @@ memory in the owner.
 
 ## Not yet
 
-Execution scheduling, `graph.edn` and `result.edn` export, ACPX sessions, policy hooks and the
-switch of defaults are later items of the graph runtime plan. `start` has no lock against two
+`graph.edn` and `result.edn` export (record) and the switch of defaults (cutover) are later
+items of the graph runtime plan. The controller is not yet launched inside its acpx session
+by Momotron; the operator (or the foreground) runs `graph execute`. `start` has no lock against two
 concurrent `start` calls on the same plan beyond the exclusive run-directory allocation.

@@ -116,6 +116,7 @@ def test_installed_tree_is_complete_and_independent(installed):
         "tools/scripts/index_entry.py",
         "graph/planning.edn",
         "graph/processes/plan-validation/process.edn",
+        "graph/processes/plan-task/process.edn",
     ):
         assert (dest / rel).is_file(), rel
     assert not [p for p in dest.rglob("*") if p.is_symlink()]

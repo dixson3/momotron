@@ -40,6 +40,7 @@ import importlib
 import importlib.util
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -856,6 +857,21 @@ class Workspace:
         f, fz = self.process_file(pid)
         r = doc("run-ready", f, inv["run"], frozen=fz)
         if r["completed"]:
+            # Since pim ADR 0017 an exhausted (or excepted) step ends the run with a terminal
+            # outcome instead of leaving it blocked: read the outcome before closing the step.
+            done = doc("run-show", f, inv["run"], frozen=fz)
+            oc = done.get("outcome") or {}
+            if oc.get("terminal") and not oc.get("success"):
+                stuck = [o for o in done["occurrences"] if o["status"] in ("blocked", "failed", "exhausted")]
+                if not stuck:
+                    m = re.search(r"`([^`]+)`", oc.get("reason") or "")
+                    stuck = [o for o in done["occurrences"] if m and o["element"] == m.group(1)]
+                return {
+                    "result": "blocked-human",
+                    "outcome": oc.get("outcome"),
+                    "reason": oc.get("reason"),
+                    "ids": [_momo_id(step, inv, o["element"]) for o in stuck] or [step],
+                }
             self._plan_write(
                 "close", step, plan_frontier, reason=f"process run {inv['run']} completed", by=claimant
             )

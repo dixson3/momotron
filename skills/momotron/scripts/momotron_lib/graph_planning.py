@@ -49,6 +49,7 @@ OBSERVER, MOMOTRON = "observer", "momotron"
 ROLE_ACTORS = {"review": "reviewer", "red-team": "red-team"}
 REVISION_LABEL, INTERVENTION_LABEL = "momotron-revision", "momotron-intervention"
 RESOLVED = ("fixed", "rejected", "deferred")
+EXEC_HOOKS = ("decision", "exhausted")  # intervention hooks owned by graph_execute
 MAX_STEPS = 200
 
 
@@ -195,7 +196,8 @@ class Planner:
         (``blocked-human``) or a terminal state (``completed``)."""
         self.latest()
         for iv in self.interventions():
-            if iv["status"] == "open":
+            # execution requests (decision gates, exhausted work) pause execution, not planning
+            if iv["status"] == "open" and iv.get("hook") not in EXEC_HOOKS:
                 return {"result": "blocked-human", "intervention": iv, "hint": "momotron graph answer"}
         for owner_rev, inv in self._aux_invocations():
             out = self._advance_aux(owner_rev, inv)

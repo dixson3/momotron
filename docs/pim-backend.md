@@ -254,7 +254,10 @@ regression evidence.
   plan tasks, completed runs, and the current run), a superset of the YAML packet's graph
   ancestors; no graph walk is done in Python.
 - **Recovery.** A blocked occurrence has no PIM recovery verb; the step stays `in_progress`
-  and `next` reports `blocked-human`. There is no PIM-backed `recover`.
+  and `next` reports `blocked-human`. Since pim ADR 0017 an exhausted (or excepted) process
+  run ends with a terminal `outcome` (`exhausted`, `exception`) instead of staying open;
+  Momotron reads that outcome from `run-show`, leaves the step open and reports
+  `blocked-human` with the outcome, its reason and the stuck occurrence. There is no PIM-backed `recover`.
 - **Adapters.** The PIM backend dispatches to the current session (handoff), a supplied worker
   callable, or `script` executors. The `command` and `acpx` adapters, sessions, progress,
   supervision, review/approval and planning remain YAML-path only.

@@ -67,6 +67,8 @@ GUIDANCE_NS = "guidance"
 HOOKS = {"adr-sync": "plan-adr-sync", "docs-sync": "plan-docs-sync"}
 STRENGTHS = ("must", "should", "may")
 SELECTIONS = ("include", "exclude")
+GATE_POINTS = ("start", "close")
+MOUNT_LABEL = "momotron-mount"
 
 
 def _canon(obj: Any) -> str:
@@ -108,6 +110,9 @@ class Policy:
                 problems.append(
                     f"{where}: needs id, hook ({', '.join(HOOKS)}) and strength (must/should/may)"
                 )
+        for i, g in enumerate(doc.get("gates") or []):
+            if not g.get("id") or g.get("at", "start") not in GATE_POINTS:
+                problems.append(f"gates[{i}]: needs id and at ({', '.join(GATE_POINTS)})")
         if problems:
             raise MomoError("policy-invalid", f"{f}: invalid rules", problems=problems)
         ident = G._guidance_entry(f, None)
@@ -177,8 +182,10 @@ class Policy:
     def _matches(sel: dict, node: dict) -> bool:
         if sel.get("kind") and node["kind"] != sel["kind"]:
             return False
-        if sel.get("alias") and node["alias"] not in sel["alias"]:
-            return False
+        alias = sel.get("alias")
+        if alias:  # one alias or a list of aliases, matched exactly (never by substring)
+            if node["alias"] not in ([alias] if isinstance(alias, str) else list(alias)):
+                return False
         return all(node["props"].get(k) == v for k, v in (sel.get("prop") or {}).items())
 
     def resolve(self, path: Path | None = None) -> dict:
@@ -242,6 +249,19 @@ class Policy:
                 else:
                     continue  # nothing applies: not a decision
                 decisions.append(d)
+        gates = [
+            {
+                "gate": g["id"],
+                "owner": node["alias"],
+                "at": g.get("at", "start"),
+                "question": g.get("question") or f"Approve {node['alias']}?",
+                "options": g.get("options") or ["approve", "reject"],
+                "source": source,
+            }
+            for g in doc.get("gates") or []
+            for node in nodes
+            if self._matches(g.get("select") or {}, node)
+        ]
         prior = self.resolutions()
         n = (prior[-1]["n"] + 1) if prior else 1
         record = {
@@ -253,11 +273,11 @@ class Policy:
             "guidance_mount": snap.get("mount"),
             "decisions": decisions,
             "conflicts": conflicts,
+            "gates": gates,
             "sealed": None,
         }
-        same = prior and {k: prior[-1].get(k) for k in ("revision", "policy_sha256", "decisions")} == {
-            k: record[k] for k in ("revision", "policy_sha256", "decisions")
-        }
+        keys = ("revision", "policy_sha256", "decisions", "gates")
+        same = prior and {k: prior[-1].get(k) for k in keys} == {k: record[k] for k in keys}
         if same:
             record = prior[-1]
         else:
@@ -318,12 +338,78 @@ class Policy:
 
     # -- sealing -----------------------------------------------------------------------
 
+    # -- the executing plan mount ------------------------------------------------------
+
+    def exec_mount(self) -> dict:
+        """The plan mount this store executes: the run's pinned ``plan`` mount, or the latest
+        validated revision mounted since (``mount_revision``)."""
+        ms = sorted(
+            ({"id": n["id"], **(n.get("props") or {})} for n in self.pl._nodes(MOUNT_LABEL)),
+            key=lambda m: int(m["n"]),
+        )
+        if ms:
+            return ms[-1]
+        return {"name": G.PLAN_MOUNT, "digest": self.run.meta["plan"]["digest"], "n": 1}
+
+    def mount_revision(self) -> dict:
+        """Mount the latest validated plan revision for execution, under a new mount name
+        (``plan-r<N>``; pim never rebinds a mount name to another digest, ADR 0015). Earlier
+        mounts, their seals and runs stay readable; owners, seals and work move to the new mount.
+        A revision that invokes a process not pinned at run start is refused."""
+        rev = self.pl.latest()
+        if self.pl.validated_subject() != rev["digest"]:
+            raise MomoError("plan-not-validated", f"plan revision {rev['n']} has not passed validation")
+        cur = self.exec_mount()
+        if cur["digest"] == rev["digest"]:
+            return {"result": "ok", "mount": cur, "existing": True}
+        src = self.run.plan.revisions_dir / f"{rev['digest']}.edn"
+        dest = self.run.inputs_dir / "revisions" / f"{rev['digest']}.edn"
+        if not dest.exists():
+            L.atomic_write(dest, src.read_bytes())
+        missing = sorted(
+            {
+                p
+                for n in self._plan_nodes(rev["digest"])
+                if (p := (n["props"] or {}).get("process")) and p not in self.pl.manifest["processes"]
+            }
+        )
+        if missing:
+            raise MomoError("process-not-pinned", f"revision {rev['n']} invokes unpinned processes {missing}")
+        name = f"{G.PLAN_MOUNT}-r{rev['n']}"
+        rel = dest.relative_to(self.run.plan.path).as_posix()
+        m = self.pl._call("graph-mount", self.pl.store.graph_mount, {"file": f"file:{rel}", "as": name})
+        if m["namespace"] != self.plan_ns:
+            raise MomoError("plan-namespace-changed", f"revision {rev['n']} uses namespace {m['namespace']}")
+        props = {
+            "title": f"Execution mount {name}",
+            "n": int(cur["n"]) + 1,
+            "name": name,
+            "digest": rev["digest"],
+            "revision_n": rev["n"],
+            "file": f"file:{rel}",
+            "mount_sha256": m["sha256"],
+            "previous": cur["name"],
+        }
+        ph = self.pl._h(self.pl.pns)
+        self.pl._call(
+            "node-create",
+            ph.node_create,
+            {
+                "kind": "task",
+                "by": P.MOMOTRON,
+                "label": [MOUNT_LABEL],
+                "prop": [f"{k}={json.dumps(v)}" for k, v in props.items()],
+            },
+        )
+        return {"result": "ok", "mount": self.exec_mount(), "existing": False}
+
     def _owner_ids(self) -> dict[str, str]:
+        mount = self.exec_mount()["name"]
         h = self.pl._h(self.plan_ns)
         out = {}
         for n in self.pl._call("node-list", h.node_list)["nodes"]:
             for lb in n.get("labels") or []:
-                if lb.startswith(f"pim-alias:{G.PLAN_MOUNT}#"):
+                if lb.startswith(f"pim-alias:{mount}#"):
                     out[lb.split("#", 1)[1]] = n["id"]
         return out
 
@@ -348,8 +434,13 @@ class Policy:
             raise MomoError("policy-conflict", "answer the open policy conflict before sealing")
         if self.pl.validated_subject() != rev["digest"]:
             raise MomoError("plan-not-validated", f"plan revision {rev['n']} has not passed validation")
-        if self.run.meta["plan"]["digest"] != rev["digest"]:
-            raise MomoError("plan-not-mounted", "the run store executes another plan revision")
+        mount = self.exec_mount()
+        if mount["digest"] != rev["digest"]:
+            raise MomoError(
+                "plan-not-mounted",
+                f"the run store executes another plan revision (mount {mount['name']}); "
+                "mount the validated revision first (`momotron graph mount`)",
+            )
         if r.get("sealed"):
             return {"result": "ok", "sealed": r["sealed"], "existing": True}
         ids = self._owner_ids()
@@ -369,10 +460,10 @@ class Policy:
                 self.pl._call("guard-enable", wh.guard_enable, oid, by=P.MOMOTRON)
             hooks = sorted(d["hook"] for d in hooks_by_owner[owner])
             if hooks:
-                gs = self.pl._call("guard-seal", wh.guard_seal, oid, hooks, plan=G.PLAN_MOUNT, by=P.MOMOTRON)
+                gs = self.pl._call("guard-seal", wh.guard_seal, oid, hooks, plan=mount["name"], by=P.MOMOTRON)
             else:
                 gs = self.pl._call(
-                    "guard-seal", wh.guard_seal, oid, none=True, plan=G.PLAN_MOUNT, by=P.MOMOTRON
+                    "guard-seal", wh.guard_seal, oid, none=True, plan=mount["name"], by=P.MOMOTRON
                 )
             for d in sorted(hooks_by_owner[owner], key=lambda d: d["hook"]):
                 pid = HOOKS[d["hook"]]
@@ -386,12 +477,18 @@ class Policy:
                         "params": d["params"],
                         "inputs_sha256": _canon({"params": d["params"], "policy": r["policy_sha256"]}),
                         "generation": int(gs["generation"]),
-                        "plan": G.PLAN_MOUNT,
+                        "plan": mount["name"],
                     }
                 )
             if not hooks:
                 sealed.append(
-                    {"owner": owner, "owner_id": oid, "hook": None, "generation": int(gs["generation"])}
+                    {
+                        "owner": owner,
+                        "owner_id": oid,
+                        "hook": None,
+                        "generation": int(gs["generation"]),
+                        "plan": mount["name"],
+                    }
                 )
         ph = self.pl._h(self.pl.pns)
         self.pl._call(
@@ -410,9 +507,19 @@ class Policy:
 
     # -- hooks -------------------------------------------------------------------------
 
-    def run_hook(self, owner: str, hook: str, workspace: Path, agent: Callable[[dict], dict]) -> dict:
-        """Invoke and drive one sealed hook for its owner (the minimal driver; execution proper
-        is the execute item). Returns the run, its outcome and the published evidence."""
+    def sealed_hooks(self, owner: str) -> list[dict]:
+        """The hooks sealed for an owner by the latest sealed resolution (empty when none)."""
+        for r in reversed(self.resolutions()):
+            if r.get("sealed") is not None:
+                return [x for x in r["sealed"] if x["owner"] == owner and x.get("hook")]
+        return []
+
+    def invoke_hook(self, owner: str, hook: str) -> tuple[dict, dict]:
+        """Check and invoke one sealed hook for its owner: the owner's hook generation must still be
+        the sealed one (``stale-seal``) and its children closed (``owner-not-finished``). The
+        invocation is ensured (``Pim.invoke`` with the sealed definition digest and inputs); after an
+        attempt that ended without success the next one is started with ``--retry
+        --expect-attempt`` (safe to repeat after a lost acknowledgement). Returns (seal, invocation)."""
         s = self._sealed(owner, hook)
         wh = self.pl._h(self.plan_ns)
         gs = self.pl._call("guard-show", wh.guard_show, s["owner_id"])
@@ -425,7 +532,7 @@ class Policy:
             raise MomoError("owner-not-finished", f"{owner} has {len(unfinished)} open child(ren)")
         pid = s["process"]
         h = self.pl._h(self.pl._ns(pid))
-        kw = dict(
+        kw: dict[str, Any] = dict(
             owner=s["owner_id"],
             owner_namespace=self.plan_ns,
             hook=hook,
@@ -435,64 +542,50 @@ class Policy:
             digest=s["definition_sha256"],
             by=P.MOMOTRON,
         )
-        process = f"{pid}#{pid.removeprefix('plan-')}"
-        prior = [
-            i
-            for i in self.pl._call("invocations", h.invocations, s["owner_id"], owner_namespace=self.plan_ns)[
-                "invocations"
-            ]
-            if i["binding"]["hook"] == hook and int(i["binding"].get("generation") or 1) == s["generation"]
-        ]
-        last = max(prior, key=lambda i: int(i["binding"]["attempt"])) if prior else None
+        last = self.hook_invocation(s)
         if last and last["run_state"].get("terminal") and not last["run_state"].get("success"):
             kw.update(retry=True, expect_attempt=int(last["binding"]["attempt"]) + 1)
-        inv = self.pl._call("invoke", h.invoke, process, **kw)
+        elif last:
+            return s, last
+        process = f"{pid}#{pid.removeprefix('plan-')}"
+        return s, self.pl._call("invoke", h.invoke, process, **kw)
+
+    def hook_invocation(self, s: dict) -> dict | None:
+        """The latest invocation attempt of a sealed hook at its sealed generation (read-only)."""
+        h = self.pl._h(self.pl._ns(s["process"]))
+        invs = self.pl._call("invocations", h.invocations, s["owner_id"], owner_namespace=self.plan_ns)
+        prior = [
+            i
+            for i in invs["invocations"]
+            if i["binding"]["hook"] == s["hook"]
+            and int(i["binding"].get("generation") or 1) == s["generation"]
+        ]
+        return max(prior, key=lambda i: int(i["binding"]["attempt"])) if prior else None
+
+    def hook_params(self, s: dict, show: dict) -> dict:
+        """Tool parameters of a hook step: the sealed inputs plus the compare step's key/text."""
+        upstream = {
+            P._local(o["element"]): P._accepted_outputs(o)
+            for o in show["occurrences"]
+            if o.get("kind") == "task" and P._accepted_outputs(o) is not None
+        }
+        return {
+            **s["params"],
+            **{k: v for k, v in (upstream.get("compare") or {}).items() if k in ("key", "text")},
+        }
+
+    def finish_hook(self, s: dict, inv: dict) -> dict:
+        """The outcome of a hook run; on success its evidence is published and referenced."""
+        pid = s["process"]
+        h = self.pl._h(self.pl._ns(pid))
         run = inv["run"]
         pr = T.ProcRun(pid, run, self.pl._ns(pid))
-        for _ in range(P.MAX_STEPS):
-            d = self.pl._disp(P.MOMOTRON)
-            acts = d.actionable(pr)
-            if not acts:
-                break
-            row = acts[0]
-            if row.get("kind") != "task":
-                d.claim(pr, row["occurrence"])
-                self.pl._call(
-                    "run-complete",
-                    d._h(pr.namespace).run,
-                    "run",
-                    {"op": "complete", "target": row["occurrence"]},
-                    by=P.MOMOTRON,
-                )
-                continue
-            show = d.show(pr)
-            upstream = {
-                P._local(o["element"]): P._accepted_outputs(o)
-                for o in show["occurrences"]
-                if o.get("kind") == "task" and P._accepted_outputs(o) is not None
-            }
-            params = {
-                **s["params"],
-                **{k: v for k, v in (upstream.get("compare") or {}).items() if k in ("key", "text")},
-            }
-            ad = self.pl._disp(
-                "hook-agent" if P._local(row["element"]) == "compare" else P.MOMOTRON, Path(workspace), params
-            )
-            step = ad.resolve(pr, row)
-            if step.kind == "tool":
-                ad.dispatch_tool(pr, row)
-                continue
-            attempt = ad.claim(pr, step.occurrence)["attempt"]
-            packet = ad.agent_packet(step, attempt)
-            packet.update(owner=owner, hook=hook, params={"run": s["params"], "task": {}})
-            T._write_json(ad.attempt_dir(attempt) / "packet.json", packet)
-            ad.submit_agent(step, packet, agent(packet))
         outcome = self.pl._call("run-outcome", h.run_outcome, run)
         evidence = self._publish(s, pr, outcome) if outcome["outcome"] == "succeeded" else None
         return {
-            "result": "ok" if evidence else "failed",
-            "owner": owner,
-            "hook": hook,
+            "result": "ok" if evidence else ("failed" if outcome.get("terminal") else "running"),
+            "owner": s["owner"],
+            "hook": s["hook"],
             "run": run,
             "attempt": inv["binding"]["attempt"],
             "definition_sha256": inv["binding"]["definition"]["mount_sha256"],
@@ -500,6 +593,22 @@ class Policy:
             "reason": outcome.get("reason"),
             "evidence": evidence,
         }
+
+    def run_hook(self, owner: str, hook: str, workspace: Path, agent: Callable[[dict], dict]) -> dict:
+        """Invoke and drive one sealed hook for its owner with a supplied agent (the controller in
+        ``graph_execute`` drives hooks through its worker session the same way). Returns the run,
+        its outcome and the published evidence."""
+        from . import graph_execute as X  # graph_execute builds on this module
+
+        s, inv = self.invoke_hook(owner, hook)
+        pr = T.ProcRun(s["process"], inv["run"], self.pl._ns(s["process"]))
+        X.Driver(self.pl, Path(workspace), agent).drive(
+            pr,
+            params=lambda show: self.hook_params(s, show),
+            extra={"owner": owner, "hook": hook, "params": {"run": s["params"], "task": {}}},
+            agent_actor="hook-agent",
+        )
+        return self.finish_hook(s, inv)
 
     def _publish(self, s: dict, pr: T.ProcRun, outcome: dict) -> dict:
         d = self.pl._disp(P.MOMOTRON)

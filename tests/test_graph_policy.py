@@ -206,7 +206,7 @@ def test_selected_hooks_run_distinctly_and_a_failed_hook_blocks_only_its_owner(s
     assert pol.close("e1")["closed"] is True
 
 
-def test_plan_selection_overrides_defaults_must_conflicts_and_stale_seals(setup, tmp_path):
+def test_plan_selection_overrides_defaults_must_conflicts_and_stale_seals(setup, workspace, tmp_path):
     pl, pol = setup(
         plan_text(e2=':hooks {:docs-sync "exclude"}', e3=':hooks {:adr-sync "exclude"}'),
         policy(rule("adr-required", "adr-sync", "must"), rule("docs-default", "docs-sync", "should")),
@@ -248,9 +248,36 @@ def test_plan_selection_overrides_defaults_must_conflicts_and_stale_seals(setup,
     gens = pl.status()["validation"]
     assert [(g["hook_generation"], g["status"]) for g in gens] == [(1, "accepted"), (2, "accepted")]
     assert pl.validated_subject() == r2["digest"]
-    with pytest.raises(MomoError) as ei:  # execution of r2 needs its own store mount (execute item)
+    with pytest.raises(MomoError) as ei:  # execution of r2 needs its own store mount
         pol.seal()
     assert ei.value.code == "plan-not-mounted"
+    # mount the validated revision (a new mount name: pim never rebinds one, ADR 0015), then seal
+    m = pol.mount_revision()["mount"]
+    assert (m["name"], m["digest"], m["previous"]) == ("plan-r2", r2["digest"], "plan")
+    assert pol.mount_revision()["existing"] is True
+    sealed = pol.seal()["sealed"]
+    assert {s["plan"] for s in sealed} == {"plan-r2"}
+    old_ids = {
+        n["id"] for n in pl._h(pol.plan_ns).node_list()["nodes"] if "pim-mount:plan@" in str(n["labels"])
+    }
+    assert not old_ids & {s["owner_id"] for s in sealed}  # the seals bind the new mount's owners
+    with pytest.raises(MomoError) as ei:  # the first resolution's seal is stale
+        pol.seal(1)
+    assert ei.value.code == "stale-seal"
+    # and the revised plan executes on its mount
+    from momotron_lib import graph_execute as X
+    from test_graph_execute import Worker
+
+    out = X.Controller(pl, workspace, Worker()).run_loop()
+    assert out["result"] == "completed", out
+    assert pol.exec_mount()["name"] == "plan-r2" and set(out["closed"]) == {
+        "e1",
+        "e2",
+        "e3",
+        "t1",
+        "t2",
+        "t3",
+    }
 
 
 def test_cli_policy_resolve_and_why(setup, tmp_path):
@@ -265,3 +292,12 @@ def test_cli_policy_resolve_and_why(setup, tmp_path):
     }
     code, out = _cli(tmp_path, pl, "policy-seal")
     assert code == 2 and out["error"]["code"] == "plan-not-validated"
+
+
+def test_select_alias_matches_exactly_as_a_string_or_a_list():
+    node = {"alias": "e", "kind": "epic", "props": {}}
+    assert Y.Policy._matches({"alias": "e1"}, node) is False  # no substring match
+    assert Y.Policy._matches({"alias": ["e1", "e2"]}, node) is False
+    assert Y.Policy._matches({"alias": "e"}, node) is True
+    assert Y.Policy._matches({"alias": ["x", "e"], "kind": "epic"}, node) is True
+    assert Y.Policy._matches({"alias": "e", "kind": "task"}, node) is False

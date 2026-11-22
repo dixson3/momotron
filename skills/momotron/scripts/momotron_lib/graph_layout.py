@@ -87,7 +87,14 @@ PLANNING_FILE = "planning.edn"
 PLANNING_MOUNT = "planning"
 #: Native buffer pool of owners Momotron starts (override: MOMOTRON_PIM_BUFFER_POOL_BYTES).
 OWNER_BUFFER_POOL_BYTES = 512 * 1024 * 1024
-BUNDLED_PROCESSES = ("plan-validation", "plan-research", "plan-experiment", "plan-adr-sync", "plan-docs-sync")
+BUNDLED_PROCESSES = (
+    "plan-validation",
+    "plan-research",
+    "plan-experiment",
+    "plan-adr-sync",
+    "plan-docs-sync",
+    "plan-task",
+)
 
 
 # --------------------------------------------------------------------------- helpers

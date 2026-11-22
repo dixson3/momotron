@@ -1,0 +1,368 @@
+# Copyright (c) 2026 James Dixson (dixson3). MIT License.
+"""momotron-graph-runtime `execute`: a controller drives validated plans through a worker,
+sealed completion hooks and guarded closes; decision gates, controller restarts, duplicate
+worker replies and a disconnected observer. Real pim binding; workers are test doubles or a
+fake acpx executable on PATH."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from momotron_lib import graph_execute as X
+from momotron_lib import graph_layout as G
+from momotron_lib import graph_planning as P
+from momotron_lib.errors import MomoError
+from test_graph_layout import ENTRY, _env, no_leaked_owners  # noqa: F401 - owner hygiene
+from test_graph_planning import AGENTS, drive
+from test_graph_policy import policy, rule
+
+pytestmark = pytest.mark.pim
+
+FIX = Path(__file__).parent / "fixtures"
+
+PLAN = """(pim {:format :pim/document :version 1 :role :definition :id "exec-plan"}
+  (namespace work {:app issue}
+    (epic e1 {:title "Storage engine" :hooks {:docs-sync "include"}})
+    (epic e2 {:title "Query API"})
+    (epic e3 {:title "Reporting"})
+    (issue t1 {:title "Write the engine" :acceptance "engine.txt exists"})
+    (issue t2 {:title "Write the API" :acceptance "api.txt exists"})
+    (issue t3 {:title "Write reports"})
+    (contains c1 e1 t1) (contains c2 e2 t2) (contains c3 e3 t3)
+    (depends-on d1 e3 e1)))
+"""
+
+
+@pytest.fixture
+def workspace(tmp_path) -> Path:
+    ws = tmp_path / "target repo"
+    (ws / "docs" / "adr").mkdir(parents=True)
+    (ws / "docs" / "guides").mkdir(parents=True)
+    (ws / "docs/adr/0001-first.md").write_text("# 0001 First\n\nStatus: accepted\n")
+    (ws / "docs/adr/README.md").write_text("# ADRs\n\n- [0001](0001-first.md)\n")
+    (ws / "docs/guides/INDEX.md").write_text("# Guides\n\n- [Start](start.md)\n")
+    (ws / "docs/guides/start.md").write_text("# Start\n")
+    return ws
+
+
+EPIC_ADR = rule("adr-epics", "adr-sync", "should")
+DOCS_MAY = rule("docs-optional", "docs-sync", "may")
+
+
+@pytest.fixture
+def setup(pim_binding, tmp_path):
+    made = []
+
+    def make(text=PLAN, pol=None):
+        project = tmp_path / "exec project"
+        (project / ".momotron").mkdir(parents=True, exist_ok=True)
+        (project / ".momotron" / "policy.json").write_text(json.dumps(pol or policy(EPIC_ADR, DOCS_MAY)))
+        pd = G.create_plan(project, "exec")
+        pd.plan_file.write_text(text)
+        run = pd.run(G.start(pd, pim_binding)["run_id"])
+        cm = G.open_store(pim_binding, run.plan, run.store_dir)
+        made.append(cm)
+        pl = P.Planner(run, pim_binding, cm.__enter__())
+        assert drive(pl, AGENTS)["state"] == "validated"
+        return pl
+
+    yield make
+    for cm in made:
+        cm.__exit__(None, None, None)
+
+
+class Worker:
+    """A worker double: writes `<owner>.txt` into the workspace and reports it as an artifact;
+    hook packets get an evidenced no-change; `fail` owners report failure."""
+
+    def __init__(self, fail=()):
+        self.fail = set(fail)
+        self.seen: list[tuple] = []
+
+    def __call__(self, packet):
+        owner = packet["owner"]
+        self.seen.append((owner, packet.get("hook") or "work", packet["attempt"]))
+        if packet.get("hook"):
+            return {
+                "status": "succeeded",
+                "outputs": {
+                    "route": "no-change",
+                    "decision": "nothing to record",
+                    "evidence": [f"read {owner}"],
+                },
+            }
+        if owner in self.fail:
+            return {"status": "failed", "summary": f"cannot do {owner}"}
+        ws = Path(packet["workspace"])
+        (ws / f"{owner}.txt").write_text(f"{packet['issue']['title']}\n")
+        return {
+            "status": "succeeded",
+            "summary": f"did {owner}",
+            "outputs": {"summary": f"did {owner}", "artifacts": [f"{owner}.txt"]},
+        }
+
+
+def one_result_per_attempt(ctl: X.Controller) -> list[dict]:
+    """Every attempt of every run, read from pim: unique ids, one terminal result each, and the
+    accepted digest equals the persisted one."""
+    atts = ctl.attempts()
+    ids = [a["attempt"] for a in atts]
+    assert len(ids) == len(set(ids)), ids
+    for a in atts:
+        assert a["status"] in ("succeeded", "failed"), a
+        if a["occurrence_kind"] != "task":
+            continue  # gateways are routed by pim, not results
+        pending = ctl.run.path / "attempts" / a["attempt"] / "pending.json"
+        doc = json.loads(pending.read_text())
+        if a["status"] == "succeeded":
+            accepted = ctl.pl.pim.result_digest("complete", a.get("outputs") or {}, a.get("result"))
+        else:
+            accepted = ctl.pl.pim.result_digest("fail", reason=a.get("reason"))
+        assert accepted == doc["result_sha256"], a  # pim holds exactly the persisted result
+        assert json.loads((pending.parent / "ack.json").read_text())["kind"] == doc["kind"]
+    return atts
+
+
+def test_runs_to_completion_without_routine_approvals(setup, workspace):
+    pl = setup()
+    w = Worker()
+    ctl = X.Controller(pl, workspace, w)
+    out = ctl.run_loop()
+    assert out["result"] == "completed", out
+    assert out["interventions"] == [] and out["paused"] == {}
+    assert sorted(out["closed"]) == ["e1", "e2", "e3", "t1", "t2", "t3"]
+    assert (workspace / "t1.txt").is_file() and (workspace / "t3.txt").is_file()
+    # hooks ran where sealed: adr on every epic, docs on e1 only, each its own run
+    hooks = sorted((o, h) for o, h, _ in w.seen if h != "work")
+    assert hooks == [("e1", "adr-sync"), ("e1", "docs-sync"), ("e2", "adr-sync"), ("e3", "adr-sync")]
+    ev = sorted(
+        p.relative_to(ctl.run.path / "artifacts" / "hooks").parts[:2]
+        for p in (ctl.run.path / "artifacts" / "hooks").rglob("evidence.json")
+    )
+    assert ev == [("adr-sync", "e1"), ("adr-sync", "e2"), ("adr-sync", "e3"), ("docs-sync", "e1")]
+    atts = one_result_per_attempt(ctl)
+    work = [a for a in atts if a["hook"] == "work"]
+    assert sorted(a["owner"] for a in work) == ["t1", "t2", "t3"]
+    # the artifact is verified and part of the accepted result
+    t1 = next(a for a in work if a["owner"] == "t1")
+    res = json.loads((ctl.run.path / "attempts" / t1["attempt"] / "pending.json").read_text())
+    assert res["result"]["artifacts"] == {"t1.txt": G.sha256_file(workspace / "t1.txt")}
+    ctl_doc = json.loads((ctl.run.path / X.CONTROLLER_FILE).read_text())
+    assert ctl_doc["lease"] is None and ctl_doc["phase"] == "completed"
+
+
+GATE = {"id": "start-api", "select": {"alias": "t2"}, "at": "start", "question": "Start the API work?"}
+
+
+def test_a_configured_decision_gate_pauses_only_its_branch(setup, workspace):
+    pl = setup(pol={**policy(EPIC_ADR, DOCS_MAY), "gates": [GATE]})
+    w = Worker()
+    out = X.Controller(pl, workspace, w).run_loop()
+    assert out["result"] == "blocked-human"
+    # unrelated work proceeded (e1 and its dependent e3 closed); only t2's branch waits
+    assert out["closed"] == ["e1", "e3", "t1", "t3"] and out["open"] == ["e2", "t2"]
+    assert list(out["paused"]) == ["t2"] and "t2" not in {o for o, _, _ in w.seen}
+    iv = next(i for i in out["interventions"] if i["hook"] == X.GATE_HOOK)
+    assert (iv["owner"], iv["generation"], iv["options"]) == ("t2", 1, ["approve", "reject"])
+    assert iv["reason"] == "Start the API work?"
+    # persisted before waiting: a second controller sees the same request, not a new one
+    again = X.Controller(pl, workspace, w).run_loop()
+    assert [i["request_id"] for i in again["interventions"]] == [iv["request_id"]]
+    with pytest.raises(MomoError) as ei:
+        pl.answer(iv["request_id"], iv["generation"] + 1, "approve", "operator")
+    assert ei.value.code == "stale-generation"
+    pl.answer(iv["request_id"], iv["generation"], "approve", "operator", "go")
+    done = X.Controller(pl, workspace, w).run_loop()
+    assert done["result"] == "completed" and done["interventions"] == []
+    assert ("t2", "work") in {(o, h) for o, h, _ in w.seen}
+    one_result_per_attempt(X.Controller(pl, workspace, w))
+
+
+def test_exhausted_work_pauses_its_owner_and_retry_resumes(setup, workspace):
+    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
+    w = Worker(fail={"t2"})
+    out = X.Controller(pl, workspace, w).run_loop()
+    assert out["result"] == "blocked-human" and out["open"] == ["e2", "t2"]
+    iv = next(i for i in out["interventions"] if i["hook"] == X.EXHAUSTED_HOOK)
+    assert iv["owner"] == "t2" and "exhausted" in iv["reason"] and iv["generation"] == 1
+    w.fail.clear()
+    pl.answer(iv["request_id"], 1, "retry", "operator")
+    done = X.Controller(pl, workspace, w).run_loop()
+    assert done["result"] == "completed"
+    work = [a for a in one_result_per_attempt(X.Controller(pl, workspace, w)) if a["owner"] == "t2"]
+    assert [(a["invocation_attempt"], a["status"]) for a in work] == [
+        (1, "failed"),
+        (1, "failed"),
+        (2, "succeeded"),
+    ]
+
+
+def test_a_duplicate_worker_reply_is_one_accepted_result(setup, workspace):
+    pl = setup(pol=policy(DOCS_MAY))
+    replies = {}
+
+    def worker(packet):
+        replies[packet["owner"]] = (packet["attempt"], Worker()(packet))
+        return replies[packet["owner"]][1]
+
+    assert X.Controller(pl, workspace, worker).run_loop()["result"] == "completed"
+    attempt, reply = replies["t1"]
+    again = X.accept_reply(pl, attempt, json.loads(json.dumps(reply)))
+    assert again["replayed"] is True
+    ack = json.loads((pl.run.path / "attempts" / attempt / "ack.json").read_text())
+    assert ack["replayed"] is False and ack["replays"] == 1
+    with pytest.raises(MomoError) as ei:  # a different reply for the accepted attempt
+        X.accept_reply(pl, attempt, {**reply, "summary": "something else"})
+    assert ei.value.code == "pim-result-conflict"
+    pending = json.loads((pl.run.path / "attempts" / attempt / "pending.json").read_text())
+    assert pending["result"]["summary"] == "did t1"  # the persisted result is untouched
+    atts = one_result_per_attempt(X.Controller(pl, workspace, worker))
+    assert [a["status"] for a in atts if a["owner"] == "t1"] == ["succeeded"]
+    with pytest.raises(MomoError) as ei:
+        X.accept_reply(pl, "0" * 64, reply)
+    assert ei.value.code == "unknown-attempt"
+
+
+# ------------------------------------------------------------ CLI, acpx sessions, restarts
+
+
+@pytest.fixture
+def fake_acpx(tmp_path, monkeypatch):
+    from test_adapters import make_exe
+
+    bin_dir = tmp_path / "bin"
+    make_exe(bin_dir, "acpx", FIX / "fake_acpx_graph.py")
+    log = tmp_path / "acpx.log"
+    return {"bin": bin_dir, "log": log, "db": Path(str(log) + ".db.json")}
+
+
+def _x(tmp_path, pl, fake, verb, *args, env=None):
+    site = Path(pl.pim.__file__).resolve().parents[1]
+    e = _env(tmp_path, site)
+    e["PATH"] = f"{fake['bin']}{os.pathsep}{e['PATH']}"
+    e["FAKE_ACPX_LOG"] = str(fake["log"])
+    e.update(env or {})
+    p = subprocess.run(
+        [
+            sys.executable,
+            str(ENTRY),
+            "graph",
+            verb,
+            str(pl.run.plan.path),
+            "--run",
+            pl.run.run_id,
+            *map(str, args),
+        ],
+        capture_output=True,
+        text=True,
+        env=e,
+        cwd=str(tmp_path),
+        timeout=600,
+    )
+    try:
+        return p.returncode, json.loads(p.stdout)
+    except ValueError:
+        return p.returncode, {"stdout": p.stdout[-2000:], "stderr": p.stderr[-2000:]}
+
+
+def test_disconnected_observer_recovers_the_question_and_sessions_are_distinct(
+    setup, workspace, tmp_path, fake_acpx
+):
+    pl = setup(pol={**policy(EPIC_ADR, DOCS_MAY), "gates": [GATE]})
+    ws = ("--workspace", workspace)
+    code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws)
+    assert code == 11 and out["result"] == "blocked-human", out
+    # no observer was running; a new observer process reads the persisted question
+    code, seen = _x(tmp_path, pl, fake_acpx, "observe")
+    assert (
+        code == 11
+        and seen["controller"]["health"] == "stopped"
+        and seen["controller"]["phase"] == "blocked-human"
+    )
+    iv = next(i for i in seen["interventions"] if i["hook"] == X.GATE_HOOK)
+    assert iv["owner"] == "t2" and seen["graph"]["t2"]["closed"] is False and seen["graph"]["e1"]["closed"]
+    code, ans = _x(
+        tmp_path,
+        pl,
+        fake_acpx,
+        "answer",
+        "--request",
+        iv["request_id"],
+        "--generation",
+        iv["generation"],
+        "--choice",
+        "approve",
+        "--actor",
+        "operator",
+    )
+    assert code == 0, ans
+    code, done = _x(tmp_path, pl, fake_acpx, "execute", *ws)
+    assert code == 0 and done["result"] == "completed", done
+    code, seen = _x(tmp_path, pl, fake_acpx, "observe")
+    assert code == 0 and seen["interventions"] == [] and all(g["closed"] for g in seen["graph"].values())
+
+    # distinct, persistent, named controller and worker sessions of this plan run, with receipts
+    names = seen["sessions"]
+    assert names["controller"] != names["worker"]
+    assert all(pl.run.run_id in n and n.startswith("momo-exec-") for n in names.values())
+    recs = {r: json.loads((pl.run.path / "sessions" / f"{r}.json").read_text()) for r in X.ROLES}
+    assert {r: rec["session_name"] for r, rec in recs.items()} == names
+    assert all(
+        rec["native"]["acpx_record_id"] and rec["reused"] for rec in recs.values()
+    )  # reused on restart
+    db = json.loads(fake_acpx["db"].read_text())
+    assert len(db["sessions"]) == 2  # created once each across both controller processes
+    assert {p["session"] for p in db["prompts"]} == {names["worker"]}  # only the worker is prompted
+    one_result_per_attempt(X.Controller(pl, workspace, Worker()))
+
+
+def test_a_controller_restart_resumes_with_the_same_attempts(setup, workspace, tmp_path, fake_acpx):
+    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
+    ws = ("--workspace", workspace)
+    attempts = pl.run.path / "attempts"
+
+    def crash(spec):
+        before = {p.name for p in attempts.iterdir()}
+        code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws, env={X.CRASH_ENV: spec})
+        assert code == 70, out
+        return {p.name for p in attempts.iterdir()} - before
+
+    # 1. killed after claiming t1's step, before anything was submitted
+    crash("after-claim:do:t1")
+    ctl = X.Controller(pl, workspace, Worker())
+    t1 = [a for a in ctl.attempts() if a["owner"] == "t1"]
+    assert [(a["status"], a["actor"]) for a in t1] == [("running", "worker")]
+    claimed = t1[0]["attempt"]
+    # 2. killed after pim accepted t2's result, before the acknowledgement was recorded
+    new = crash("after-submit:do:t2")
+    t2_attempt = next(
+        a
+        for a in new
+        if (attempts / a / "pending.json").is_file()
+        and json.loads((attempts / a / "packet.json").read_text())["owner"] == "t2"
+    )
+    assert not (attempts / t2_attempt / "ack.json").exists()
+    # 3. killed after claiming a tool step of e1's ADR hook
+    crash("after-claim:verify:e1")
+
+    code, done = _x(tmp_path, pl, fake_acpx, "execute", *ws)
+    assert code == 0 and done["result"] == "completed", done
+    atts = one_result_per_attempt(X.Controller(pl, workspace, Worker()))
+    by = {}
+    for a in atts:
+        by.setdefault((a["owner"], a["hook"], a["element"].rsplit("/", 1)[-1]), []).append(a)
+    # the same attempt ids were resumed: one attempt per step, no double application
+    assert [a["attempt"] for a in by[("t1", "work", "do")]] == [claimed]
+    assert [a["attempt"] for a in by[("t2", "work", "do")]] == [t2_attempt]
+    assert len(by[("e1", "adr-sync", "verify")]) == 1
+    assert all(len(v) == 1 for v in by.values()), {k: len(v) for k, v in by.items()}
+    # the lost acknowledgement was settled by an identical re-send that pim replayed
+    assert json.loads((attempts / t2_attempt / "ack.json").read_text())["replayed"] is True
+    assert done["settled"] == []  # the next controller (killed in step 3) had already settled it
+    ctl_doc = json.loads((pl.run.path / X.CONTROLLER_FILE).read_text())
+    assert ctl_doc["restarts"] == 3 and ctl_doc["token"] == 4

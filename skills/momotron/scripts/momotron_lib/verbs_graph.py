@@ -28,6 +28,11 @@ PLANNING = (
     "policy-resolve",
     "policy-why",
     "policy-seal",
+    "mount",
+    "execute",
+    "observe",
+    "worker-reply",
+    "sessions",
 )
 ACTIONS = ("binding", "list", "new", "validate", "start", "resume", "rerun", "show", *PLANNING)
 NEEDS_PLAN = ("new", "validate", "start", "resume", "rerun", "show", *PLANNING)
@@ -76,6 +81,13 @@ def _args(p):
     p.add_argument("--name", help="research/experiment: distinguishes several runs for one revision")
     p.add_argument("--policy", help="policy-resolve: the policy file (default: .momotron/policy.json)")
     p.add_argument("--resolution", type=int, help="policy-seal: the resolution to seal (default: latest)")
+    p.add_argument(
+        "--workspace", help="execute: the target checkout tools and the worker work in (default: project)"
+    )
+    p.add_argument("--max-steps", type=int, default=500, help="execute: bound on controller steps")
+    p.add_argument("--acpx-agent", default="claude", help="execute/sessions: the acpx agent of the sessions")
+    p.add_argument("--timeout", type=int, default=1800, help="execute: seconds per worker prompt")
+    p.add_argument("--owner", help="execute: the controller's lease owner name (default: random)")
 
 
 def _pairs(items: list[str]) -> dict[str, str]:
@@ -198,7 +210,34 @@ def _planning(args, pd, pim) -> dict:
                 out = pol.why()
             else:
                 out = pol.seal(args.resolution)
+        elif a in ("mount", "execute", "observe", "worker-reply", "sessions"):
+            out = _execution(args, pd, run, pl)
         else:
             out = pl.provenance()
     out.setdefault("result", "ok")
     return {**out, "plan": pd.name, "run_id": run.run_id, "manifest_sha256": caps["manifest_sha256"]}
+
+
+def _execution(args, pd, run, pl) -> dict:
+    """Execution verbs: the controller loop, the observer, worker replies, revision mounts."""
+    from . import graph_execute as X
+    from . import graph_policy as Y
+
+    a = args.action
+    if a == "mount":
+        return Y.Policy(pl).mount_revision()
+    if a == "observe":
+        return X.observe(pl)
+    if a == "worker-reply":
+        if not args.attempt:
+            raise MomoError("usage", "worker-reply needs --attempt")
+        path = args.result or (run.path / "attempts" / args.attempt / "result.json")
+        return {"result": "ok", **X.accept_reply(pl, args.attempt, _read_json(path, "result"))}
+    workspace = Path(args.workspace) if args.workspace else pd.path.parents[2]
+    sessions = X.Sessions(run, agent=args.acpx_agent, cwd=workspace)
+    if a == "sessions":
+        return {"result": "ok", "sessions": {r: sessions.ensure(r) for r in X.ROLES}}
+    ctl = X.Controller(
+        pl, workspace, X.AcpxWorker(sessions, args.timeout), owner=args.owner, sessions=sessions
+    )
+    return ctl.run_loop(args.max_steps)

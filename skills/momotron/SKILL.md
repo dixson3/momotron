@@ -230,6 +230,15 @@ Completion hooks come from `.momotron/policy.json` and the plan's `:hooks` selec
 omitted), `$MOMO graph policy-seal <plan>` after validation. A policy conflict with a `must` rule is
 an operator intervention; never drop a sealed hook to get an epic closed.
 
+Execution: `$MOMO graph execute <plan> --workspace <checkout>` is the controller (the only
+execution decision maker). It mounts the validated revision, resolves and seals the policy, then
+drives leaf tasks, their completion hooks and guarded closes, prompting the run's named acpx
+worker session with one attempt packet at a time. As the foreground observer use
+`$MOMO graph observe <plan>` (controller heartbeat, graph state, open requests) and relay
+decision gates and exhausted work to the operator; only the operator answers
+(`$MOMO graph answer … --choice approve|reject|retry|stop --actor <name>`). After a crash, just
+run `execute` again: it resumes the same attempts. As the worker, answer only from the packet.
+
 Process steps of a graph run name a bundled tool (`skills/momotron/tools/registry.json`) or an
 agent role. Tool ids, arguments and digests are verified before anything runs; write tools are
 idempotent by operation key. As an agent step, answer only from the attempt packet and return

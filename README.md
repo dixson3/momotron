@@ -296,6 +296,12 @@ momotron graph rerun my-plan     # explicit: a fresh run id and store
 Process tasks run bundled, digest-pinned tools (`skills/momotron/tools/`) or agent roles, and
 report each attempt to pim with its attempt id and result digest.
 
+```bash
+momotron graph execute my-plan --workspace ../checkout   # controller: leaf work, hooks, guarded closes
+momotron graph observe my-plan                           # heartbeat, graph state, open requests
+momotron graph answer my-plan --request R --generation 1 --choice approve --actor me
+```
+
 These verbs do not change the YAML default. See [docs/graph-runtime.md](docs/graph-runtime.md).
 
 ## Limitations

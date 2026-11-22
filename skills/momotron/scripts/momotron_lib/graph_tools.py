@@ -346,15 +346,15 @@ class Dispatcher:
         node = self._call("node-show", self._h(pr.namespace).node_show, {"id": row["element_id"]})["node"]
         props = node.get("props") or {}
         ex = props.get("executor") or {}
-        kind = ex.get("kind")
+        kind = ex.get("kind") if isinstance(ex, dict) else None
+        if kind not in ("tool", "agent"):  # validated before the step exists (malformed executor)
+            raise MomoError(
+                "executor-unsupported", f"{row['element']}: executor kind {kind!r} is not tool or agent"
+            )
         step = Step(pr, row["occurrence"], row["element"], kind, props)
         if kind == "tool":
             step.call = self._tool_call(
                 ex.get("tool"), ex.get("args") or {}, ex.get("limits"), row["element"]
-            )
-        elif kind != "agent":
-            raise MomoError(
-                "executor-unsupported", f"{row['element']}: executor kind {kind!r} is not tool or agent"
             )
         for i, chk in enumerate(props.get("checks") or []):
             if not isinstance(chk, dict) or "tool" not in chk:
