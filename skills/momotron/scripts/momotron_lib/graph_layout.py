@@ -586,6 +586,13 @@ def _pin_processes(plan_nodes: list[dict], inputs: Path, cfg, process_dirs: dict
     return out
 
 
+def _pin_tools(inputs: Path) -> dict:
+    """Copy Momotron's bundled tool registry and scripts into ``inputs/tools/`` with digests."""
+    from . import graph_tools  # graph_tools builds on this module
+
+    return graph_tools.pin_tools(inputs)
+
+
 # ------------------------------------------------------------------- operations
 
 
@@ -666,6 +673,7 @@ def start(
                 "mount_sha256": mounted["sha256"],
             },
             "processes": processes,
+            "bundled_tools": _pin_tools(inputs),
             "guidance": guidance_entries,
             "policy": {"status": "snapshot-only", "note": "hook resolution is the policy item"},
             "tools": _tool_versions(pim, caps),

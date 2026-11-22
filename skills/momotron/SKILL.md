@@ -219,6 +219,11 @@ Never start a second run to "continue": resume reopens the same store; a rerun i
 operator decision. A `pim-capabilities-unsupported` error names what the installed pim lacks —
 report it; do not work around it. See `docs/graph-runtime.md` in the Momotron repository.
 
+Process steps of a graph run name a bundled tool (`skills/momotron/tools/registry.json`) or an
+agent role. Tool ids, arguments and digests are verified before anything runs; write tools are
+idempotent by operation key. As an agent step, answer only from the attempt packet and return
+`{"status", "summary", "outputs"}` matching its `accepts` shape; a malformed result fails the attempt.
+
 ## Do not
 
 - edit the ledger, other attempts, `processes/`, `planning/` or the live `plan.yaml` /

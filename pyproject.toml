@@ -37,6 +37,7 @@ packages = ["skills/momotron/scripts/momotron_lib"]
 "skills/momotron/assets" = "momotron_lib/_skill/assets"
 "skills/momotron/examples" = "momotron_lib/_skill/examples"
 "skills/momotron/references" = "momotron_lib/_skill/references"
+"skills/momotron/tools" = "momotron_lib/_skill/tools"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

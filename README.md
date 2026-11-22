@@ -293,6 +293,9 @@ momotron graph resume my-plan    # reopen the same store
 momotron graph rerun my-plan     # explicit: a fresh run id and store
 ```
 
+Process tasks run bundled, digest-pinned tools (`skills/momotron/tools/`) or agent roles, and
+report each attempt to pim with its attempt id and result digest.
+
 These verbs do not change the YAML default. See [docs/graph-runtime.md](docs/graph-runtime.md).
 
 ## Limitations

@@ -18,9 +18,10 @@ installed pim release that serves contract `pim-plan-contract` v1 (see
   revisions/<digest>.edn     every validated revision, named by its pim semantic sha256
   runs/<run-id>/             <run-id> is <UTC date>-<NN>, e.g. 20261122-01
     run.json                 run record, written last (a run without it is never reopened)
-    inputs/                  plan.edn, processes/<id>/ (roles, scripts), guidance/, manifest.json
+    inputs/                  plan.edn, processes/<id>/ (roles, scripts), tools/, guidance/, manifest.json
     store/                   the run's single Ladybug store, ladybug:runs/<run-id>/store
-    attempts/  artifacts/    reserved for execution
+    attempts/<attempt-id>/   packet.json, attempt.json, stdout/stderr, ack.json (see Steps)
+    artifacts/               reserved for execution
 ```
 
 Relative `file:` and `ladybug:` DSNs resolve against the plan directory, never the current
@@ -59,7 +60,8 @@ directory, and `run.json` records them relative, so the plan directory carries i
    `--guidance` are copied into `inputs/guidance/` with their source path, repository, Git
    revision, sha256 and rationale. Policy resolution is a later item; the snapshot is its input.
 4. **Pin.** `inputs/manifest.json` records the plan digest and source sha256, mount digests,
-   app hashes, per-file process and role digests, the guidance snapshot, and tool versions: the
+   app hashes, per-file process and role digests, the bundled tool registry and script digests
+   (`bundled_tools`), the guidance snapshot, and tool versions: the
    pim contract, manifest sha256, source revision, binding file, native library and owner
    sha256, the Momotron version and Git revision, and Python. `run.json` records the store DSN
    and its `store_uuid`, the plan digest and the manifest's own sha256, and is published last.
@@ -79,6 +81,74 @@ pinned plan revision; `--revision current` uses the edited `plan.edn` and a dige
 validated revision. `run.json` records `rerun_of` (`run_id`, `plan_digest`, `store_uuid` of the
 source). Earlier runs and stores are left untouched.
 
+## Steps: bundled tools and agents
+
+A process task names who does it. The process EDN owns sequencing, routes, repetition
+(`:rework {:max_cycles N}`), roles or instructions, tool ids, arguments and accepted outputs;
+Momotron resolves and runs them ([`graph_tools`](../skills/momotron/scripts/momotron_lib/graph_tools.py)).
+
+```clojure
+(task check  {:executor {:kind :tool :tool "adr-index-check"
+                         :args {:index "docs/adr/README.md" :adr_dir "docs/adr"}
+                         :limits {:timeout 30}}})
+(task record {:executor {:kind :tool :tool "index-entry"
+                         :args {:index "docs/INDEX.md" :key "adrs" :text "{param:summary}"}}
+              :checks [{:name "adr-links" :tool "adr-index-check"
+                        :args {:index "docs/adr/README.md" :adr_dir "docs/adr"}}]})
+(task review {:executor {:kind :agent :role "agents/reviewer.md"}
+              :accepts {:verdict {:type :string :required true}}})
+```
+
+**Registry.** Tool ids resolve only against Momotron's bundled registry,
+[`skills/momotron/tools/registry.json`](../skills/momotron/tools/registry.json): per tool, a
+PEP 723 script, version, mode (`read-only` or `write`), typed arguments (`path`, `string`,
+`integer`, `boolean`), an `argv` template, the accepted output shape, limits (`timeout`,
+`max_output_bytes`) and, for write tools, a postcondition flag. Bundled tools:
+
+| Tool | Mode | Does |
+| :-- | :-- | :-- |
+| `adr-index-check` | read-only | every `NNNN-*.md` ADR is titled and linked from the index; every relative index link resolves |
+| `index-entry` | write | ensures one `- <key>: <text> <!-- op:<operation-key> -->` line in an index file; `--check` is its postcondition |
+
+**Before anything runs.** An unknown tool id (`tool-unknown`), an undeclared, missing or
+mistyped argument, or a path outside the workspace (`tool-args-invalid`), and a registry entry,
+bundled script or pinned copy whose digest differs from the one pinned at run start
+(`tool-digest-mismatch`) are refused before the occurrence is claimed. A task's `:limits` can
+only lower the registry's.
+
+**Running.** The pinned copy runs as `uv run --no-project --offline --script SCRIPT ARGV…`
+without a shell, in the workspace, with `path` arguments passed workspace-relative. The script
+prints one JSON object. A timeout, oversized output, non-JSON output or output that does not
+match the declared shape fails the attempt, as does a non-zero exit. `:checks` run read-only
+tools after a successful step; a failed check fails the attempt.
+
+**Write tools.** The operation key is derived from the run, store, process run, element, tool
+and arguments, not the attempt. The postcondition is checked first; if it already holds, the
+edit is not repeated and the attempt records `already-applied` with the same outputs. After an
+apply the postcondition must hold. A retry after a lost acknowledgement therefore changes the
+file once and submits the same result digest.
+
+**Agents.** `agent_packet` writes an attempt-scoped `packet.json` with the pinned role's path,
+sha256 and text (verified against the run inputs) or the inline instructions and their sha256,
+the parameters and the accepted output shape. The returned
+`{"status", "summary", "outputs"}` is validated against `:accepts`; a malformed result fails the
+attempt. Dispatching to a real agent session is a later item.
+
+**Submission.** Every outcome goes to pim with its attempt and `result_sha256`
+(`pim.result_digest`): `run complete` with the outputs and a deterministic result (tool,
+version, script digest, arguments, operation key, check results), or `run fail` with the
+reason. An identical repeat is acknowledged with `replayed: true` and writes nothing. Pim's
+refusals surface as `pim-stale-attempt`, `pim-unknown-attempt`, `pim-result-conflict` and
+`pim-result-digest-mismatch`; Momotron itself refuses to work an attempt that is unknown or
+superseded (`unknown-attempt`, `stale-attempt`). A failed attempt is retried or exhausted by
+pim's rework budget; nothing advances the occurrence except an accepted completion.
+
+**Evidence** in `runs/<run-id>/attempts/<attempt-id>/`: `packet.json`; `attempt.json` (argv,
+exit status, seconds and byte counts of each script run, limits, postcondition before/after,
+operation key, checks, sha256 of every path argument after the step, outputs, result digest);
+`stdout-N.txt` and `stderr-N.txt`; `ack.json` (pim's acknowledgement and `replayed`); and for
+agents `result.json`.
+
 ## Store owners
 
 A Ladybug store is served by a per-store pim owner process. The verbs stop an owner they started
@@ -89,6 +159,6 @@ the binding's own bundled, verified `pim-owner` (`native_identity().owner.path`)
 
 ## Not yet
 
-Execution, attempts, `graph.edn` and `result.edn` export, ACPX sessions, policy hooks and the
+Execution scheduling, `graph.edn` and `result.edn` export, ACPX sessions, policy hooks and the
 switch of defaults are later items of the graph runtime plan. `start` has no lock against two
 concurrent `start` calls on the same plan beyond the exclusive run-directory allocation.

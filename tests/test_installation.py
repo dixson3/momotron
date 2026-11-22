@@ -111,6 +111,9 @@ def test_installed_tree_is_complete_and_independent(installed):
         "processes/planning-with-research/process.yaml",
         "examples/planning-assessed/process.yaml",
         "examples/planning-draft/process.yaml",
+        "tools/registry.json",
+        "tools/scripts/adr_index_check.py",
+        "tools/scripts/index_entry.py",
     ):
         assert (dest / rel).is_file(), rel
     assert not [p for p in dest.rglob("*") if p.is_symlink()]

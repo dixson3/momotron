@@ -1,0 +1,43 @@
+{
+ "schema": "momotron-tool-registry/1",
+ "tools": {
+  "adr-index-check": {
+   "version": "1.0.0",
+   "script": "scripts/adr_index_check.py",
+   "mode": "read-only",
+   "description": "Every ADR is titled and linked from the index; every index link resolves.",
+   "args": {
+    "index": {"type": "path", "required": true, "must_exist": true},
+    "adr_dir": {"type": "path", "required": true, "must_exist": true}
+   },
+   "argv": ["--index", "{index}", "--adr-dir", "{adr_dir}"],
+   "outputs": {
+    "ok": {"type": "boolean", "required": true},
+    "adrs": {"type": "integer", "required": true},
+    "links": {"type": "integer", "required": true},
+    "problems": {"type": "array", "required": true}
+   },
+   "limits": {"timeout": 60, "max_output_bytes": 65536}
+  },
+  "index-entry": {
+   "version": "1.0.0",
+   "script": "scripts/index_entry.py",
+   "mode": "write",
+   "description": "Ensure one index entry line for a key, tagged with the operation key.",
+   "args": {
+    "index": {"type": "path", "required": true},
+    "key": {"type": "string", "required": true},
+    "text": {"type": "string", "required": true}
+   },
+   "argv": ["--index", "{index}", "--key", "{key}", "--text", "{text}", "--operation-key", "{operation_key}"],
+   "postcondition": ["--check"],
+   "outputs": {
+    "index": {"type": "string", "required": true},
+    "key": {"type": "string", "required": true},
+    "entry_sha256": {"type": "string", "required": true},
+    "operation_key": {"type": "string", "required": true}
+   },
+   "limits": {"timeout": 60, "max_output_bytes": 16384}
+  }
+ }
+}
