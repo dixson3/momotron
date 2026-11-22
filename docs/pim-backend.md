@@ -246,7 +246,9 @@ regression evidence.
   operator runs `momotron pim takeover`; for process steps this costs one PIM retry.
 - **Init.** The workspace is built in a hidden sibling directory and renamed into place; a failed
   init leaves nothing and can be retried.
-- **Freeze.** Run `pim freeze` only with every worker stopped and every other `Workspace`
+- **Freeze.** Verify frozen resume with `tests/test_pim_backend.py::test_resume_after_freeze_to_sqlite`
+  before relying on it. With the local native binding, freeze returned both instance IDs but
+  left the expected `plan.db` absent. Run `pim freeze` only with every worker stopped and every other `Workspace`
   handle closed. A handle reads the workspace mode once when opened, so a handle opened before
   the freeze keeps addressing the `*.inst.edn` files. Whether PIM rejects writes to an
   instance after its freeze has not been verified. Freeze is not transactional across

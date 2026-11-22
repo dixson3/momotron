@@ -21,7 +21,7 @@ process diagrams rendered by bpmn-js and UML views rendered by Mermaid, with edi
   the runner enforces checks, budgets, digests and gates before accepting the node. Exit 0
   alone never completes a task. Human decisions require operator authorization; actor labels
   are provenance, not an authentication system.
-- **No Rust, no beads, no database.** Python ≥ 3.12, PyYAML, `uv`.
+- **Default backend.** The YAML runner stores its state in the bundle and requires Python ≥ 3.12 and PyYAML. The optional PIM backend uses a native binding. See [PIM setup](docs/pim-backend.md).
 
 ## Install
 
@@ -152,7 +152,6 @@ attempts are never retried automatically.
   Session names are derived from the bundle identity, so bundles sharing a checkout never
   collide; `adapter status` shows the recorded identity and whether the session is still the
   one recorded.
-- **Herdr** — planned as a future adapter; not supported in this release.
 
 ## Progress, supervision and live trials
 
@@ -284,16 +283,12 @@ supervision remain YAML-only. See [docs/pim-backend.md](docs/pim-backend.md).
 - Only local filesystems for ledgers; no network filesystems or automatic multi-clone merge.
 - Process references are catalog ids, local paths or inline definitions — never URLs.
 - External side effects are not exactly-once: an ambiguous dispatch needs human `recover`.
-- Local acceptance passed **390 tests**, including installation checks, with clean Ruff
-  (2026-11-15). The final independent acceptance passed. The operator skipped the supervised
-  live trial and rollout: live provider efficacy and resilience remain uncertified. See
-  [current validation and limitations](docs/validation/current-state.md) and the historical
-  [bootstrap report](docs/validation/bootstrap.md).
+- The supervised live trial and rollout were skipped. Provider efficacy and resilience remain
+  unverified. See [validation and limitations](docs/validation/current-state.md).
 - Human gates rely on the calling harness honoring operator authorization. Local processes
   with write access can invoke the CLI or alter files; actor strings are not identities verified
   by an authentication service.
-- Planning normally follows a serial workflow. There is no graph patching or database;
-  revisions create bounded new runs rather than graph cycles.
+- The planning workflow uses bounded new runs for revisions.
 - Do not run `freeze` concurrently with claims or gates: source review identified a
   lock-check/replacement race. Other conformance gaps, including progress replay and archived
   handoff evidence, are listed in [current validation](docs/validation/current-state.md).
@@ -311,5 +306,6 @@ uv run pytest
 uv run ruff check .
 ```
 
-The specification is [SPEC.md](SPEC.md); requirement coverage is enforced by
-`tests/test_coverage.py`. MIT License, © 2026 James Dixson.
+See the [architecture decisions](docs/architecture.md) and the [requirement-to-test matrix](docs/requirements-matrix.md).
+
+MIT License, © 2026 James Dixson.

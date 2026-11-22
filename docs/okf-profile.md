@@ -126,10 +126,8 @@ Top-level keys: `schema_version`, `revision`, `plan_id`, `locked_digest`, `appro
 `nodes{id: {state, attempts, selection}}`, `status`), `attempts{}` (keyed by attempt ID with
 `state`, `packet`, `result`, `receipt`, `decision`), `gates{}` and `observations[]`.
 
-Schema 1 ledgers are upgraded on read: `planning: null` and `migrated_from: 1` are added and
-nothing else changes; legacy approvals have no `authority` field and stay bound to their
-recorded digest. New approvals add `authority: designated-gate`, `gate` and, during planning,
-`candidate_revision`.
+Approvals bind to the recorded digest. A designated-gate approval also records
+`authority: designated-gate`, `gate` and, during planning, `candidate_revision`.
 
 `planning` keys: `status` (`active`, `approved`, `rejected`, `stopped`, `candidate-ready`,
 `revision-exhausted`, `cancelled`), `planning_process`, `revision_process`,

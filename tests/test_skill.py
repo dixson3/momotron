@@ -1,4 +1,5 @@
 """Skill guidance and documentation truth (REQ-MOMO-011)."""
+
 import re
 import shlex
 
@@ -25,7 +26,17 @@ def test_skill_frontmatter_is_discoverable():
 
 def test_skill_covers_the_lifecycle_and_uses_only_its_own_runtime():
     text = (SKILL / "SKILL.md").read_text()
-    for heading in ("Start", "Dispatch", "Human", "Review", "Approve", "Execute", "Resume", "Manual", "Customize"):
+    for heading in (
+        "Start",
+        "Dispatch",
+        "Human",
+        "Review",
+        "Approve",
+        "Execute",
+        "Resume",
+        "Manual",
+        "Customize",
+    ):
         assert re.search(rf"^## .*{heading}", text, re.M), heading
     # thin: no hard-coded lifecycle sequence of planning node ids
     assert not re.search(r"planning/(scope|draft|investigate)/", text)
@@ -39,9 +50,14 @@ def test_role_prompts_exist_and_are_referenced():
         assert (SKILL / "agents" / f"{role}.md").is_file(), role
         assert f"agents/{role}.md" in text, role
     # lifecycle prompts live in the process bundles that own them, not at the skill root
-    for rel in ("planning-scope/agents/scoper.md", "planning-investigate/agents/investigator.md",
-                "planning-draft/agents/drafter.md", "planning-revision/agents/reviser.md",
-                "planning-review/agents/red-team.md", "planning-review/agents/reviser.md"):
+    for rel in (
+        "planning-scope/agents/scoper.md",
+        "planning-investigate/agents/investigator.md",
+        "planning-draft/agents/drafter.md",
+        "planning-revision/agents/reviser.md",
+        "planning-review/agents/red-team.md",
+        "planning-review/agents/reviser.md",
+    ):
         assert (SKILL / "processes" / rel).is_file(), rel
     for gone in ("drafter", "reviser", "conformance-reviewer", "red-team-reviewer"):
         assert not (SKILL / "agents" / f"{gone}.md").exists(), gone
@@ -83,13 +99,23 @@ def test_every_documented_command_parses():
 
 def test_readme_documents_install_run_resume_customize_bind_limits():
     text = (ROOT / "README.md").read_text()
-    for needle in ("npx skills add", "uvx --from", "## Running and resuming", "## Customizing processes",
-                   "## Target binding", "## Limitations", "Herdr", "not supported", "MIT"):
+    for needle in (
+        "npx skills add",
+        "uvx --from",
+        "## Running and resuming",
+        "## Customizing processes",
+        "## Target binding",
+        "## Limitations",
+        "`current`",
+        "`command`",
+        "`acpx`",
+        "MIT",
+    ):
         assert needle in text, needle
 
 
 def test_markdown_tables_have_consistent_columns():
-    for doc in [*DOCS, ROOT / "SPEC.md", *sorted((ROOT / "docs").rglob("*.md"))]:
+    for doc in [*DOCS, *sorted((ROOT / "docs").rglob("*.md"))]:
         groups, cur = [], []
         for ln in doc.read_text().splitlines():
             if ln.startswith("|"):

@@ -1,7 +1,6 @@
 # Role: reviewer
 
-Generic review role. The legacy role names `conformance-reviewer` and `red-team-reviewer`
-resolve to this prompt; the node's description says which kind of pass to make.
+Use the node’s description to choose the review pass.
 
 Review the candidate plan in the bundle named by the packet, independently of whoever drafted
 it. Use only the packet and the bundle files.

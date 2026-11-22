@@ -28,5 +28,6 @@ def test_red_team_routes_revise_only_for_blocking_concerns():
 
 def test_policy_is_documented():
     assert "BLOCKING" in (SKILL / "SKILL.md").read_text()
-    assert "**.g1** Review findings are proportionate" in (ROOT / "SPEC.md").read_text()
-    assert "**Proportionate review.**" in (ROOT / "docs" / "architecture.md").read_text()
+    architecture = (ROOT / "docs" / "architecture.md").read_text()
+    for severity in ("BLOCKING", "NONBLOCKING", "DEFERRED"):
+        assert severity in architecture

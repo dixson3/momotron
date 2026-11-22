@@ -1,79 +1,66 @@
-"""Validation evidence and handoff documents (REQ-MOMO-012.d, REQ-MOMO-013)."""
+"""Check that the handoff leads to executable checks and retained acceptance evidence."""
 
+import ast
+import json
 import re
+from urllib.parse import unquote, urlsplit
 
 import pytest
 from conftest import ROOT
 
-
-@pytest.mark.req("REQ-MOMO-012")
-def test_bootstrap_validation_records_commands_versions_counts_and_skips():
-    text = (ROOT / "docs/validation/bootstrap.md").read_text()
-    assert text.startswith("---\ntype: Evidence")
-    for needle in (
-        "uv run pytest",
-        "uv run ruff check .",
-        "npx -y skills@1.8.1 add",
-        "uvx",
-        "Python 3.13",
-        "Python 3.12",
-        "## Skipped or unverified",
-        "acpx",
-        "live",
-    ):
-        assert needle in text, needle
-    assert re.search(r"\b\d{3} passed\b", text)
-    for req in (f"REQ-MOMO-{n:03d}" for n in range(1, 14)):
-        assert req in text, req
+DOCS = ROOT / "docs"
+HANDOFF = DOCS / "handoff.md"
+VALIDATION = DOCS / "validation"
+REPORT = VALIDATION / "current-state.md"
 
 
-@pytest.mark.req("REQ-MOMO-014")
-def test_planning_validation_records_baseline_results_acceptance_and_gaps():
-    text = (ROOT / "docs/validation/configurable-planning.md").read_text()
-    assert text.startswith("---\ntype: Evidence")
-    for needle in (
-        "## Baseline before any edit",
-        "uv run pytest",
-        "uv run ruff check .",
-        "npx -y --package=skills@1.8.1 skills add",
-        "uvx",
-        "Python 3.12",
-        "## Skipped or unverified",
-        "test_planning_lifecycle_through_the_cli",
-    ):
-        assert needle in text, needle
-    assert re.search(r"\b\d{3} passed\b", text)
-    for area in (
-        "Bootstrap",
-        "Configurability",
-        "Isolation",
-        "Publication",
-        "Review",
-        "Authority",
-        "Bounds",
-        "Human input",
-        "Research",
-        "Product safety",
-        "Durability",
-        "Distribution",
-    ):
-        assert re.search(rf"^\| {area} \|", text, re.M), area
+def local_links(document):
+    targets = set()
+    for link in re.findall(r"\[[^\]]*\]\(([^)\s]+)\)", document.read_text()):
+        url = urlsplit(link)
+        if url.path and not url.scheme and not url.netloc:
+            targets.add((document.parent / unquote(url.path)).resolve())
+    return targets
 
 
 @pytest.mark.req("REQ-MOMO-013")
-def test_handoff_reports_revisions_evidence_behaviour_limits_and_authorizations():
-    text = (ROOT / "docs/handoff.md").read_text()
-    assert text.startswith("---\ntype: Handoff")
-    for heading in (
-        "Execution outcome",
-        "Installation state",
-        "Operating the runner",
-        "Remaining work and boundaries",
-        "Historical records",
-    ):
-        assert re.search(rf"^## {heading}", text, re.M), heading
-    assert "origin/main" in text and "yoshiko-flow" in text
-    assert "plan-074-james-dixson-b204eb" in text
-    assert "validation/bootstrap.md" in text
-    assert "validation/configurable-planning.md" in text and "`run`" in text
-    assert "validation/current-state.md" in text and "no authorization" in text
+def test_handoff_links_to_architecture_and_verifiable_evidence():
+    assert {DOCS / "architecture.md", REPORT} <= local_links(HANDOFF)
+    documents = [HANDOFF, *VALIDATION.glob("*.md"), *DOCS.glob("plans/*/plan.md")]
+    for document in documents:
+        for target in local_links(document):
+            assert target.is_file(), f"{document}: missing {target}"
+
+
+@pytest.mark.req("REQ-MOMO-012")
+@pytest.mark.parametrize("document", [VALIDATION / "bootstrap.md", VALIDATION / "configurable-planning.md"])
+def test_validation_commands_reference_existing_tests(document):
+    commands = re.findall(r"^uv run --frozen pytest (.+)$", document.read_text(), re.M)
+    assert commands, document
+    for command in commands:
+        selectors = [word for word in command.split() if word.startswith("tests/")]
+        assert selectors, command
+        for selector in selectors:
+            module, _, name = selector.partition("::")
+            path = ROOT / module
+            assert path.is_file(), selector
+            if name:
+                functions = ast.parse(path.read_text()).body
+                assert any(isinstance(node, ast.FunctionDef) and node.name == name for node in functions), (
+                    selector
+                )
+
+
+@pytest.mark.req("REQ-MOMO-013")
+def test_acceptance_evidence_records_completed_run_and_skipped_live_evaluation():
+    evidence = local_links(REPORT)
+    ledgers = [path for path in evidence if path.name == "state.json"]
+    assert len(ledgers) == 1
+    run = json.loads(ledgers[0].read_text())["runs"]["product"]
+    assert run["status"] == "completed"
+    for task in ("probe-fix", "final-acceptance"):
+        result = ledgers[0].parent / "attempts" / f"product@{task}#1" / "result.json"
+        assert result in evidence
+        assert json.loads(result.read_text())["status"] == run["nodes"][task]["state"] == "succeeded"
+    for task in ("evaluation/evaluate", "evaluation/rollout"):
+        assert run["nodes"][task]["state"] == "skipped"
