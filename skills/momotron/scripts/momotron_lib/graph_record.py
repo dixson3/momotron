@@ -1,0 +1,623 @@
+# Copyright (c) 2026 James Dixson (dixson3). MIT License.
+"""Plan results and replayable provenance (momotron-graph-runtime: ``record``).
+
+Publishing a finished run (``publish``), in this order:
+
+1. **Stop new claims, settle.** Refuse while a controller prompt is running; take the controller
+   lease (``graph_execute.Controller``) for the whole publish and settle every pending
+   submission.
+2. **Terminal outcome.** ``completed`` when every owner of the executing mount is closed, else
+   only an explicit terminal ``exception`` (operator decision, with a reason).
+3. **Evidence.** Credentials are redacted in the run's evidence files (attempt records, logs,
+   prompts, receipts, artifacts) before anything is hashed; each redaction is recorded
+   (path, pattern kind, count, original sha256 — never the value). Worker artifacts that results
+   reference are copied from the workspace into ``artifacts/workspace/`` at their checked digest.
+   The artifact index (``artifacts/index.json``: every file of the run directory except the live
+   store, ``graph.edn``, ``result.edn``, ``archive.json`` and the mutable lease/heartbeat file
+   ``controller.json``, with sha256) is written.
+4. **Graph.** The terminal outcome and the index digest are recorded in the graph (a
+   ``momotron-result`` node in the planning namespace, once).
+5. **Export.** The full journal is exported (``pim graph export``; the binding has no export
+   verb, so the installed CLI is used after checking it serves the binding's manifest) to
+   ``graph.edn`` at a head recorded in ``archive.json``. An interrupted publish exports again and
+   must reach the same terminal head (``head-moved`` otherwise).
+6. **Verify, then publish.** Every indexed file, the export and the graph's evidence refs are
+   verified; ``result.edn`` is written atomically **last**. Its ``file:`` DSNs resolve against
+   its own directory (the run directory); the live store is kept.
+
+``verify`` and ``inspect`` work offline (``offline:graph.edn``, read-only, no owner).
+``restore`` imports the export into a fresh store (``graph import --fork``: a new identity that
+can serve next to the original) and answers the same provenance queries.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import urllib.parse
+from pathlib import Path
+from typing import Any
+
+from . import graph_execute as X
+from . import graph_layout as G
+from . import graph_planning as P
+from . import graph_policy as Y
+from . import graph_tools as T
+from . import ledger as L
+from .errors import MomoError
+
+RESULT_FILE, GRAPH_FILE, ARCHIVE_FILE = "result.edn", "graph.edn", "archive.json"
+INDEX_REL = "artifacts/index.json"
+RESULT_FORMAT, RESULT_VERSION = "momotron-result", 1
+RESULT_LABEL = "momotron-result"
+CRASH_ENV = "MOMOTRON_RECORD_CRASH"  # test fault injection: after-terminal | after-export
+EXCLUDE_TOP = {"store", GRAPH_FILE, RESULT_FILE, ARCHIVE_FILE, "graph.partial.edn", X.CONTROLLER_FILE}
+EVIDENCE_DIRS = ("attempts", "controller", "sessions", "artifacts")
+SECRETS = (
+    ("github-token", re.compile(r"\b(?:ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]{20,}")),
+    ("openai-key", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")),
+    ("anthropic-key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}")),
+    ("aws-access-key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("slack-token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}")),
+    (
+        "private-key",
+        re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
+    ),
+    (
+        "assigned-secret",
+        re.compile(r"(?i)\b(?:api[_-]?key|access[_-]?token|secret|password)\b\s*[:=]\s*[\"']?[^\s\"']{8,}"),
+    ),
+)
+
+
+def _crash(point: str) -> None:
+    if os.environ.get(CRASH_ENV) == point:
+        os._exit(71)
+
+
+def _sha(path: Path) -> str:
+    return T.sha256_file(path)
+
+
+# ------------------------------------------------------------------------------ EDN
+
+
+def edn(value: Any, indent: int = 0) -> str:
+    """A small EDN writer for result.edn (string keys, vectors, maps, scalars)."""
+    pad = " " * (indent + 1)
+    if value is None:
+        return "nil"
+    if value is True:
+        return "true"
+    if value is False:
+        return "false"
+    if isinstance(value, int | float):
+        return json.dumps(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, dict):
+        if not value:
+            return "{}"
+        items = [f"{edn(str(k))} {edn(v, indent + 1)}" for k, v in value.items()]
+        return "{" + ("\n" + pad).join(items) + "}"
+    if isinstance(value, list | tuple):
+        if not value:
+            return "[]"
+        return "[" + ("\n" + pad).join(edn(v, indent + 1) for v in value) + "]"
+    raise TypeError(f"cannot write {type(value).__name__} as EDN")
+
+
+_TOKEN = re.compile(
+    r'\s*(?:,\s*)*("(?:[^"\\]|\\.)*"|[\[\]{}]|nil|true|false|-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)'
+)
+
+
+def read_edn(text: str) -> Any:
+    """Read the EDN subset :func:`edn` writes."""
+    pos = 0
+
+    def nxt() -> str:
+        nonlocal pos
+        m = _TOKEN.match(text, pos)
+        if not m:
+            raise MomoError("archive-invalid", f"result.edn: unreadable EDN at offset {pos}")
+        pos = m.end()
+        return m.group(1)
+
+    def val(tok: str) -> Any:
+        if tok == "{":
+            out = {}
+            while (t := nxt()) != "}":
+                out[val(t)] = val(nxt())
+            return out
+        if tok == "[":
+            items = []
+            while (t := nxt()) != "]":
+                items.append(val(t))
+            return items
+        if tok in ("nil", "true", "false"):
+            return {"nil": None, "true": True, "false": False}[tok]
+        if tok.startswith('"'):
+            return json.loads(tok)
+        return json.loads(tok)
+
+    out = val(nxt())
+    if text[pos:].strip():
+        raise MomoError("archive-invalid", "result.edn: trailing data")
+    return out
+
+
+# ------------------------------------------------------------------------- pim CLI
+
+
+def pim_cli(pim: Any) -> str:
+    """The installed ``pim`` CLI, accepted only if it serves the binding's manifest (export and
+    import have no binding verb)."""
+    exe = shutil.which("pim")
+    if exe is None:
+        raise MomoError("pim-cli-missing", "graph export/import need the installed `pim` CLI on PATH")
+    p = subprocess.run([exe, "--json", "capabilities"], capture_output=True, text=True, timeout=60)
+    try:
+        cli = json.loads(p.stdout)["data"]["sha256"]
+    except (ValueError, KeyError, TypeError):
+        raise MomoError("pim-cli-mismatch", f"`{exe} capabilities` failed: {p.stderr[-300:]}") from None
+    want = pim.capabilities().get("sha256")
+    if cli != want:
+        raise MomoError(
+            "pim-cli-mismatch", f"{exe} serves manifest {cli}, the binding {want}", cli=cli, binding=want
+        )
+    return exe
+
+
+def file_dsn(path: Path) -> str:
+    """A pim file DSN for an absolute path (spaces and reserved characters percent-encoded)."""
+    return "file:" + urllib.parse.quote(str(Path(path).resolve()), safe="/")
+
+
+def _cli(exe: str, *args: str, cwd: Path | None = None) -> dict:
+    p = subprocess.run([exe, "--json", *args], capture_output=True, text=True, timeout=600, cwd=cwd)
+    try:
+        env = json.loads(p.stdout)
+    except ValueError:
+        raise MomoError("pim-cli-failed", f"pim {' '.join(args)}: {p.stderr[-400:]}") from None
+    if not env.get("ok"):
+        raise MomoError("pim-cli-failed", f"pim {' '.join(args)}: {env.get('error')}", pim=env.get("error"))
+    return env["data"]
+
+
+# --------------------------------------------------------------------- redaction
+
+
+def redact_file(path: Path) -> list[dict]:
+    """Replace credentials in one text file in place; returns what was redacted (no values)."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError):
+        return []
+    found = []
+    original = hashlib.sha256(text.encode()).hexdigest()
+    for kind, rx in SECRETS:
+        text, n = rx.subn(f"[REDACTED:{kind}]", text)
+        if n:
+            found.append({"kind": kind, "count": n})
+    if found:
+        L.atomic_write(path, text.encode())
+        return [{"kind": f["kind"], "count": f["count"], "original_sha256": original} for f in found]
+    return []
+
+
+# ------------------------------------------------------------------------ publish
+
+
+class Recorder:
+    """Publish one run of a plan (the live store is open through the planner)."""
+
+    def __init__(self, pl: P.Planner, workspace: Path | None = None):
+        self.pl, self.run = pl, pl.run
+        self.workspace = Path(workspace).resolve() if workspace else None
+        self.pol = Y.Policy(pl)
+
+    def _redact(self) -> list[dict]:
+        out = []
+        for d in EVIDENCE_DIRS:
+            for f in sorted((self.run.path / d).rglob("*")) if (self.run.path / d).is_dir() else []:
+                if f.is_file() and f.name != "index.json":
+                    for r in redact_file(f):
+                        out.append({"path": f.relative_to(self.run.path).as_posix(), **r})
+        return out
+
+    def _snapshot_workspace(self) -> list[dict]:
+        """Copy worker artifacts that accepted results reference into artifacts/workspace/."""
+        out = []
+        for pf in sorted((self.run.path / "attempts").glob("*/pending.json")):
+            pending = json.loads(pf.read_text(encoding="utf-8"))
+            arts = (
+                ((pending.get("result") or {}).get("artifacts"))
+                if pending.get("kind") == "complete"
+                else None
+            )
+            for rel, digest in sorted((arts or {}).items()):
+                dest = self.run.path / "artifacts" / "workspace" / rel
+                entry = {"path": rel, "attempt": pending["attempt"], "sha256": digest}
+                if dest.is_file() and _sha(dest) == digest:
+                    out.append({**entry, "copied": f"artifacts/workspace/{rel}"})
+                    continue
+                src = (self.workspace / rel) if self.workspace else None
+                if src is not None and src.is_file() and _sha(src) == digest:
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(src, dest)
+                    out.append({**entry, "copied": f"artifacts/workspace/{rel}"})
+                else:
+                    out.append({**entry, "copied": None, "note": "changed or missing in the workspace"})
+        return out
+
+    def _index(self) -> list[dict]:
+        files = []
+        for f in sorted(self.run.path.rglob("*")):
+            rel = f.relative_to(self.run.path)
+            if not f.is_file() or rel.parts[0] in EXCLUDE_TOP or rel.as_posix() == INDEX_REL:
+                continue
+            files.append({"dsn": f"file:{rel.as_posix()}", "sha256": _sha(f), "bytes": f.stat().st_size})
+        return files
+
+    def _sessions(self) -> dict:
+        out: dict[str, Any] = {}
+        for role in X.ROLES:
+            rec = X._read(self.run.path / "sessions" / f"{role}.json")
+            if rec:
+                out[role] = {
+                    "name": rec["session_name"],
+                    "acpx_record_id": rec["native"].get("acpx_record_id"),
+                    "acp_session_id": rec["native"].get("acp_session_id"),
+                    "agent_session_id": rec["native"].get("agent_session_id"),
+                    "receipt": f"file:sessions/{role}.json",
+                }
+        pj = self.run.path / "sessions" / "prompts.jsonl"
+        out["prompts"] = {
+            "dsn": "file:sessions/prompts.jsonl" if pj.is_file() else None,
+            "count": len(pj.read_text().splitlines()) if pj.is_file() else 0,
+        }
+        out["controller_prompts"] = sorted(
+            f"file:{p.relative_to(self.run.path).as_posix()}"
+            for p in (self.run.path / "controller").glob("*/receipt.json")
+        )
+        return out
+
+    def terminal_nodes(self) -> list[dict]:
+        return [{"id": n["id"], **(n.get("props") or {})} for n in self.pl._nodes(RESULT_LABEL)]
+
+    def publish(self, *, terminal: str | None = None, reason: str | None = None) -> dict:
+        busy = X.active_prompt(self.run)
+        if busy:
+            raise MomoError("controller-busy", f"controller prompt {busy['prompt_id']} is still running")
+        if (self.run.path / RESULT_FILE).is_file():
+            return {"result": "ok", "existing": True, **self.verify_here()}
+        ctl = X.Controller(self.pl, self.workspace or self.run.path, None, owner="momotron-publish")
+        ctl.acquire()  # no controller verb can claim while the run is being recorded
+        try:
+            ctl.beat("publishing")
+            settled = ctl.settle()
+            st = ctl.state()
+            done = all(o["closed"] for o in st.values())
+            if done:
+                outcome = "completed"
+            elif terminal == "exception":
+                outcome = "exception"
+            else:
+                raise MomoError(
+                    "run-not-terminal",
+                    f"open owners {sorted(a for a, o in st.items() if not o['closed'])}; finish the run or "
+                    "publish an explicit terminal exception (--terminal exception --reason …)",
+                )
+            snapshot = self._snapshot_workspace()  # copies first, so they are redacted too
+            redactions = self._redact()
+            prior = self.terminal_nodes()
+            if prior:  # an interrupted publish: the terminal record stands, files must not change
+                rec = prior[-1]
+                idx = self.run.path / INDEX_REL
+                if not idx.is_file() or _sha(idx) != rec["index_sha256"]:
+                    raise MomoError("index-changed", "the artifact index changed since the terminal record")
+            else:
+                index = {
+                    "schema": "momotron-artifact-index/1",
+                    "run_id": self.run.run_id,
+                    "files": self._index(),
+                    "redactions": redactions,
+                    "workspace": snapshot,
+                }
+                T._write_json(self.run.path / INDEX_REL, index)
+                rec = {
+                    "title": f"Result of run {self.run.run_id}",
+                    "run_id": self.run.run_id,
+                    "outcome": outcome,
+                    "reason": reason,
+                    "index": f"file:runs/{self.run.run_id}/{INDEX_REL}",
+                    "index_sha256": _sha(self.run.path / INDEX_REL),
+                    "mount": self.pol.exec_mount()["name"],
+                    "closed": sorted(a for a, o in st.items() if o["closed"]),
+                    "open": sorted(a for a, o in st.items() if not o["closed"]),
+                }
+                ph = self.pl._h(self.pl.pns)
+                self.pl._call(
+                    "node-create",
+                    ph.node_create,
+                    {
+                        "kind": "task",
+                        "by": P.MOMOTRON,
+                        "label": [RESULT_LABEL],
+                        "prop": [f"{k}={json.dumps(v)}" for k, v in rec.items()],
+                    },
+                )
+            _crash("after-terminal")
+            ctl.beat("exporting")
+            export = self._export()
+            _crash("after-export")
+            ctl.beat("verifying")
+            report = verify(self.run.path, offline_pim=self.pl.pim, require_result=False)
+            if report["problems"]:
+                raise MomoError("archive-invalid", "the archive does not verify", problems=report["problems"])
+            index = json.loads((self.run.path / INDEX_REL).read_text(encoding="utf-8"))
+            result = {
+                "format": RESULT_FORMAT,
+                "version": RESULT_VERSION,
+                "plan": self.run.plan.name,
+                "run_id": self.run.run_id,
+                "outcome": rec["outcome"],
+                "reason": rec.get("reason"),
+                "graph": {
+                    "dsn": f"file:{GRAPH_FILE}",
+                    "sha256": _sha(self.run.path / GRAPH_FILE),
+                    "head": export["head"],
+                    "store_id": export["store_id"],
+                    "journal_id": export["journal_id"],
+                    "commands": export["commands"],
+                },
+                "store": {
+                    "dsn": "file:store",
+                    "store_uuid": self.run.meta["store"]["store_uuid"],
+                    "retained": True,
+                },
+                "index": {"dsn": f"file:{INDEX_REL}", "sha256": _sha(self.run.path / INDEX_REL)},
+                "artifacts": [{"dsn": f["dsn"], "sha256": f["sha256"]} for f in index["files"]],
+                "redactions": index["redactions"],
+                "sessions": self._sessions(),
+                "terminal_node": rec.get("id"),
+                "published_at": X._now(),
+                "pim": self.run.meta.get("pim"),
+            }
+            L.atomic_write(self.run.path / RESULT_FILE, (edn(result) + "\n").encode())  # last
+            ctl.release("published")
+            return {
+                "result": "ok",
+                "outcome": rec["outcome"],
+                "result_file": str(self.run.path / RESULT_FILE),
+                "head": export["head"],
+                "settled": settled,
+                "redactions": len(index["redactions"]),
+                "artifacts": len(result["artifacts"]),
+            }
+        except BaseException:
+            ctl.release("publish-failed")
+            raise
+
+    def _export(self) -> dict:
+        """Export the journal to graph.edn at the recorded terminal head (resumable)."""
+        exe = pim_cli(self.pl.pim)
+        partial = self.run.path / "graph.partial.edn"
+        partial.unlink(missing_ok=True)
+        out = _cli(exe, "--store", f"ladybug:{self.run.store_dir}", "graph", "export", file_dsn(partial))
+        state_f = self.run.path / ARCHIVE_FILE
+        state = X._read(state_f)
+        if state and state["head"] != out["head"]:
+            partial.unlink(missing_ok=True)
+            raise MomoError(
+                "head-moved",
+                f"the store moved past the recorded terminal head {state['head']} (now {out['head']})",
+            )
+        if not state:
+            state = {"head": out["head"], "store_id": out["store_id"], "journal_id": out["journal_id"]}
+            T._write_json(state_f, {**state, "recorded_at": X._now()})
+        os.replace(partial, self.run.path / GRAPH_FILE)
+        return {**out, "head": state["head"]}
+
+    def verify_here(self) -> dict:
+        return verify(self.run.path, offline_pim=self.pl.pim)
+
+
+# ------------------------------------------------------------------- verification
+
+
+def _resolve(base: Path, dsn: str) -> Path:
+    if not dsn.startswith("file:"):
+        raise MomoError("archive-invalid", f"not a file DSN: {dsn}")
+    return (base / dsn[len("file:") :].split("#", 1)[0]).resolve()
+
+
+def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = True) -> dict:
+    """Offline verification of a published run directory: every artifact digest, the export,
+    and every evidence ref in the graph (read through ``offline:graph.edn``, no owner)."""
+    run_dir = Path(run_dir).resolve()
+    problems: list[dict] = []
+    rf = run_dir / RESULT_FILE
+    if rf.is_file():
+        res = read_edn(rf.read_text(encoding="utf-8"))
+        entries = [
+            *res["artifacts"],
+            res["index"],
+            {"dsn": res["graph"]["dsn"], "sha256": res["graph"]["sha256"]},
+        ]
+    elif require_result:
+        raise MomoError("archive-unpublished", f"{rf} does not exist (the run was not published)")
+    else:
+        res = None
+        idx = json.loads((run_dir / INDEX_REL).read_text(encoding="utf-8"))
+        entries = idx["files"]
+    for e in entries:
+        f = _resolve(run_dir, e["dsn"])
+        if not f.is_file():
+            problems.append({"dsn": e["dsn"], "problem": "missing"})
+        elif _sha(f) != e["sha256"]:
+            problems.append(
+                {"dsn": e["dsn"], "problem": "digest-mismatch", "expected": e["sha256"], "observed": _sha(f)}
+            )
+    traced = None
+    if offline_pim is not None and (run_dir / GRAPH_FILE).is_file():
+        traced = trace(offline_pim, f"offline:{run_dir / GRAPH_FILE}", run_dir)
+        redacted = {r["path"]: r["original_sha256"] for r in (res or {}).get("redactions") or []}
+        for ep in traced["epics"]:
+            for hk in ep["hooks"]:
+                ev = hk.get("evidence")
+                if (
+                    ev
+                    and not ev["ok"]
+                    and redacted.get(ev["path"].split(f"runs/{run_dir.name}/", 1)[-1]) != ev["sha256"]
+                ):
+                    problems.append({"dsn": ev["target"], "problem": ev["problem"], "owner": ep["owner"]})
+    return {
+        "result": "ok" if not problems else "failed",
+        "problems": problems,
+        "trace": traced,
+        "result_doc": res,
+    }
+
+
+def _ns_handle(pim: Any, uri: str, ns: str | None, cwd: Path) -> Any:
+    return pim.Pim(uri, ns, actor=G.ACTOR, cwd=str(cwd))
+
+
+def trace(pim: Any, store_uri: str, run_dir: Path) -> dict:
+    """Provenance of every epic of the executing mount: close → guard seal → hook invocation run →
+    accepted attempts → checked evidence file (digest re-hashed). Read-only; works on
+    ``offline:`` exports and on live (restored) stores alike."""
+    run_dir = Path(run_dir).resolve()
+    plan_dir = run_dir.parents[1]
+    meta = json.loads((run_dir / G.RUN_FILE).read_text(encoding="utf-8"))
+    manifest = json.loads((run_dir / "inputs" / "manifest.json").read_text(encoding="utf-8"))
+    plan_ns, pns = meta["plan"]["namespace"], manifest["planning"]["namespace"]
+    handles: dict[str | None, Any] = {}
+
+    def h(ns: str | None) -> Any:
+        if ns not in handles:
+            handles[ns] = _ns_handle(pim, store_uri, ns, plan_dir)
+        return handles[ns]
+
+    try:
+        mounts = [n.get("props") or {} for n in h(pns).node_list({"label": [Y.MOUNT_LABEL]})["nodes"]]
+        mount = max(mounts, key=lambda m: int(m["n"]))["name"] if mounts else G.PLAN_MOUNT
+        results = [n.get("props") or {} for n in h(pns).node_list({"label": [RESULT_LABEL]})["nodes"]]
+        epics = []
+        for n in h(plan_ns).node_list()["nodes"]:
+            alias = next(
+                (lb.split("#", 1)[1] for lb in n.get("labels") or [] if lb.startswith(f"pim-alias:{mount}#")),
+                None,
+            )
+            if alias is None or n.get("kind") != "epic":
+                continue
+            node = h(plan_ns).node_show({"id": n["id"]})["node"]
+            gs = h(plan_ns).guard_show(n["id"])
+            refs = {
+                r.get("role"): r.get("target") for r in h(plan_ns).ref_list({"node": n["id"]}).get("refs", [])
+            }
+            hooks = []
+            for hk in gs.get("hooks") or []:
+                pid = Y.HOOKS.get(hk["hook"])
+                pns_ = manifest["processes"][pid]["namespace"] if pid in manifest["processes"] else None
+                for r in hk.get("runs") or []:
+                    item: dict[str, Any] = {
+                        "hook": hk["hook"],
+                        "status": hk.get("status"),
+                        "run": r["run"],
+                        "invocation_attempt": r.get("attempt"),
+                        "outcome": r.get("outcome"),
+                        "satisfies": r.get("satisfies"),
+                    }
+                    if pns_:
+                        ph = h(pns_)
+                        item["binding_owner"] = ph.invocation_caller(r["run"])["binding"]["owner"]
+                        show = ph.run("run", {"op": "show", "target": r["run"]})
+                        item["attempts"] = [
+                            {"element": o["element"], "attempt": a["attempt"]}
+                            for o in show["occurrences"]
+                            if o.get("kind") == "task"
+                            for a in o.get("attempts") or []
+                            if a.get("status") == "succeeded"
+                        ]
+                    target = refs.get(f"{hk['hook']}:{r['run']}")
+                    if target:
+                        path = _resolve(plan_dir, target)
+                        want = target.split("#sha256=", 1)[-1]
+                        ok = path.is_file() and _sha(path) == want
+                        item["evidence"] = {
+                            "target": target,
+                            "path": path.relative_to(plan_dir).as_posix()
+                            if path.is_relative_to(plan_dir)
+                            else str(path),
+                            "sha256": want,
+                            "ok": ok,
+                            "problem": None
+                            if ok
+                            else ("missing" if not path.is_file() else "digest-mismatch"),
+                        }
+                    hooks.append(item)
+            epics.append(
+                {
+                    "owner": alias,
+                    "closed": node.get("effective_status") == "closed",
+                    "seal": (gs.get("seals") or [None])[-1],
+                    "generation": gs.get("generation"),
+                    "hooks": hooks,
+                }
+            )
+        return {
+            "store": store_uri,
+            "mount": mount,
+            "result_nodes": results,
+            "epics": sorted(epics, key=lambda e: e["owner"]),
+        }
+    finally:
+        handles.clear()
+
+
+def inspect(run_dir: Path, pim: Any) -> dict:
+    """Offline inspection of a (moved) run directory: verification plus provenance."""
+    rep = verify(Path(run_dir), offline_pim=pim)
+    res = rep["result_doc"] or {}
+    return {
+        "result": rep["result"],
+        "run_dir": str(Path(run_dir).resolve()),
+        "outcome": res.get("outcome"),
+        "graph": res.get("graph"),
+        "sessions": res.get("sessions"),
+        "problems": rep["problems"],
+        "provenance": rep["trace"],
+    }
+
+
+def restore(run_dir: Path, dest: Path, pim: Any) -> dict:
+    """Import the export into a fresh store under a fresh owner (``graph import --fork``) and
+    answer the provenance queries from it; the restored owner is stopped afterwards."""
+    run_dir, dest = Path(run_dir).resolve(), Path(dest).resolve()
+    rep = verify(run_dir)  # never restore an archive that does not verify
+    if rep["problems"]:
+        raise MomoError("archive-invalid", "the archive does not verify", problems=rep["problems"])
+    exe = pim_cli(pim)
+    store = dest / "store"
+    if store.exists():
+        raise MomoError("store-exists", f"{store} already exists")
+    dest.mkdir(parents=True, exist_ok=True)
+    imp = _cli(
+        exe, "--store", f"ladybug:{store}", "graph", "import", file_dsn(run_dir / GRAPH_FILE), "--fork"
+    )
+    plan = G.PlanDir(run_dir.parents[1])
+    with G.open_store(pim, plan, store):
+        traced = trace(pim, f"ladybug:{store}", run_dir)
+    return {"result": "ok", "store": str(store), "import": imp, "provenance": traced}
+
+
+def scratch_dir() -> Path:
+    return Path(tempfile.mkdtemp(prefix="momotron-restore-"))

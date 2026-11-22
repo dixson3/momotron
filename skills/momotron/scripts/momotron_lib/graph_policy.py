@@ -262,6 +262,20 @@ class Policy:
             for node in nodes
             if self._matches(g.get("select") or {}, node)
         ]
+        missing = [
+            f"{d['owner']}: hooks.{d['hook']} is included by the plan, but no policy rule supplies its "
+            f"required params {need}"
+            for d in decisions
+            if d["included"] and d["rule"] is None
+            for need in [[k for k in self._required_params(HOOKS[d["hook"]]) if k not in d["params"]]]
+            if need
+        ]
+        if missing:
+            raise MomoError(
+                "hook-params-missing",
+                "a plan-selected hook needs a policy rule with its params (add a rule, e.g. strength may)",
+                problems=missing,
+            )
         prior = self.resolutions()
         n = (prior[-1]["n"] + 1) if prior else 1
         record = {
@@ -311,6 +325,15 @@ class Policy:
             for c in record["conflicts"]
         ]
         return {"result": "blocked-human" if ivs else "ok", "resolution": record, "interventions": ivs}
+
+    def _required_params(self, pid: str) -> list[str]:
+        """The required parameters a pinned hook process declares."""
+        h = self.pl._h(self.pl._ns(pid))
+        for n in self.pl._call("node-list", h.node_list)["nodes"]:
+            if n.get("kind") == "process":
+                spec = (n.get("props") or {}).get("parameters") or {}
+                return sorted(k for k, v in spec.items() if isinstance(v, dict) and v.get("required"))
+        return []
 
     def resolutions(self) -> list[dict]:
         out = [{"id": n["id"], **(n.get("props") or {})} for n in self.pl._nodes(POLICY_LABEL)]

@@ -301,3 +301,17 @@ def test_select_alias_matches_exactly_as_a_string_or_a_list():
     assert Y.Policy._matches({"alias": "e"}, node) is True
     assert Y.Policy._matches({"alias": ["x", "e"], "kind": "epic"}, node) is True
     assert Y.Policy._matches({"alias": "e", "kind": "task"}, node) is False
+
+
+def test_a_plan_include_without_a_rule_needs_params(setup):
+    pl, pol = setup(
+        plan_text(e1=':hooks {:docs-sync "include"}'), policy(rule("adr-epics", "adr-sync", "should"))
+    )
+    with pytest.raises(MomoError) as ei:
+        pol.resolve()
+    assert ei.value.code == "hook-params-missing"
+    assert ei.value.detail["problems"] == [
+        "e1: hooks.docs-sync is included by the plan, but no policy rule supplies its required params "
+        "['index', 'root']"
+    ]
+    assert pol.resolutions() == []  # nothing was recorded

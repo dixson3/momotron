@@ -36,8 +36,11 @@ PLANNING = (
     "controller-step",
     "dispatch",
     "close",
+    "publish",
 )
+ARCHIVE = ("inspect", "verify", "restore")
 EXECUTION = (
+    "publish",
     "mount",
     "execute",
     "observe",
@@ -47,8 +50,8 @@ EXECUTION = (
     "dispatch",
     "close",
 )
-ACTIONS = ("binding", "list", "new", "validate", "start", "resume", "rerun", "show", *PLANNING)
-NEEDS_PLAN = ("new", "validate", "start", "resume", "rerun", "show", *PLANNING)
+ACTIONS = ("binding", "list", "new", "validate", "start", "resume", "rerun", "show", *PLANNING, *ARCHIVE)
+NEEDS_PLAN = ("new", "validate", "start", "resume", "rerun", "show", *PLANNING, *ARCHIVE)
 
 
 def _args(p):
@@ -103,6 +106,11 @@ def _args(p):
     p.add_argument("--owner", help="close: the plan owner (issue or epic alias) to close")
     p.add_argument("--model", help="execute/sessions: the model the acpx sessions use")
     p.add_argument(
+        "--terminal", choices=["exception"], help="publish: record an unfinished run as a terminal exception"
+    )
+    p.add_argument("--reason", help="publish: why the run ends (with --terminal exception)")
+    p.add_argument("--dest", help="restore: directory for the restored store (default: a new temp dir)")
+    p.add_argument(
         "--wait",
         action="store_true",
         help="execute: wait for the controller's turn to end and report the run",
@@ -141,6 +149,8 @@ def cmd_graph(args):
     pim = G.binding(cfg.values)
     if args.action == "binding":
         return {"result": "ok", **G.binding_report(cfg.values)}
+    if args.action in ARCHIVE:
+        return _archive(args, root, pim)
     pd = G.locate(root, args.plan)
     guidance = [(Path(g), args.rationale) for g in args.guidance]
     if args.action == "validate":
@@ -247,6 +257,11 @@ def _execution(args, pd, run, pl) -> dict:
         return Y.Policy(pl).mount_revision()
     if a == "observe":
         return X.observe(pl)
+    if a == "publish":
+        from . import graph_record as R
+
+        ws = Path(args.workspace) if args.workspace else None
+        return R.Recorder(pl, ws).publish(terminal=args.terminal, reason=args.reason)
     if a == "worker-reply":
         if not args.attempt:
             raise MomoError("usage", "worker-reply needs --attempt")
@@ -277,3 +292,31 @@ def _execution(args, pd, run, pl) -> dict:
     if not args.owner:
         raise MomoError("usage", "close needs --owner")
     return ctl.close_owner(args.owner)
+
+
+def _archive(args, root, pim) -> dict:
+    """Offline archive verbs on a run directory (or a plan with --run): no live store is opened."""
+    from . import graph_layout as G
+    from . import graph_record as R
+
+    G.require_capabilities(pim)
+    target = Path(args.plan)
+    if (target / G.RUN_FILE).is_file():
+        run_dir = target.resolve()
+    else:
+        pd = G.locate(root, args.plan)
+        run_dir = pd.runs_dir / (args.run or pd.latest_run_id() or "")
+    if args.action == "verify":
+        rep = R.verify(run_dir, offline_pim=pim)
+        out = {"result": rep["result"], "run_dir": str(run_dir), "problems": rep["problems"]}
+        if rep["problems"]:
+            raise MomoError(
+                "archive-invalid",
+                "archive verification failed: "
+                + ", ".join(f"{p['dsn']} ({p['problem']})" for p in rep["problems"]),
+                problems=rep["problems"],
+            )
+        return out
+    if args.action == "inspect":
+        return R.inspect(run_dir, pim)
+    return R.restore(run_dir, Path(args.dest) if args.dest else R.scratch_dir(), pim)

@@ -240,6 +240,9 @@ state, open requests) and relay decision gates and exhausted work to the operato
 operator answers (`$MOMO graph answer … --choice approve|reject|retry|stop --actor <name>`).
 Then run `execute` again: a new prompt in the same controller session resumes the same
 attempts (also after a crash). As the controller or worker, act only from your packet.
+When the run is finished, `$MOMO graph publish <plan> --workspace <checkout>` records it
+(`result.edn` last); `$MOMO graph inspect <run-dir>` verifies and traces it offline anywhere.
+Publishing an unfinished run as `--terminal exception` is the operator's decision.
 
 Process steps of a graph run name a bundled tool (`skills/momotron/tools/registry.json`) or an
 agent role. Tool ids, arguments and digests are verified before anything runs; write tools are

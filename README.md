@@ -301,6 +301,8 @@ momotron graph execute my-plan --workspace ../checkout   # prompt the controller
 momotron graph observe my-plan                           # heartbeat, graph state, open requests
 momotron graph answer my-plan --request R --generation 1 --choice approve --actor me
 momotron graph execute my-plan --workspace ../checkout   # resume in the same controller session
+momotron graph publish my-plan --workspace ../checkout   # result.edn: outcome, graph export, digests
+momotron graph inspect .momotron/plans/my-plan/runs/20261122-01   # offline verify + provenance
 ```
 
 These verbs do not change the YAML default. See [docs/graph-runtime.md](docs/graph-runtime.md).

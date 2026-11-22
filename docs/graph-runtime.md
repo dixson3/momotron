@@ -357,6 +357,54 @@ proceeds. Planning (`plan-next`) is not blocked by execution requests.
 executing mount from pim. The tests check that each accepted result's `pim.result_digest`
 equals the persisted `result_sha256`, which gives one accepted result per attempt.
 
+## Record: results and replayable provenance
+
+[`graph_record`](../skills/momotron/scripts/momotron_lib/graph_record.py) publishes a finished
+run and verifies it anywhere.
+
+| Command | Effect |
+| :-- | :-- |
+| `momotron graph publish <plan> [--workspace DIR] [--terminal exception --reason TEXT]` | record the terminal outcome, export the journal, verify, write `result.edn` last |
+| `momotron graph verify <run-dir \| plan>` | offline: every artifact digest, the export, every evidence ref in the graph; `archive-invalid` names each missing or altered file |
+| `momotron graph inspect <run-dir \| plan>` | offline verification plus provenance: each epic's close → seal → hook run → accepted attempts → evidence file and digest; sessions and prompt references |
+| `momotron graph restore <run-dir \| plan> [--dest DIR]` | import the export into a fresh store (`graph import --fork`, a new identity), answer the same provenance queries from it, stop its owner |
+
+**Publish**, in order:
+1. Refused while a controller prompt is running (`controller-busy`). The publisher holds the
+   controller lease for the whole publish, so no claim races it, and settles pending
+   submissions.
+2. Outcome `completed` when every owner of the executing mount is closed. An unfinished run is
+   refused (`run-not-terminal`) unless the operator records `--terminal exception`.
+3. Worker artifacts that accepted results reference are copied from the workspace into
+   `artifacts/workspace/` at their checked digest. Credentials (tokens, keys, private keys,
+   `password=`/`api_key=`-style assignments) are redacted in place in `attempts/`, `controller/`,
+   `sessions/` and `artifacts/`; each redaction records path, kind, count and the original
+   sha256, never the value. The artifact index `artifacts/index.json` lists every file of the
+   run directory with its sha256, except `store/`, `graph.edn`, `result.edn`, `archive.json` and
+   the mutable lease file `controller.json`.
+4. A `momotron-result` node (planning namespace) records the outcome, the index digest and the
+   closed and open owners, once.
+5. The full journal is exported to `graph.edn` through the installed `pim` CLI (the binding has
+   no export verb; the CLI must serve the binding's manifest, `pim-cli-mismatch` otherwise). The
+   head is recorded in `archive.json`. An interrupted publish exports again and must reach that
+   head (`head-moved` if anything was written since).
+6. The index, the export and the graph's evidence refs are verified (through
+   `offline:graph.edn`), then `result.edn` is written atomically, last. The live store is kept.
+
+**`result.edn`** (EDN, string keys): format and version, plan, run id, outcome and reason;
+`graph` (`file:graph.edn`, sha256, head id and sequence, store and journal ids, command count);
+`store` (`file:store`, uuid, retained); `index` (DSN, sha256); `artifacts` (DSN and sha256 of every
+indexed file); `redactions`; `sessions` (controller and worker names with acpx record, ACP and
+agent session ids, receipt DSNs, the prompt event log and controller prompt receipts); the
+terminal node id; the pim build. Its `file:` DSNs resolve against its own directory (the run
+directory), so a moved plan directory verifies in place. Evidence refs written during execution
+are plan-relative (`file:runs/<id>/…`) and resolve against the plan directory.
+
+**Offline and restore.** `verify` and `inspect` open `offline:graph.edn` (read-only, no owner),
+so they work on another checkout while the original store is registered elsewhere. `restore`
+creates a fresh store from the export's events with a new identity (ADR 0020 fork) under a
+Momotron-started owner and answers the same queries.
+
 ## Store owners
 
 A Ladybug store is served by a per-store pim owner process. The verbs stop an owner they started
@@ -374,8 +422,9 @@ memory in the owner.
 
 ## Not yet
 
-`graph.edn` and `result.edn` export (record) and the switch of defaults (cutover) are later
-items of the graph runtime plan. A real-acpx smoke of the controller path is
+The switch of defaults (cutover) is the last item of the graph runtime plan. Credentials that
+reach the pim journal itself (for example inside worker outputs) cannot be redacted from the
+export without breaking its digests; keep secrets out of result outputs. A real-acpx smoke of the controller path is
 `tests/smoke/real_acpx_execute.py` (marker `real_acpx`, run explicitly with
 `MOMOTRON_REAL_ACPX=1`). `start` has no lock against two
 concurrent `start` calls on the same plan beyond the exclusive run-directory allocation.
