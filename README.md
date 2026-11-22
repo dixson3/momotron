@@ -297,9 +297,10 @@ Process tasks run bundled, digest-pinned tools (`skills/momotron/tools/`) or age
 report each attempt to pim with its attempt id and result digest.
 
 ```bash
-momotron graph execute my-plan --workspace ../checkout   # controller: leaf work, hooks, guarded closes
+momotron graph execute my-plan --workspace ../checkout   # prompt the controller session; returns a receipt
 momotron graph observe my-plan                           # heartbeat, graph state, open requests
 momotron graph answer my-plan --request R --generation 1 --choice approve --actor me
+momotron graph execute my-plan --workspace ../checkout   # resume in the same controller session
 ```
 
 These verbs do not change the YAML default. See [docs/graph-runtime.md](docs/graph-runtime.md).

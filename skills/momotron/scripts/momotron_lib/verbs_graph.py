@@ -33,6 +33,19 @@ PLANNING = (
     "observe",
     "worker-reply",
     "sessions",
+    "controller-step",
+    "dispatch",
+    "close",
+)
+EXECUTION = (
+    "mount",
+    "execute",
+    "observe",
+    "worker-reply",
+    "sessions",
+    "controller-step",
+    "dispatch",
+    "close",
 )
 ACTIONS = ("binding", "list", "new", "validate", "start", "resume", "rerun", "show", *PLANNING)
 NEEDS_PLAN = ("new", "validate", "start", "resume", "rerun", "show", *PLANNING)
@@ -87,7 +100,13 @@ def _args(p):
     p.add_argument("--max-steps", type=int, default=500, help="execute: bound on controller steps")
     p.add_argument("--acpx-agent", default="claude", help="execute/sessions: the acpx agent of the sessions")
     p.add_argument("--timeout", type=int, default=1800, help="execute: seconds per worker prompt")
-    p.add_argument("--owner", help="execute: the controller's lease owner name (default: random)")
+    p.add_argument("--owner", help="close: the plan owner (issue or epic alias) to close")
+    p.add_argument("--model", help="execute/sessions: the model the acpx sessions use")
+    p.add_argument(
+        "--wait",
+        action="store_true",
+        help="execute: wait for the controller's turn to end and report the run",
+    )
 
 
 def _pairs(items: list[str]) -> dict[str, str]:
@@ -210,7 +229,7 @@ def _planning(args, pd, pim) -> dict:
                 out = pol.why()
             else:
                 out = pol.seal(args.resolution)
-        elif a in ("mount", "execute", "observe", "worker-reply", "sessions"):
+        elif a in EXECUTION:
             out = _execution(args, pd, run, pl)
         else:
             out = pl.provenance()
@@ -234,10 +253,27 @@ def _execution(args, pd, run, pl) -> dict:
         path = args.result or (run.path / "attempts" / args.attempt / "result.json")
         return {"result": "ok", **X.accept_reply(pl, args.attempt, _read_json(path, "result"))}
     workspace = Path(args.workspace) if args.workspace else pd.path.parents[2]
-    sessions = X.Sessions(run, agent=args.acpx_agent, cwd=workspace)
+    sessions = X.Sessions(run, agent=args.acpx_agent, cwd=workspace, model=args.model)
     if a == "sessions":
         return {"result": "ok", "sessions": {r: sessions.ensure(r) for r in X.ROLES}}
+    if a == "execute":  # the operator's entry: prompt the controller session, return a receipt
+        return X.launch_controller(pl, sessions, workspace, timeout=args.timeout, wait=args.wait)
+    # the controller agent's verbs: one bounded step each, under the controller lease
+    prompt = X.active_prompt(run)
     ctl = X.Controller(
-        pl, workspace, X.AcpxWorker(sessions, args.timeout), owner=args.owner, sessions=sessions
+        pl,
+        workspace,
+        X.AcpxWorker(sessions, args.timeout) if a == "dispatch" else None,
+        owner=sessions.name(X.CONTROLLER),
+        sessions=sessions,
+        lease_pid=prompt["pid"] if prompt else None,
     )
-    return ctl.run_loop(args.max_steps)
+    if a == "controller-step":
+        return ctl.controller_step(args.max_steps)
+    if a == "dispatch":
+        if not args.attempt:
+            raise MomoError("usage", "dispatch needs --attempt")
+        return ctl.dispatch(args.attempt)
+    if not args.owner:
+        raise MomoError("usage", "close needs --owner")
+    return ctl.close_owner(args.owner)

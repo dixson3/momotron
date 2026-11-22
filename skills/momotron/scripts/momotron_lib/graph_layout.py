@@ -94,6 +94,7 @@ BUNDLED_PROCESSES = (
     "plan-adr-sync",
     "plan-docs-sync",
     "plan-task",
+    "plan-controller",
 )
 
 

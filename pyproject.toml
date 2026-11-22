@@ -46,6 +46,7 @@ markers = [
   "req(id): associates a test with a SPEC requirement",
   "pim: needs the PIM Python binding (skipped cleanly when it is unavailable)",
   "slow: network/installer/browser test",
+  "real_acpx: drives real acpx sessions (skipped unless MOMOTRON_REAL_ACPX=1; run explicitly)",
 ]
 
 [tool.pyright]

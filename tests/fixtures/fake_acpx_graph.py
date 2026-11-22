@@ -5,13 +5,26 @@ appended to FAKE_ACPX_LOG; sessions live in FAKE_ACPX_LOG + ".db.json" keyed by 
 `prompt -s NAME -f FILE` reads the packet and result paths from the prompt and writes a result:
 work packets write `<owner>.txt` in the packet's workspace and report it as an artifact; hook
 packets report an evidenced no-change. FAKE_GRAPH_FAIL (comma list of owners) reports failure.
-Every prompt is recorded in the db under `prompts` with the session name and attempt."""
+Every prompt is recorded in the db under `prompts` (order, session name, record id, the
+MOMOTRON_PROMPT_ROLE / MOMOTRON_PROMPT_PARENT markers Momotron set, parent pid).
+FAKE_GRAPH_HOOK_UPDATE (comma list of `owner:hook`): that hook packet routes `update` with an
+entry linking a missing file, so the hook's link check fails.
+
+A prompt naming a *controller packet* plays the controller agent: it loops the packet's verbs
+(`step`, then `dispatch` or `close` per decision) as subprocesses until `completed`,
+`blocked-human` or an error, recording each verb in the db under `controller`. Knobs:
+FAKE_CONTROLLER_PAUSE (a marker file: wait while it exists before each step),
+FAKE_CONTROLLER_CRASH (`<verb>=<MOMOTRON_EXEC_CRASH spec>`: that verb runs with the crash
+injected, and when it dies with exit 70 the fake controller dies too)."""
 
 import json
 import os
 import re
+import subprocess
 import sys
+import time
 import uuid
+from typing import Any
 
 args = sys.argv[1:]
 LOG = os.environ["FAKE_ACPX_LOG"]
@@ -32,7 +45,70 @@ def load():
 
 
 def save(db):
-    json.dump(db, open(DB, "w"))
+    tmp = f"{DB}.{os.getpid()}.tmp"
+    json.dump(db, open(tmp, "w"))
+    os.replace(tmp, DB)
+
+
+def record_prompt(db, name, **kw):
+    db["prompts"].append(
+        {
+            "order": len(db["prompts"]) + 1,
+            "session": name,
+            "record": db["sessions"][f"{cwd}\0{name}"]["record"],
+            "role_env": os.environ.get("MOMOTRON_PROMPT_ROLE"),
+            "parent_env": os.environ.get("MOMOTRON_PROMPT_PARENT"),
+            "ppid": os.getppid(),
+            "pid": os.getpid(),
+            **kw,
+        }
+    )
+    save(db)
+
+
+def controller(name, packet_path):
+    packet = json.load(open(packet_path))
+    verbs = packet["verbs"]
+    pause = os.environ.get("FAKE_CONTROLLER_PAUSE")
+    crash = os.environ.get("FAKE_CONTROLLER_CRASH") or ""
+    last = None
+
+    def run(verb, argv) -> Any:
+        env = dict(os.environ)
+        env.pop("MOMOTRON_PROMPT_ROLE", None)
+        env.pop("MOMOTRON_PROMPT_PARENT", None)
+        if crash.split("=", 1)[0] == verb:
+            env["MOMOTRON_EXEC_CRASH"] = crash.split("=", 1)[1]
+        p = subprocess.run(argv, capture_output=True, text=True, env=env, timeout=600)
+        db = load()
+        try:
+            out = json.loads(p.stdout)
+        except ValueError:
+            out = {"result": "error", "stderr": p.stderr[-1500:]}
+        db.setdefault("controller", []).append(
+            {"prompt": packet["prompt_id"], "verb": verb, "exit": p.returncode, "out": out}
+        )
+        save(db)
+        if p.returncode == 70:
+            os._exit(70)
+        return out
+
+    for i in range(300):
+        while i and pause and os.path.exists(pause):  # pause after the first decision
+            time.sleep(0.1)
+        last = run("step", verbs["step"])
+        if last.get("result") != "work-ready":
+            break
+        d = last["decision"]
+        if d["action"] == "dispatch":
+            r = run("dispatch", [a.replace("{attempt}", d["attempt"]) for a in verbs["dispatch"]])
+        else:
+            r = run("close", [a.replace("{owner}", d["owner"]) for a in verbs["close"]])
+        if r.get("result") == "error":
+            last = r
+            break
+    print(json.dumps({"type": "result", "stopReason": "end_turn", "controller": last}))
+    sys.exit(0)
 
 
 cwd = opt("--cwd") or os.getcwd()
@@ -87,16 +163,31 @@ if words[:1] == ["prompt"]:
     if f"{cwd}\0{name}" not in db["sessions"]:
         print("no such session", file=sys.stderr)
         sys.exit(4)
-    text = open(opt("-f")).read()
-    packet_path = re.search(r"context packet at: (.+)$", text, re.M).group(1).strip()
-    result_path = re.search(r"write the result JSON to: (.+)$", text, re.M).group(1).strip()
+    text = open(str(opt("-f"))).read()
+    m = re.search(r"controller packet at: (.+)$", text, re.M)
+    if m:
+        record_prompt(db, name, role="controller", packet=m.group(1).strip())
+        controller(name, m.group(1).strip())
+    pm = re.search(r"context packet at: (.+)$", text, re.M)
+    rm = re.search(r"write the result JSON to: (.+)$", text, re.M)
+    if pm is None or rm is None:
+        sys.exit(5)  # malformed prompt: no result is written
+    packet_path, result_path = pm.group(1).strip(), rm.group(1).strip()
     packet = json.load(open(packet_path))
     owner = packet["owner"]
-    db["prompts"].append(
-        {"session": name, "attempt": packet["attempt"], "owner": owner, "hook": packet.get("hook")}
-    )
-    save(db)
-    if packet.get("hook"):
+    record_prompt(db, name, role="worker", attempt=packet["attempt"], owner=owner, hook=packet.get("hook"))
+    if f"{owner}:{packet.get('hook')}" in (os.environ.get("FAKE_GRAPH_HOOK_UPDATE") or "").split(","):
+        reply = {
+            "status": "succeeded",
+            "outputs": {
+                "route": "update",
+                "decision": f"record {owner}",
+                "key": owner,
+                "text": f"[{owner}](missing-{owner}.md) changes",
+                "evidence": ["decision log"],
+            },
+        }
+    elif packet.get("hook"):
         reply = {
             "status": "succeeded",
             "outputs": {"route": "no-change", "decision": "nothing to record", "evidence": [f"read {owner}"]},

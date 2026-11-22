@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from momotron_lib import graph_execute as X
@@ -241,7 +242,7 @@ def fake_acpx(tmp_path, monkeypatch):
     return {"bin": bin_dir, "log": log, "db": Path(str(log) + ".db.json")}
 
 
-def _x(tmp_path, pl, fake, verb, *args, env=None):
+def _x(tmp_path, pl, fake, verb, *args, env=None) -> tuple[int, Any]:
     site = Path(pl.pim.__file__).resolve().parents[1]
     e = _env(tmp_path, site)
     e["PATH"] = f"{fake['bin']}{os.pathsep}{e['PATH']}"
@@ -270,20 +271,96 @@ def _x(tmp_path, pl, fake, verb, *args, env=None):
         return p.returncode, {"stdout": p.stdout[-2000:], "stderr": p.stderr[-2000:]}
 
 
-def test_disconnected_observer_recovers_the_question_and_sessions_are_distinct(
+def _wait_dead(pid: int, limit: float = 240.0) -> None:
+    import time
+
+    end = time.time() + limit
+    while time.time() < end:
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return
+        time.sleep(0.2)
+    raise AssertionError(f"controller prompt {pid} did not finish")
+
+
+def _db(fake) -> Any:
+    return json.loads(fake["db"].read_text())
+
+
+def test_execute_prompts_the_controller_session_which_alone_dispatches_the_worker(
     setup, workspace, tmp_path, fake_acpx
 ):
+    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
+    marker = tmp_path / "pause"
+    marker.touch()
+    env = {"FAKE_CONTROLLER_PAUSE": str(marker), "FAKE_GRAPH_HOOK_UPDATE": "e1:docs-sync"}
+    ws = ("--workspace", workspace)
+    # the operator's entry returns a receipt at once; it does not run the decision loop
+    code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws, env=env)
+    assert code == 0 and out["action"] == "launched", out
+    rc = out["receipt"]
+    names = {r: rc["sessions"][r]["name"] for r in X.ROLES}
+    assert names["controller"] != names["worker"] and all(
+        rc["sessions"][r]["acpx_record_id"] for r in X.ROLES
+    )
+    assert rc["heartbeat_file"].endswith(X.CONTROLLER_FILE) and rc["exit"] is None
+    # while the controller prompt runs (paused after its first decision), observe returns at once
+    import time
+
+    for _ in range(300):
+        doc = json.loads((pl.run.path / X.CONTROLLER_FILE).read_text())
+        if doc.get("phase") == "decided":
+            break
+        time.sleep(0.1)
+    code, seen = _x(tmp_path, pl, fake_acpx, "observe")
+    ctl = seen["controller"]
+    assert ctl["state"] == "running" and ctl["health"] == "healthy", ctl
+    assert ctl["prompt"]["pid"] == rc["pid"] and ctl["lease"]["owner"] == names["controller"]
+    assert ctl["lease"]["pid"] == rc["pid"]
+    code, busy = _x(tmp_path, pl, fake_acpx, "execute", *ws, env=env)  # one controller prompt at a time
+    assert code == 2 and busy["error"]["code"] == "controller-busy"
+    marker.unlink()
+    _wait_dead(rc["pid"])
+
+    code, seen = _x(tmp_path, pl, fake_acpx, "observe")
+    assert seen["controller"]["state"] == "stopped" and seen["controller"]["phase"] == "blocked-human"
+    closed = sorted(a for a, g in seen["graph"].items() if g["closed"])
+    assert closed == ["e2", "t1", "t2"]  # e1's failed docs hook holds e1 and its dependent e3
+    ivs = [i for i in seen["interventions"] if i["hook"] == X.EXHAUSTED_HOOK]
+    assert [i["owner"] for i in ivs] == ["e1"] and "exhausted" in ivs[0]["reason"]
+    # pim refuses e1's guarded close (only e1's): the controller's close verb surfaces it
+    code, refused = _x(tmp_path, pl, fake_acpx, "close", *ws, "--owner", "e1")
+    assert code == 2 and refused["error"]["code"] == "close-guarded", refused
+
+    db = _db(fake_acpx)
+    prompts = db["prompts"]
+    assert prompts[0]["session"] == names["controller"] and prompts[0]["role"] == "controller"
+    assert prompts[0]["parent_env"] == "execute" and prompts[0]["role_env"] == "controller"
+    workers = prompts[1:]
+    assert workers and {p["session"] for p in workers} == {names["worker"]}
+    dispatched = [c["out"].get("attempt") for c in db["controller"] if c["verb"] == "dispatch"]
+    for p in workers:  # every worker prompt was issued by the controller's dispatch of that attempt
+        assert p["role_env"] == "worker" and p["parent_env"] == f"dispatch:{p['attempt']}"
+        assert p["attempt"] in dispatched
+    assert [p["order"] for p in prompts] == list(range(1, len(prompts) + 1))
+    # epics close only after their hooks: e2's ADR dispatch comes before its close
+    seq = [(c["verb"], c["out"].get("owner")) for c in db["controller"] if c["verb"] in ("dispatch", "close")]
+    assert seq.index(("dispatch", "e2")) < seq.index(("close", "e2"))
+    assert ("close", "e1") not in seq and ("close", "e3") not in seq
+    one_result_per_attempt(X.Controller(pl, workspace, Worker()))
+
+
+def test_a_decision_gate_through_the_controller_session(setup, workspace, tmp_path, fake_acpx):
     pl = setup(pol={**policy(EPIC_ADR, DOCS_MAY), "gates": [GATE]})
     ws = ("--workspace", workspace)
-    code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws)
+    code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--wait")
     assert code == 11 and out["result"] == "blocked-human", out
+    first = out["receipt"]
     # no observer was running; a new observer process reads the persisted question
     code, seen = _x(tmp_path, pl, fake_acpx, "observe")
-    assert (
-        code == 11
-        and seen["controller"]["health"] == "stopped"
-        and seen["controller"]["phase"] == "blocked-human"
-    )
+    assert code == 11 and seen["controller"]["state"] == "stopped"
+    assert seen["controller"]["phase"] == "blocked-human"
     iv = next(i for i in seen["interventions"] if i["hook"] == X.GATE_HOOK)
     assert iv["owner"] == "t2" and seen["graph"]["t2"]["closed"] is False and seen["graph"]["e1"]["closed"]
     code, ans = _x(
@@ -301,8 +378,9 @@ def test_disconnected_observer_recovers_the_question_and_sessions_are_distinct(
         "operator",
     )
     assert code == 0, ans
-    code, done = _x(tmp_path, pl, fake_acpx, "execute", *ws)
+    code, done = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--wait")
     assert code == 0 and done["result"] == "completed", done
+    assert done["receipt"]["prompt_id"] != first["prompt_id"]
     code, seen = _x(tmp_path, pl, fake_acpx, "observe")
     assert code == 0 and seen["interventions"] == [] and all(g["closed"] for g in seen["graph"].values())
 
@@ -312,12 +390,13 @@ def test_disconnected_observer_recovers_the_question_and_sessions_are_distinct(
     assert all(pl.run.run_id in n and n.startswith("momo-exec-") for n in names.values())
     recs = {r: json.loads((pl.run.path / "sessions" / f"{r}.json").read_text()) for r in X.ROLES}
     assert {r: rec["session_name"] for r, rec in recs.items()} == names
-    assert all(
-        rec["native"]["acpx_record_id"] and rec["reused"] for rec in recs.values()
-    )  # reused on restart
-    db = json.loads(fake_acpx["db"].read_text())
-    assert len(db["sessions"]) == 2  # created once each across both controller processes
-    assert {p["session"] for p in db["prompts"]} == {names["worker"]}  # only the worker is prompted
+    assert all(rec["native"]["acpx_record_id"] and rec["reused"] for rec in recs.values())
+    db = _db(fake_acpx)
+    assert len(db["sessions"]) == 2  # created once each across both controller prompts
+    ctl_prompts = [p for p in db["prompts"] if p["role"] == "controller"]
+    assert len(ctl_prompts) == 2 and {p["session"] for p in ctl_prompts} == {names["controller"]}
+    assert len({p["record"] for p in ctl_prompts}) == 1  # the SAME controller session resumed
+    assert {p["session"] for p in db["prompts"] if p["role"] == "worker"} == {names["worker"]}
     one_result_per_attempt(X.Controller(pl, workspace, Worker()))
 
 
@@ -328,18 +407,18 @@ def test_a_controller_restart_resumes_with_the_same_attempts(setup, workspace, t
 
     def crash(spec):
         before = {p.name for p in attempts.iterdir()}
-        code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws, env={X.CRASH_ENV: spec})
-        assert code == 70, out
+        code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--wait", env={"FAKE_CONTROLLER_CRASH": spec})
+        assert code == 1 and out["result"] == "failed" and out["receipt"]["exit"] == 70, out
         return {p.name for p in attempts.iterdir()} - before
 
-    # 1. killed after claiming t1's step, before anything was submitted
-    crash("after-claim:do:t1")
+    # 1. the controller agent dies in controller-step after claiming t1's step
+    crash("step=after-claim:do:t1")
     ctl = X.Controller(pl, workspace, Worker())
     t1 = [a for a in ctl.attempts() if a["owner"] == "t1"]
     assert [(a["status"], a["actor"]) for a in t1] == [("running", "worker")]
     claimed = t1[0]["attempt"]
-    # 2. killed after pim accepted t2's result, before the acknowledgement was recorded
-    new = crash("after-submit:do:t2")
+    # 2. it dies mid-dispatch: pim accepted t2's result, the acknowledgement was not recorded
+    new = crash("dispatch=after-submit:do:t2")
     t2_attempt = next(
         a
         for a in new
@@ -347,10 +426,10 @@ def test_a_controller_restart_resumes_with_the_same_attempts(setup, workspace, t
         and json.loads((attempts / a / "packet.json").read_text())["owner"] == "t2"
     )
     assert not (attempts / t2_attempt / "ack.json").exists()
-    # 3. killed after claiming a tool step of e1's ADR hook
-    crash("after-claim:verify:e1")
+    # 3. it dies after claiming a tool step of e1's ADR hook
+    crash("step=after-claim:verify:e1")
 
-    code, done = _x(tmp_path, pl, fake_acpx, "execute", *ws)
+    code, done = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--wait")
     assert code == 0 and done["result"] == "completed", done
     atts = one_result_per_attempt(X.Controller(pl, workspace, Worker()))
     by = {}
@@ -363,6 +442,7 @@ def test_a_controller_restart_resumes_with_the_same_attempts(setup, workspace, t
     assert all(len(v) == 1 for v in by.values()), {k: len(v) for k, v in by.items()}
     # the lost acknowledgement was settled by an identical re-send that pim replayed
     assert json.loads((attempts / t2_attempt / "ack.json").read_text())["replayed"] is True
-    assert done["settled"] == []  # the next controller (killed in step 3) had already settled it
     ctl_doc = json.loads((pl.run.path / X.CONTROLLER_FILE).read_text())
-    assert ctl_doc["restarts"] == 3 and ctl_doc["token"] == 4
+    assert ctl_doc["restarts"] == 3 and ctl_doc["token"] == 4 and len(ctl_doc["prompts"]) == 4
+    db = _db(fake_acpx)
+    assert len({p["session"] for p in db["prompts"] if p["role"] == "controller"}) == 1

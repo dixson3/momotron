@@ -256,19 +256,38 @@ plan. Three roles, each with its own identity:
 
 | Role | Who | Does |
 | :-- | :-- | :-- |
-| Controller | `momotron graph execute <plan>` (run inside the run's controller session) | the only execution decision maker: selects, claims, dispatches, verifies, submits, runs hooks, closes |
-| Worker | the run's acpx worker session | receives one attempt-scoped `packet.json`, writes `result.json` |
-| Observer | the foreground: `momotron graph observe <plan>` | reads the heartbeat, graph state and open requests; relays the operator's answers |
+| Controller | the run's acpx controller session, prompted by `graph execute` | the only execution decision maker: loops `controller-step` → `dispatch` / `close` through Momotron verbs |
+| Worker | the run's acpx worker session, prompted only by `graph dispatch` | receives one attempt-scoped `packet.json`, writes `result.json` |
+| Observer | the foreground session (neither of the above): `graph observe`, `graph answer` | reads the heartbeat, graph state and open requests; relays the operator's answers |
 
 | Command | Effect |
 | :-- | :-- |
-| `momotron graph execute <plan> [--workspace DIR] [--max-steps N] [--acpx-agent A] [--timeout S]` | run the controller until the plan completes, nothing is actionable, or every remaining branch waits for a human (exit 0, 12 or 11) |
-| `momotron graph observe <plan>` | controller `health` (`healthy`, `quiet`, `stalled`, `lost`, `stopped`, `unknown`), phase, heartbeat age and restarts; every owner's state; open interventions; session names |
+| `momotron graph execute <plan> [--workspace DIR] [--acpx-agent A] [--model M] [--timeout S] [--wait]` | the operator's entry: ensure both sessions, write a controller packet, prompt the controller session (detached) and return a receipt; `--wait` waits for the controller's turn and reports the run (exit 0 completed, 11 blocked-human, 12 in-progress, 1 failed). Refused (`controller-busy`) while a controller prompt still runs |
+| `momotron graph controller-step <plan> --workspace DIR` | controller verb: settle, prepare, progress automatic steps, return the next decision (`work-ready` with `dispatch` or `close`) or `completed` / `blocked-human` (with request ids) / `in-progress` |
+| `momotron graph dispatch <plan> --attempt A --workspace DIR` | controller verb: prompt the worker session with that attempt's packet and accept its reply |
+| `momotron graph close <plan> --owner X --workspace DIR` | controller verb: the guarded close of a finished owner (`close-guarded` from pim while a sealed hook is unsatisfied) |
+| `momotron graph observe <plan>` | returns immediately, takes no lease, prompts nothing: controller `state` (`running` while a prompt runs, `stopped`, `lost`), `health` (`healthy`, `quiet`, `stalled`, `lost`, `stopped`, `unknown`), the lease, the current prompt, phase, heartbeat age and restarts; every owner's state; open interventions; session names |
 | `momotron graph worker-reply <plan> --attempt A [--result FILE]` | hand a worker's result to the controller's acceptance path (replays are acknowledged, conflicts refused) |
 | `momotron graph mount <plan>` | mount the latest validated revision for execution (also done by `execute`) |
 | `momotron graph sessions <plan>` | create or reuse the controller and worker sessions; write their receipts |
 
-**Preparation.** `execute` requires a validated latest revision (`plan-not-validated`). It mounts
+**Operator flow.** `execute` returns a receipt (prompt id, pid, session names with their acpx
+record, ACP and agent session ids, heartbeat file); `observe` while it runs; when the controller
+stops on `blocked-human`, the operator `answer`s each request; `execute` again prompts the same
+controller session, which resumes from graph state.
+
+**Controller packet and verbs.** `runs/<id>/controller/<prompt-id>/packet.json` names the plan,
+run, store DSN and heartbeat file (plan-relative), the workspace, both session names, a digest of
+the current graph state and open requests, the pinned controller role (bundled process
+`plan-controller`, `agents/controller.md`, verified against its pinned sha256) and the only
+verbs it may use (`controller-step`, `dispatch`, `close`, `observe`) as argv templates. Each
+verb is one bounded, idempotent step under the controller lease (owner = the controller session
+name, pid = the running controller prompt, so consecutive verbs of one prompt keep their fencing
+token and a new prompt takes a higher one). Every mutation goes through Momotron's validation;
+the agent never calls pim. A worker reply already written for an attempt is accepted without
+prompting again. `Controller.run_loop()` remains the library loop with an in-process worker.
+
+**Preparation.** `controller-step` requires a validated latest revision (`plan-not-validated`). It mounts
 that revision for execution, resolves the policy for it if needed, and seals it. A `must` conflict
 returns `blocked-human`. There are no routine approvals.
 
@@ -312,8 +331,10 @@ refused with `controller-busy`. A controller whose token was superseded stops wi
 `momo-<plan>-<run-id>-controller-<hash>` and `momo-<plan>-<run-id>-worker-<hash>`. The hash
 covers the plan, run id, store uuid and role. Each is created once and reused after restarts.
 Receipts in `runs/<id>/sessions/<role>.json` record the name, the native ids acpx reports, when
-the session was created, whether it was reused, and the host. Only the worker session is
-prompted with packets. The controller session is the identity the controller runs under.
+the session was created, whether it was reused, and the host. The controller session is
+prompted only by `execute`, the worker session only by `dispatch`; each prompt carries
+`MOMOTRON_PROMPT_ROLE` and `MOMOTRON_PROMPT_PARENT` (`execute` or `dispatch:<attempt>`) and is
+appended to `runs/<id>/sessions/prompts.jsonl`.
 
 **Interventions.** By default, progress is automatic. Every request is persisted in the graph
 (`momotron-intervention`, as in planning) before anything waits on it, so an observer that was
@@ -354,6 +375,7 @@ memory in the owner.
 ## Not yet
 
 `graph.edn` and `result.edn` export (record) and the switch of defaults (cutover) are later
-items of the graph runtime plan. The controller is not yet launched inside its acpx session
-by Momotron; the operator (or the foreground) runs `graph execute`. `start` has no lock against two
+items of the graph runtime plan. A real-acpx smoke of the controller path is
+`tests/smoke/real_acpx_execute.py` (marker `real_acpx`, run explicitly with
+`MOMOTRON_REAL_ACPX=1`). `start` has no lock against two
 concurrent `start` calls on the same plan beyond the exclusive run-directory allocation.

@@ -50,6 +50,7 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 import time
 import uuid
 from collections.abc import Callable
@@ -77,6 +78,19 @@ ROLES = ("controller", "worker")
 WORKER, CONTROLLER = "worker", "controller"
 CRASH_ENV = "MOMOTRON_EXEC_CRASH"  # test fault injection: <point>:<element>[:<owner>]
 CRASH_POINTS = ("after-claim", "before-submit", "after-submit")
+CONTROLLER_PROCESS = "plan-controller"  # carries the pinned controller role
+CONTROLLER_ROLE = "agents/controller.md"
+CONTROLLER_PACKET_SCHEMA = "momotron-graph-controller-packet/1"
+PROMPT_ROLE_ENV = "MOMOTRON_PROMPT_ROLE"  # set on every prompt Momotron issues (controller|worker)
+PROMPT_PARENT_ENV = "MOMOTRON_PROMPT_PARENT"  # who issued it: execute | dispatch:<attempt>
+
+
+class Deferred(Exception):  # noqa: N818 - a control-flow signal, not an error
+    """A decision the controller agent must act on through a Momotron verb (dispatch, close)."""
+
+    def __init__(self, decision: dict):
+        super().__init__(decision.get("action"))
+        self.decision = decision
 
 
 def _now() -> str:
@@ -109,8 +123,16 @@ class Sessions:
     session and the controller and worker never share one. Receipts (name, native ids reported
     by acpx, creation time, host) are written to ``runs/<id>/sessions/<role>.json``."""
 
-    def __init__(self, run: G.Run, *, exe: str = "acpx", agent: str = "claude", cwd: Path | None = None):
-        self.run, self.exe, self.agent = run, exe, agent
+    def __init__(
+        self,
+        run: G.Run,
+        *,
+        exe: str = "acpx",
+        agent: str = "claude",
+        cwd: Path | None = None,
+        model: str | None = None,
+    ):
+        self.run, self.exe, self.agent, self.model = run, exe, agent, model
         self.cwd = Path(cwd or run.plan.path.parents[2]).resolve()
         self.dir = run.path / "sessions"
 
@@ -122,7 +144,8 @@ class Sessions:
         return f"momo-{_slug(self.run.plan.name, 20)}-{self.run.run_id}-{role}-{digest}"
 
     def _base(self) -> list[str]:
-        return [shutil.which(self.exe) or self.exe, "--cwd", str(self.cwd)]
+        base = [shutil.which(self.exe) or self.exe, "--cwd", str(self.cwd)]
+        return [*base, "--model", self.model] if self.model else base
 
     def _show(self, name: str) -> dict | None:
         p = subprocess.run(
@@ -177,8 +200,8 @@ class Sessions:
         L.atomic_write(self.dir / f"{role}.json", (json.dumps(rec, indent=1, sort_keys=True) + "\n").encode())
         return rec
 
-    def prompt(self, role: str, prompt_file: Path, timeout: int) -> subprocess.CompletedProcess:
-        argv = [
+    def _prompt_argv(self, role: str, prompt_file: Path, timeout: int) -> list[str]:
+        return [
             *self._base(),
             "--format",
             "json",
@@ -194,7 +217,56 @@ class Sessions:
             "-f",
             str(prompt_file),
         ]
-        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout + 60, cwd=str(self.cwd))
+
+    def _note(self, role: str, parent: str, prompt_file: Path, **kw: Any) -> None:
+        """Append one prompt event to ``runs/<id>/sessions/prompts.jsonl`` (ordered evidence)."""
+        self.dir.mkdir(parents=True, exist_ok=True)
+        ev = {
+            "at": _now(),
+            "role": role,
+            "session": self.name(role),
+            "parent": parent,
+            "prompt": str(prompt_file),
+            **kw,
+        }
+        with open(self.dir / "prompts.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(ev, sort_keys=True) + "\n")
+
+    @staticmethod
+    def _env(role: str, parent: str) -> dict:
+        return {**os.environ, PROMPT_ROLE_ENV: role, PROMPT_PARENT_ENV: parent}
+
+    def prompt(
+        self, role: str, prompt_file: Path, timeout: int, parent: str = "dispatch"
+    ) -> subprocess.CompletedProcess:
+        """Prompt a session and wait for its turn to end (the worker, from ``dispatch``)."""
+        self._note(role, parent, prompt_file, event="prompt")
+        return subprocess.run(
+            self._prompt_argv(role, prompt_file, timeout),
+            capture_output=True,
+            text=True,
+            timeout=timeout + 60,
+            cwd=str(self.cwd),
+            env=self._env(role, parent),
+        )
+
+    def launch(self, role: str, prompt_file: Path, timeout: int, log: Path, parent: str) -> subprocess.Popen:
+        """Start a prompt detached (the controller, from ``execute``); its output goes to ``log``."""
+        fh = open(log, "ab")  # noqa: SIM115 - owned by the detached child
+        try:
+            proc = subprocess.Popen(
+                self._prompt_argv(role, prompt_file, timeout),
+                cwd=str(self.cwd),
+                stdin=subprocess.DEVNULL,
+                stdout=fh,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+                env=self._env(role, parent),
+            )
+        finally:
+            fh.close()
+        self._note(role, parent, prompt_file, event="launch", pid=proc.pid)
+        return proc
 
 
 class AcpxWorker:
@@ -216,7 +288,7 @@ class AcpxWorker:
             f"write the result JSON to: {packet['result_path']}\n",
             encoding="utf-8",
         )
-        p = self.sessions.prompt(WORKER, prompt, self.timeout)
+        p = self.sessions.prompt(WORKER, prompt, self.timeout, parent=f"dispatch:{packet['attempt']}")
         (adir / "worker.log").write_text((p.stdout or "") + (p.stderr or ""), encoding="utf-8")
         try:
             return json.loads(Path(packet["result_path"]).read_text(encoding="utf-8"))
@@ -233,7 +305,11 @@ class Driver:
     pim, and a step left running by a crash is re-driven with its same attempt."""
 
     def __init__(
-        self, pl: P.Planner, workspace: Path, agent: Callable[[dict], Any], owner: str | None = None
+        self,
+        pl: P.Planner,
+        workspace: Path,
+        agent: Callable[[dict], Any] | None,
+        owner: str | None = None,
     ):
         self.pl, self.workspace, self.agent, self.owner = pl, Path(workspace).resolve(), agent, owner
 
@@ -293,14 +369,14 @@ class Driver:
         step = d.resolve(pr, row)
         if step.kind == "tool":
             if attempt is None:
-                attempt = d.claim(pr, step.occurrence)["attempt"]
+                attempt = str(d.claim(pr, step.occurrence)["attempt"])
                 _crash("after-claim", step.element, self.owner)
             oc = d.execute(step, attempt)  # write tools: postcondition first, keyed by operation
             submit(self.pl, pr, step.occurrence, attempt, oc, d.claimant, self.owner, step.element)
             return
         ad = self.pl._disp(agent_actor, self.workspace, params)
         if attempt is None:
-            attempt = ad.claim(pr, step.occurrence)["attempt"]
+            attempt = str(ad.claim(pr, step.occurrence)["attempt"])
             _crash("after-claim", step.element, self.owner)
         packet = ad.agent_packet(step, attempt)
         packet.update(
@@ -316,6 +392,17 @@ class Driver:
             **(extra or {}),
         )
         T._write_json(ad.attempt_dir(attempt) / "packet.json", packet)
+        if self.agent is None:  # the controller agent dispatches it (`graph dispatch`)
+            raise Deferred(
+                {
+                    "action": "dispatch",
+                    "attempt": attempt,
+                    "owner": self.owner,
+                    "hook": (extra or {}).get("hook") or WORK_HOOK,
+                    "element": step.element,
+                    "packet": str(ad.attempt_dir(attempt) / "packet.json"),
+                }
+            )
         accept_reply(self.pl, attempt, self.agent(packet), self.owner)
 
 
@@ -327,7 +414,7 @@ def _outcome(pl: P.Planner, packet: dict, reply: Any) -> T.Outcome:
     if oc.kind == "complete" and isinstance((oc.outputs or {}).get("artifacts"), list):
         ws = Path(packet["workspace"]).resolve()
         digests, missing = {}, []
-        for rel in oc.outputs["artifacts"]:
+        for rel in (oc.outputs or {})["artifacts"]:
             f = (ws / str(rel)).resolve()
             if not f.is_relative_to(ws) or not f.is_file():
                 missing.append(str(rel))
@@ -475,11 +562,12 @@ class Controller:
         self,
         pl: P.Planner,
         workspace: Path,
-        worker: Callable[[dict], Any],
+        worker: Callable[[dict], Any] | None,
         *,
         owner: str | None = None,
         sessions: Sessions | None = None,
         ttl: float = SV.DEFAULTS["lease_ttl"],
+        lease_pid: int | None = None,
     ):
         self.pl, self.run = pl, pl.run
         self.pol = Y.Policy(pl)
@@ -489,6 +577,7 @@ class Controller:
         self.sessions = sessions
         self.ttl = ttl
         self.token: int | None = None
+        self.lease_pid = lease_pid or os.getpid()
         self.paused: dict[str, str] = {}
         self.log: list[dict] = []
 
@@ -510,6 +599,18 @@ class Controller:
                 f"run {self.run.run_id} is controlled by {lease['owner']}",
                 owner=lease["owner"],
             )
+        same = bool(
+            lease
+            and lease["owner"] == self.owner
+            and lease.get("pid") == self.lease_pid
+            and lease.get("token") == cur.get("token")
+        )
+        if same and lease is not None:  # the next verb of one controller prompt keeps its token
+            self.token = int(cur["token"])
+            lease["expires"] = now + self.ttl
+            cur["lease"] = lease
+            L.atomic_write(self.file, (json.dumps(cur, indent=1, sort_keys=True) + "\n").encode())
+            return cur
         self.token = int(cur.get("token", 0)) + 1
         doc = {
             **cur,
@@ -518,7 +619,7 @@ class Controller:
             "lease": {
                 "owner": self.owner,
                 "token": self.token,
-                "pid": os.getpid(),
+                "pid": self.lease_pid,
                 "host": platform.node(),
                 "acquired": now,
                 "expires": now + self.ttl,
@@ -665,6 +766,81 @@ class Controller:
             "settled": settled or [],
             "steps": len(self.log),
         }
+
+    # -- verb entry points (the controller agent's bounded steps) -------------------------
+
+    def controller_step(self, max_steps: int = 500) -> dict:
+        """One decision for the controller agent: settle, prepare, progress automatic steps
+        (invocations, tool steps, gateways, hook evidence), then return the next decision
+        (``work-ready`` with ``dispatch`` or ``close``) or the run's state (``completed``,
+        ``blocked-human`` with the open requests, ``in-progress``)."""
+        self.acquire()
+        self.beat("step")
+        settled = self.settle()
+        blocked = self.prepare()
+        if blocked:
+            self.release("blocked-human")
+            return {**blocked, "settled": settled}
+        for _ in range(max_steps):
+            try:
+                act = self.step()
+            except Deferred as d:
+                self.beat("decided", **{k: v for k, v in d.decision.items() if k != "packet"})
+                return {"result": "work-ready", "decision": d.decision, "settled": settled}
+            self.log.append(act)
+            if act["kind"] != "progress":
+                break
+        out = self.summary(settled)
+        if out["result"] in ("completed", "blocked-human"):
+            self.release(out["result"])
+        else:
+            self.beat("idle")
+        return out
+
+    def dispatch(self, attempt: str) -> dict:
+        """Prompt the worker with one attempt's packet and accept its reply (idempotent: an
+        attempt already persisted is settled, a reply the worker already wrote is accepted
+        without prompting again)."""
+        self.acquire()
+        adir = self.run.path / "attempts" / attempt
+        packet = _read(adir / "packet.json")
+        if packet is None or packet.get("kind") != "agent":
+            raise MomoError("unknown-attempt", f"no agent packet for attempt {attempt}", attempt=attempt)
+        self.beat("dispatch", attempt=attempt, owner=packet.get("owner"))
+        pending = _read(adir / "pending.json")
+        if pending is not None:
+            return {"result": "ok", "settled": True, **_send(self.pl, pending, owner=packet.get("owner"))}
+        reply = _read(adir / "result.json") if (adir / "result.json").is_file() else None
+        if reply is None:
+            if self.worker is None:
+                raise MomoError("usage", "dispatch needs a worker")
+            reply = self.worker(packet)
+        ack = accept_reply(self.pl, attempt, reply, packet.get("owner"))
+        self.beat("dispatched", attempt=attempt, owner=packet.get("owner"))
+        return {"result": "ok", "owner": packet.get("owner"), **ack}
+
+    def close_owner(self, alias: str) -> dict:
+        """The guarded close requested by the controller agent: only an owner whose work and
+        children are finished, every sealed hook succeeded and every close gate approved;
+        pim's own guard has the last word (``close-guarded``)."""
+        self.acquire()
+        st = self.state()
+        if alias not in st:
+            raise MomoError("owner-missing", f"no plan node {alias!r} in the executing mount")
+        o = st[alias]
+        if o["closed"]:
+            return {"result": "ok", "owner": alias, "closed": True, "existing": True}
+        if o["open_children"]:
+            raise MomoError("owner-not-finished", f"{alias} has open children {o['open_children']}")
+        if not o["children"]:
+            inv = self._latest_work(alias, o)
+            if inv is None or not inv["run_state"].get("success"):
+                raise MomoError("owner-not-finished", f"{alias}'s work has not succeeded")
+        if not self._gate(alias, o, "close"):
+            raise MomoError("decision-pending", self.paused[alias], owner=alias)
+        self.beat("close", owner=alias)
+        self.pol.close(alias)
+        return {"result": "ok", "owner": alias, "closed": True}
 
     def step(self) -> dict:
         """Progress one owner: leaves first (their work, hooks, close), then containers."""
@@ -830,6 +1006,8 @@ class Controller:
             }
         if not self._gate(alias, o, "close"):
             return {"kind": "progress", "owner": alias, "action": "paused", "reason": self.paused[alias]}
+        if self.worker is None:  # the controller agent requests the guarded close (`graph close`)
+            raise Deferred({"action": "close", "owner": alias})
         self.beat("close", owner=alias)
         try:
             self.pol.close(alias)
@@ -897,6 +1075,161 @@ def _alive(pid: int | None) -> bool:
     return True
 
 
+# ---------------------------------------------------------------------- the launcher
+
+
+ENTRY = Path(__file__).resolve().parents[1] / "momotron.py"
+
+
+def _controller_doc(run: G.Run) -> dict:
+    return _read(run.path / CONTROLLER_FILE) or {"schema": CONTROLLER_SCHEMA, "token": 0}
+
+
+def _write_controller_doc(run: G.Run, doc: dict) -> None:
+    L.atomic_write(run.path / CONTROLLER_FILE, (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode())
+
+
+def active_prompt(run: G.Run) -> dict | None:
+    """The controller prompt that is still running (its acpx process is alive), if any."""
+    p = _controller_doc(run).get("prompt")
+    return (
+        p
+        if p and p.get("exit") is None and _alive(p.get("pid")) and p.get("host") == platform.node()
+        else None
+    )
+
+
+def state_digest(pl: P.Planner) -> str:
+    view = observe(pl)
+    return hashlib.sha256(
+        T.canonical(
+            {"graph": view["graph"], "interventions": [i["request_id"] for i in view["interventions"]]}
+        )
+    ).hexdigest()
+
+
+def controller_packet(pl: P.Planner, sessions: Sessions, workspace: Path, prompt_id: str) -> dict:
+    """The attempt-scoped controller packet: the run, the pinned role and the only verbs the
+    controller may use to change the graph (argv templates; ``{attempt}``/``{owner}`` filled in)."""
+    run = pl.run
+    base = [
+        os.environ.get("MOMOTRON_PYTHON") or sys.executable,
+        str(ENTRY),
+        "graph",
+    ]
+    tail = [str(run.plan.path), "--run", run.run_id, "--project", str(run.plan.path.parents[2])]
+    ws = ["--workspace", str(workspace), "--acpx-agent", sessions.agent]
+    if sessions.model:
+        ws += ["--model", sessions.model]
+    disp = pl._disp(P.MOMOTRON)
+    return {
+        "schema": CONTROLLER_PACKET_SCHEMA,
+        "kind": "controller",
+        "prompt_id": prompt_id,
+        "plan": run.plan.name,
+        "run_id": run.run_id,
+        "plan_dir": str(run.plan.path),
+        "run_dir": f"runs/{run.run_id}",
+        "store": run.meta["store"]["dsn"],
+        "heartbeat": f"runs/{run.run_id}/{CONTROLLER_FILE}",
+        "workspace": str(workspace),
+        "sessions": {r: sessions.name(r) for r in ROLES},
+        "state_sha256": state_digest(pl),
+        "role": disp._role(CONTROLLER_PROCESS, CONTROLLER_ROLE),
+        "verbs": {
+            "step": [*base, "controller-step", *tail, *ws],
+            "dispatch": [*base, "dispatch", *tail, *ws, "--attempt", "{attempt}"],
+            "close": [*base, "close", *tail, *ws, "--owner", "{owner}"],
+            "observe": [*base, "observe", *tail],
+        },
+        "allowed_verbs": ["controller-step", "dispatch", "close", "observe"],
+    }
+
+
+def launch_controller(
+    pl: P.Planner, sessions: Sessions, workspace: Path, *, timeout: int = 1800, wait: bool = False
+) -> dict:
+    """Prompt the run's controller session with a fresh controller packet. Returns a receipt at
+    once (session names and acpx ids, prompt id, pid, heartbeat file); ``wait`` also waits for
+    the controller's turn to end and reports the run's state. Never runs the decision loop."""
+    run = pl.run
+    busy = active_prompt(run)
+    if busy:
+        raise MomoError(
+            "controller-busy",
+            f"controller prompt {busy['prompt_id']} (pid {busy['pid']}) is still running",
+            **busy,
+        )
+    recs = {r: sessions.ensure(r) for r in ROLES}
+    doc = _controller_doc(run)
+    n = len(doc.get("prompts") or []) + 1
+    prompt_id = f"prompt-{n:03d}"
+    pdir = run.path / "controller" / prompt_id
+    pdir.mkdir(parents=True, exist_ok=True)
+    packet = controller_packet(pl, sessions, Path(workspace).resolve(), prompt_id)
+    T._write_json(pdir / "packet.json", packet)
+    prompt = pdir / "prompt.md"
+    prompt.write_text(
+        "You are the controller session of a Momotron graph run.\n"
+        f"Read the controller packet at: {pdir / 'packet.json'}\n"
+        "Follow the role instructions in it (`role.text`) and change the graph only through its `verbs`.\n",
+        encoding="utf-8",
+    )
+    proc = sessions.launch(CONTROLLER, prompt, timeout, pdir / "acpx.log", parent="execute")
+    receipt = {
+        "prompt_id": prompt_id,
+        "pid": proc.pid,
+        "host": platform.node(),
+        "started_at": _now(),
+        "packet": str(pdir / "packet.json"),
+        "log": str(pdir / "acpx.log"),
+        "heartbeat_file": str(run.path / CONTROLLER_FILE),
+        "sessions": {
+            r: {
+                "name": rec["session_name"],
+                "acpx_record_id": rec["native"].get("acpx_record_id"),
+                "acp_session_id": rec["native"].get("acp_session_id"),
+                "agent_session_id": rec["native"].get("agent_session_id"),
+            }
+            for r, rec in recs.items()
+        },
+        "exit": None,
+    }
+    T._write_json(pdir / "receipt.json", receipt)
+    doc = _controller_doc(run)
+    doc.update(prompt=receipt, prompts=[*(doc.get("prompts") or []), prompt_id], sessions=packet["sessions"])
+    _write_controller_doc(run, doc)
+    if not wait:
+        return {"result": "ok", "action": "launched", "receipt": receipt}
+    rc = proc.wait(timeout=timeout + 120)
+    receipt.update(exit=rc, ended_at=_now())
+    T._write_json(pdir / "receipt.json", receipt)
+    doc = _controller_doc(run)
+    doc["prompt"] = receipt
+    _write_controller_doc(run, doc)
+    view = observe(pl)
+    done = all(g["closed"] for g in view["graph"].values())
+    result = (
+        "completed"
+        if done
+        else "blocked-human"
+        if view["interventions"]
+        else "failed"
+        if rc
+        else "in-progress"
+    )
+    return {"result": result, "action": "waited", "receipt": receipt, "observe": view}
+
+
+def finish_prompt(run: G.Run) -> None:
+    """Record the exit of a controller prompt whose process has ended (best effort)."""
+    doc = _controller_doc(run)
+    p = doc.get("prompt")
+    if p and p.get("exit") is None and not _alive(p.get("pid")):
+        p["exit"] = "ended"
+        _write_controller_doc(run, doc)
+
+
 # ------------------------------------------------------------------------- observer
 
 
@@ -908,12 +1241,15 @@ def observe(pl: P.Planner, now: float | None = None) -> dict:
     ctl = _read(run.path / CONTROLLER_FILE) or {}
     beat = ctl.get("heartbeat")
     lease = ctl.get("lease")
+    prompt = ctl.get("prompt") or {}
+    live = bool(prompt) and prompt.get("exit") is None and _alive(prompt.get("pid"))
     if beat is None:
-        health = "unknown"
-    elif lease is None:
+        health = "unknown" if not live else "healthy"
+    elif lease is None and not live:
         health = "stopped"
-    elif lease.get("expires", 0) <= now or not (
-        lease.get("host") != platform.node() or _alive(lease.get("pid"))
+    elif not live and (
+        (lease or {}).get("expires", 0) <= now
+        or not ((lease or {}).get("host") != platform.node() or _alive((lease or {}).get("pid")))
     ):
         health = "lost"
     elif now - beat <= SV.DEFAULTS["quiet_after"]:
@@ -922,6 +1258,8 @@ def observe(pl: P.Planner, now: float | None = None) -> dict:
         health = "quiet"
     else:
         health = "stalled"
+    # state: a controller prompt is running, or nothing drives the run (stopped / lost)
+    state = "running" if live else ("lost" if health == "lost" else "stopped")
     c = Controller(pl, run.path, lambda p: None)
     st = c.state()
     sessions = {r: _read(run.path / "sessions" / f"{r}.json") for r in ROLES}
@@ -930,6 +1268,11 @@ def observe(pl: P.Planner, now: float | None = None) -> dict:
         "result": "blocked-human" if ivs else "ok",
         "controller": {
             "health": health,
+            "state": state,
+            "prompt": {k: prompt.get(k) for k in ("prompt_id", "pid", "started_at", "exit")}
+            if prompt
+            else None,
+            "lease": lease,
             "owner": (lease or {}).get("owner"),
             "token": ctl.get("token"),
             "phase": ctl.get("phase"),
