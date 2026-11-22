@@ -16,6 +16,7 @@
     "revision_process": {},
     "max_revision_rounds": {},
     "backend": {},
+    "engine": {},
     "pim": {}
   },
   "required": []
