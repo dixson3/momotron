@@ -1,4 +1,5 @@
 """Configuration precedence, roots and provenance (REQ-MOMO-003)."""
+import json
 import subprocess
 
 import pytest
@@ -131,7 +132,10 @@ def test_init_creates_support_tree_and_ignored_cache(env, run_cli):
     m = proj / ".momotron"
     assert (m / "config.json").is_file() and (m / "processes").is_dir() and (m / "templates").is_dir()
     assert "cache/" in (m / ".gitignore").read_text()
-    assert (proj / "Momotron").is_dir()
+    # the graph runtime is the default: fresh plans live under .momotron/plans/, no YAML plans root
+    assert (m / "plans").is_dir() and not (proj / "Momotron").exists()
+    assert out["engine"]["engine"] == "graph"
+    assert json.loads((m / "config.json").read_text()) == {"schema_version": 1, "engine": "graph"}
     subprocess.run(["git", "init", "-q", str(proj)], check=True)
     (m / "cache" / "x").write_text("junk")
     ignored = subprocess.run(["git", "-C", str(proj), "check-ignore", ".momotron/cache/x"],
@@ -164,3 +168,12 @@ def test_template_discovery_precedence(env):
     assert cfg.find_template(cfg.resolve(proj), "plan")[1] == "project"
     with pytest.raises(MomoError, match="no template"):
         cfg.find_template(c, "nope")
+
+
+def test_init_with_the_yaml_engine_keeps_the_legacy_layout(env, run_cli):
+    _, proj = env
+    code, out = run_cli("init", "--project", proj, "--engine", "yaml")
+    assert code == 0 and out["engine"]["engine"] == "yaml"
+    assert (proj / "Momotron").is_dir()
+    cfg = json.loads((proj / ".momotron" / "config.json").read_text())
+    assert cfg == {"schema_version": 1, "engine": "yaml", "plans_root": "Momotron"}

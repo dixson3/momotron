@@ -5,10 +5,40 @@ description: Graph runtime plan directories — issue-app plan EDN under .momotr
 ---
 # Graph runtime: plan directories and runs
 
-Status: explicit opt-in verbs (`momotron graph …`). They do not change the default YAML path,
-`plans_root` or the `momotron pim` verbs; a later cutover makes them the default. They need an
-installed pim release that serves contract `pim-plan-contract` v1 (see
+Status: the **default engine for fresh plans**. The normal verbs route a graph plan here; the
+`momotron graph …` verbs expose every operation. It needs an installed pim release that serves
+contract `pim-plan-contract` v1 (see
 [installed release](pim-backend.md#using-an-installed-pim-release-supported)).
+
+## Default and legacy engines
+
+[`engine`](../skills/momotron/scripts/momotron_lib/engine.py) decides which engine owns a plan:
+
+- **Fresh projects.** `momotron init` writes `{"schema_version": 1, "engine": "graph"}` and creates
+  `.momotron/plans/`. `momotron new <plan>` creates `.momotron/plans/<plan>/plan.edn`;
+  `momotron plan start <plan> --actor A` creates the plan if needed, starts its first run and
+  returns the first planning packet (`plan-next`).
+- **Legacy projects.** A config `engine: yaml`, a project or user config that pins `plans_root`
+  (the old `init` wrote `"plans_root": "Momotron"`, as the pim checkout still has), or a plans root
+  that holds a YAML bundle makes fresh plans YAML bundles. `init --engine yaml` and
+  `new --engine yaml` choose it explicitly.
+- **Named plans.** `status`, `render`, `run` and `resume` resolve their argument on disk: a
+  directory or plan id with `plan.yaml` is a YAML bundle and keeps the YAML engine in place
+  (interrupted attempts, recovery, review and approval unchanged); one with `plan.edn` (or a plan
+  under `.momotron/plans/`) is a graph plan.
+
+| Verb | Graph plan |
+| :-- | :-- |
+| `momotron status` | every plan (YAML bundles and graph plans) with its engine and the project default |
+| `momotron status <plan>` | revisions and runs (`graph show`), the observer view and the validated digest |
+| `momotron render <plan> [--out F]` | a self-contained `plan.html`: nodes, edges, runs of the current revision |
+| `momotron run <plan> [--workspace W]` | `graph execute --wait`: prompt the controller session and wait for its turn |
+| `momotron resume <plan>` | `graph resume`: reopen the same store |
+| `momotron convert <bundle> [--name N]` | a YAML bundle's plan → `.momotron/plans/<N>/plan.edn` with `conversion.json` (source sha256, unsupported features, data-only notes, validation); the bundle is unchanged |
+
+A run created before the controller role was pinned (`plan-controller`) is reported by `status`
+and `resume` as `problem: process-not-pinned` with the hint `momotron graph rerun <plan> --run
+<id>`; `run` refuses it with the same hint.
 
 ## Layout
 

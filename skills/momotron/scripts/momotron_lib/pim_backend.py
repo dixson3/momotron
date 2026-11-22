@@ -548,7 +548,7 @@ class Workspace:
         return self.path / self.meta["processes"][pid]["dir"]
 
     def freeze(self) -> dict:
-        """Freeze every instance into SQLite (PIM ``doc freeze``); later operations use
+        """Freeze every instance into a LadybugDB store directory (PIM ``doc freeze``); later operations use
         ``frozen=True`` against the stores, keeping every id."""
         if self.frozen:
             raise MomoError("pim-already-frozen", f"{self.path} is already frozen")

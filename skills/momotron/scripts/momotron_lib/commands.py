@@ -21,13 +21,31 @@ def load_config(args) -> cfgmod.Config:
     return cfgmod.resolve(getattr(args, "project", None), getattr(args, "set", None))
 
 
-@command("init", "create .momotron/ support files in the project", common)
+def _init_args(p):
+    common(p)
+    p.add_argument(
+        "--engine",
+        choices=["graph", "yaml"],
+        default="graph",
+        help="engine of fresh plans: graph (default; .momotron/plans/<plan>/plan.edn) or yaml (legacy bundles)",
+    )
+
+
+@command("init", "create .momotron/ support files in the project", _init_args)
 def cmd_init(args):
-    out = cfgmod.init_project(args.project)
+    from . import engine as E
+    from . import graph_layout as G
+
+    out = cfgmod.init_project(args.project, getattr(args, "engine", "graph"))
     cfg = load_config(args)
-    cfg.plans_root.mkdir(parents=True, exist_ok=True)
-    out["plans_root"] = str(cfg.plans_root)
-    return {"result": "ok", **out}
+    eng = E.engine_for(cfg)
+    if eng["engine"] == "yaml":
+        cfg.plans_root.mkdir(parents=True, exist_ok=True)
+        out["plans_root"] = str(cfg.plans_root)
+    else:
+        G.plans_root(cfg.project_root).mkdir(parents=True, exist_ok=True)
+        out["plans_root"] = str(G.plans_root(cfg.project_root))
+    return {"result": "ok", **out, "engine": eng}
 
 
 def _config_args(p):

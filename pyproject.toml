@@ -46,6 +46,7 @@ markers = [
   "req(id): associates a test with a SPEC requirement",
   "pim: needs the PIM Python binding (skipped cleanly when it is unavailable)",
   "slow: network/installer/browser test",
+  "graph_default_gate: the end-to-end scenario and legacy resume that gate the graph default (needs the pim binding)",
   "real_acpx: drives real acpx sessions (skipped unless MOMOTRON_REAL_ACPX=1; run explicitly)",
 ]
 
@@ -64,7 +65,3 @@ extend-exclude = ["Momotron", ".momotron"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
 ignore = ["E501"]
-
-[tool.ruff.lint.per-file-ignores]
-# pytest fixtures imported from another test module are used as same-named parameters
-"tests/test_graph_record.py" = ["F811"]

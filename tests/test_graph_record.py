@@ -17,18 +17,8 @@ import pytest
 from momotron_lib import graph_execute as X
 from momotron_lib import graph_record as R
 from momotron_lib.errors import MomoError
-from test_graph_execute import (  # noqa: F401 - fixtures used by name
-    DOCS_MAY,
-    EPIC_ADR,
-    Worker,
-    fake_acpx,
-    setup,
-    workspace,
-)
+from test_graph_execute import DOCS_MAY, EPIC_ADR, Worker
 from test_graph_execute import _x as _xcli
-from test_graph_execute import fake_acpx as _fake_acpx_fixture  # noqa: F401 - registers `fake_acpx`
-from test_graph_execute import setup as _setup_fixture  # noqa: F401 - registers `setup`
-from test_graph_execute import workspace as _workspace_fixture  # noqa: F401 - registers `workspace`
 from test_graph_layout import no_leaked_owners  # noqa: F401 - owner hygiene
 from test_graph_policy import policy
 

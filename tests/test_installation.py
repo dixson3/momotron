@@ -131,7 +131,7 @@ def test_installed_copy_runs_a_plan_without_the_checkout(installed):
     momo = Momo(dest / "scripts" / "momotron.py", proj, env)
     _, out = momo("version", expect=0)
     assert out["skill_root"] == str(dest)
-    momo("init", expect=0)
+    momo("init", "--engine", "yaml", expect=0)
     momo("new", "inst", "--title", "Installed", "--objective", "prove the installed copy", expect=0)
     plan = proj / "Momotron/inst/plan.yaml"
     import yaml
@@ -171,7 +171,7 @@ def test_uvx_and_uv_run_parity(tmp_path):
     proj = tmp_path / "proj"
     proj.mkdir()
     run_uv = Momo(SKILL / "scripts" / "momotron.py", proj, env)
-    run_uv("init", expect=0)
+    run_uv("init", "--engine", "yaml", expect=0)
     run_uv("new", "par", "--title", "Parity", "--objective", "same bytes", expect=0)
     run_uv("freeze", "par", expect=0)
     outs = {}

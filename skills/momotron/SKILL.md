@@ -26,8 +26,17 @@ code (0, 10, 11, 12, 1, 2) — never on prose.
 
 ## Start or resume
 
+Fresh projects use the graph runtime (`.momotron/plans/<plan>/plan.edn`; see "Graph runtime
+plans" below): `$MOMO init`, `$MOMO new <plan>`, edit `plan.edn` with the operator, then
+`$MOMO plan start <plan> --actor <operator>` and the planning loop, `$MOMO run <plan> --workspace
+<checkout>`, `$MOMO status <plan>`. `$MOMO status` with no plan lists every plan with the engine
+that owns it. A legacy YAML bundle (config `engine: yaml` or a pinned `plans_root`) keeps the
+YAML engine; everything below in this section and up to "Graph runtime plans" is that engine.
+Convert only when the operator asks: `$MOMO convert <bundle> --name <plan>` (loss report, bundle
+kept).
+
 ```bash
-$MOMO init                                            # once per project
+$MOMO init --engine yaml                              # once per legacy project
 $MOMO plan start <plan-id> --objective "…" --title "…" --request "<operator's words>" --actor <operator>
 $MOMO run <plan-id>
 ```
@@ -200,9 +209,9 @@ workers on one PIM workspace each need a distinct `--claimant` or `MOMOTRON_CLAI
 approval, the `acpx` adapter, progress and supervision are YAML-only. `pim submit` takes the
 checks and result location from PIM, not from `packet.json`; editing the packet changes nothing.
 
-## Graph runtime plans (opt-in)
+## Graph runtime plans (default)
 
-Use only when the operator asks for the new graph runtime. An issue-app plan lives in
+The default for fresh plans. An issue-app plan lives in
 `.momotron/plans/<plan>/plan.edn`; each run gets one pim store under `runs/<run-id>/store`.
 
 ```bash

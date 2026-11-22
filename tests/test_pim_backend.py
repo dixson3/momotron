@@ -69,7 +69,8 @@ def test_resume_after_freeze_to_sqlite(pim_binding, tmp_path):
     run_until(ws, w, "research/synthesize")
     run_id = ws.provenance()[0]["run"]["id"]
     frozen = ws.freeze()
-    assert set(frozen) == {"plan", "research"} and (tmp_path / "ws" / "plan.db").is_file()
+    # pim doc freeze writes a LadybugDB store directory (formerly an SQLite file)
+    assert set(frozen) == {"plan", "research"} and (tmp_path / "ws" / "plan.db").is_dir()
     with pytest.raises(MomoError) as ei:
         ws.freeze()
     assert ei.value.code == "pim-already-frozen"

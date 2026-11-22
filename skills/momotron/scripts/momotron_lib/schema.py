@@ -398,6 +398,8 @@ _config = _record(
         "max_revision_rounds": _range(0, 20),
         # Optional PIM EDN backend (edn-native-pim P7): "yaml" (default) or "pim".
         "backend": _enum("yaml", "pim"),
+        # Engine of fresh plans (cutover): "graph" (.momotron/plans/<plan>/plan.edn) or "yaml".
+        "engine": _enum("graph", "yaml"),
         "pim": _record({}, {"site": _str, "checkout": _str}),
     },
 )
@@ -417,6 +419,7 @@ CONFIG_KEYS = (
     "revision_process",
     "max_revision_rounds",
     "backend",
+    "engine",
     "pim",
 )
 

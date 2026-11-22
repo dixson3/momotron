@@ -75,10 +75,33 @@ not part of this release. For a refreshed one-shot checkout build, use
 
 ## Quick start
 
-Planning as a process (the skill's default path):
+Fresh projects use the **graph runtime** (an EDN plan under `.momotron/plans/<plan>/`, one pim
+store per run; needs an installed pim release, see [graph runtime](docs/graph-runtime.md)):
 
 ```bash
-momotron init
+momotron init                                   # .momotron/config.json {"engine": "graph"}, .momotron/plans/
+momotron new demo                               # .momotron/plans/demo/plan.edn from the example
+momotron plan start demo --actor alice          # validate, start the run, hand out the first review packet
+momotron graph plan-next demo                   # the foreground planning loop (plan-submit, plan-revise)
+momotron status demo                            # revisions, runs, controller, open requests
+momotron run demo --workspace ../checkout       # the controller session executes; wait for its turn
+momotron graph answer demo --request R --generation 1 --choice approve --actor alice
+momotron resume demo                            # reopen the same store after any restart
+momotron graph publish demo --workspace ../checkout
+```
+
+**Legacy YAML bundles** keep their own engine. A project is legacy when its config sets
+`"engine": "yaml"`, pins `plans_root` (the old `momotron init` wrote `"plans_root": "Momotron"`)
+or its plans root already holds a bundle; `momotron status` (no argument) lists every plan with
+the engine that owns it, and `status`, `run`, `resume` and `render` on a bundle use the YAML
+engine in place. `momotron init --engine yaml` / `new --engine yaml` start a new legacy project or
+bundle; `momotron convert <bundle> --name <plan>` converts a bundle's plan to a graph plan with a
+loss report (`conversion.json`), leaving the bundle unchanged.
+
+Planning as a process on the YAML engine:
+
+```bash
+momotron init --engine yaml
 momotron plan start demo --objective "Ship the demo" --request "Ship the demo by Friday" --actor alice
 momotron run demo                               # work-ready → do the node from its packet → submit → run …
 momotron plan answer demo --question q1 --text "EU only" --actor alice      # when a node asks
@@ -89,10 +112,10 @@ momotron approve demo --actor alice --evidence "reviewed"
 momotron run demo --bind repo=$PWD              # product execution
 ```
 
-The manual path is unchanged:
+The manual YAML path:
 
 ```bash
-momotron init                                   # .momotron/ support files, ignored cache
+momotron init --engine yaml                     # .momotron/ support files, ignored cache
 momotron new demo --title "Demo" --objective "Ship the demo"
 $EDITOR Momotron/demo/plan.yaml                 # steps, checks, gates, bindings
 momotron freeze demo && momotron validate demo
@@ -279,7 +302,7 @@ An installed pim release needs no build: set config `pim.site` to its binding di
 (`~/.local/share/pim/releases/<rev>/pim-py/site`) in `~/.config/momotron/config.json`;
 `momotron pim binding` reports the file, contract, manifest digest and source revision in use.
 
-## Graph runtime plans (opt-in)
+## Graph runtime plans (default)
 
 The graph runtime keeps an issue-app plan in a portable plan directory,
 `.momotron/plans/<plan>/plan.edn`, and gives every run its own pim store under
@@ -305,7 +328,8 @@ momotron graph publish my-plan --workspace ../checkout   # result.edn: outcome, 
 momotron graph inspect .momotron/plans/my-plan/runs/20261122-01   # offline verify + provenance
 ```
 
-These verbs do not change the YAML default. See [docs/graph-runtime.md](docs/graph-runtime.md).
+The normal verbs (`new`, `plan start`, `status`, `render`, `run`, `resume`) route graph plans here;
+see [docs/graph-runtime.md](docs/graph-runtime.md).
 
 ## Limitations
 

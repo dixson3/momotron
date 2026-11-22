@@ -28,7 +28,7 @@ def plan_with_process():
 
 
 def test_new_creates_okf_bundle(proj, run_cli):
-    code, out = run_cli("new", "plan-x", "--project", proj, "--title", "X", "--objective", "Do X")
+    code, out = run_cli("new", "plan-x", "--project", proj, "--title", "X", "--objective", "Do X", "--engine", "yaml")
     assert code == 0
     b = proj / "Momotron" / "plan-x"
     for m in ("index.md", "log.md", "plan.yaml", "context.md", "references", "reviews", "plan-assets"):
@@ -40,7 +40,7 @@ def test_new_creates_okf_bundle(proj, run_cli):
     assert ctx.startswith("---\ntype: Environment") and "host:" in ctx
     plan = yaml.safe_load((b / "plan.yaml").read_text())
     assert plan["review_process"] == "test-review"
-    code, out = run_cli("new", "plan-x", "--project", proj, "--title", "X", "--objective", "Do X")
+    code, out = run_cli("new", "plan-x", "--project", proj, "--title", "X", "--objective", "Do X", "--engine", "yaml")
     assert code == 2 and out["error"]["code"] == "exists"
 
 

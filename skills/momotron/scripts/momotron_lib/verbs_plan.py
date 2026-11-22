@@ -25,6 +25,9 @@ def _plan_args(p):
     p.add_argument("--title", help="start: title when creating the bundle")
     p.add_argument("--objective", help="start: objective when creating the bundle")
     p.add_argument(
+        "--engine", choices=["graph", "yaml"], help="start: override the project's engine for a new plan"
+    )
+    p.add_argument(
         "--request",
         help="start: the operator's request as literal text, stored verbatim in references/request.md "
         "(never interpreted as a path)",
@@ -128,6 +131,16 @@ def _open_or_create(args, cfg) -> bmod.Bundle:
     )
 
 
+def _exists(cfg, target: str) -> bool:
+    from . import engine as E
+
+    try:
+        E.resolve_target(cfg, target)
+    except MomoError:
+        return False
+    return True
+
+
 def _need(args, *names):
     missing = [n for n in names if not getattr(args, n)]
     if missing:
@@ -143,7 +156,13 @@ def cmd_plan(args):
     cfg = load_config(args)
     a = args.action
     if a == "start":
+        from . import engine as E
+
         _need(args, "actor")
+        target = E.resolve_target(cfg, args.bundle)[0] if _exists(cfg, args.bundle) else None
+        eng = target or getattr(args, "engine", None) or E.engine_for(cfg)["engine"]
+        if eng == "graph":
+            return E.graph_plan_start(cfg, args.bundle, args.title, args.objective)
         req, warnings = _request(args)
         b = _open_or_create(args, cfg)
         out = P.start(

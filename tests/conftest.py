@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -147,3 +148,60 @@ def pim_binding():
         return PB.binding(PB.build_binding(checkout))
     except MomoError as e:
         unavailable(f"{e.message}: {e.detail.get('log', '')[-500:]}")
+
+
+# ------------------------------------------------- graph runtime fixtures (execute, record, e2e)
+
+
+@pytest.fixture
+def workspace(tmp_path) -> Path:
+    """A target checkout with an ADR index and a guides index for the hook processes."""
+    ws = tmp_path / "target repo"
+    (ws / "docs" / "adr").mkdir(parents=True)
+    (ws / "docs" / "guides").mkdir(parents=True)
+    (ws / "docs/adr/0001-first.md").write_text("# 0001 First\n\nStatus: accepted\n")
+    (ws / "docs/adr/README.md").write_text("# ADRs\n\n- [0001](0001-first.md)\n")
+    (ws / "docs/guides/INDEX.md").write_text("# Guides\n\n- [Start](start.md)\n")
+    (ws / "docs/guides/start.md").write_text("# Start\n")
+    return ws
+
+
+@pytest.fixture
+def setup(pim_binding, tmp_path):
+    """``make(text=PLAN, pol=None)``: a validated graph run of the execute test plan (policy file
+    written first) with an open store and its planner; stores are closed at teardown."""
+    from momotron_lib import graph_layout as G
+    from momotron_lib import graph_planning as P
+    from test_graph_execute import DOCS_MAY, EPIC_ADR, PLAN
+    from test_graph_planning import AGENTS, drive
+    from test_graph_policy import policy
+
+    made = []
+
+    def make(text=PLAN, pol=None):
+        project = tmp_path / "exec project"
+        (project / ".momotron").mkdir(parents=True, exist_ok=True)
+        (project / ".momotron" / "policy.json").write_text(json.dumps(pol or policy(EPIC_ADR, DOCS_MAY)))
+        pd = G.create_plan(project, "exec")
+        pd.plan_file.write_text(text)
+        run = pd.run(G.start(pd, pim_binding)["run_id"])
+        cm = G.open_store(pim_binding, run.plan, run.store_dir)
+        made.append(cm)
+        pl = P.Planner(run, pim_binding, cm.__enter__())
+        assert drive(pl, AGENTS)["state"] == "validated"
+        return pl
+
+    yield make
+    for cm in made:
+        cm.__exit__(None, None, None)
+
+
+@pytest.fixture
+def fake_acpx(tmp_path):
+    """The fake acpx (tests/fixtures/fake_acpx_graph.py) in a bin dir, with its log and db."""
+    from test_adapters import make_exe
+
+    bin_dir = tmp_path / "bin"
+    make_exe(bin_dir, "acpx", Path(__file__).parent / "fixtures" / "fake_acpx_graph.py")
+    log = tmp_path / "acpx.log"
+    return {"bin": bin_dir, "log": log, "db": Path(str(log) + ".db.json")}

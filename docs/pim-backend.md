@@ -10,6 +10,15 @@ Status: optional backend, off by default (`backend: yaml`). It is enabled per pr
 `pim` binding (an installed release or a local build). The default YAML path (`plan.yaml`, `process.yaml`, the bundle ledger) is
 unchanged, and no YAML support is removed.
 
+**Cutover decision (momotron-graph-runtime, 2026-11-22).** The `momotron pim` verbs and their
+per-file document-instance workspaces are **kept as a legacy backend and not migrated** to the
+versioned pim operations: the graph runtime (`docs/graph-runtime.md`) is that migration, built
+on invoke, attempt identity, guarded close, repeat rounds and export/restore in one store per
+run. The legacy backend keeps working against release a143f3a (its ADR 0017 outcome handling was
+updated); it gets no new features. To move a plan, convert its YAML definition with
+`momotron convert <bundle> --name <plan>` (or `momotron pim convert` for a single file) and run it
+as a graph plan; existing `momotron pim` workspaces finish on this backend.
+
 ## Ownership
 
 | Concern | Owner |
@@ -267,9 +276,9 @@ regression evidence.
   operator runs `momotron pim takeover`; for process steps this costs one PIM retry.
 - **Init.** The workspace is built in a hidden sibling directory and renamed into place; a failed
   init leaves nothing and can be retried.
-- **Freeze.** Verify frozen resume with `tests/test_pim_backend.py::test_resume_after_freeze_to_sqlite`
-  before relying on it. With the local native binding, freeze returned both instance IDs but
-  left the expected `plan.db` absent. Run `pim freeze` only with every worker stopped and every other `Workspace`
+- **Freeze.** pim release a143f3a freezes each instance into a LadybugDB store **directory**
+  (`plan.db/`, `processes/<id>.db/`), no longer an SQLite file; frozen resume is covered by
+  `tests/test_pim_backend.py::test_resume_after_freeze_to_sqlite` (name kept for history). Run `pim freeze` only with every worker stopped and every other `Workspace`
   handle closed. A handle reads the workspace mode once when opened, so a handle opened before
   the freeze keeps addressing the `*.inst.edn` files. Whether PIM rejects writes to an
   instance after its freeze has not been verified. Freeze is not transactional across

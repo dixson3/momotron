@@ -80,7 +80,7 @@ def bind(b, *items):
 def test_long_unicode_multiline_request_is_stored_verbatim(tmp_path):
     proj = tmp_path / "p"
     proj.mkdir()
-    assert cli(proj, tmp_path, "init")[0] == 0
+    assert cli(proj, tmp_path, "init", "--engine", "yaml")[0] == 0
     text = (
         "Please investigate the configuration — résumé, 日本語, emoji 🚀 — and propose a durable "
         "implementation.\r\n\n  indented line\twith tab\n"
@@ -107,7 +107,7 @@ def test_long_unicode_multiline_request_is_stored_verbatim(tmp_path):
 def test_existing_file_looking_literal_stays_literal_with_a_warning(tmp_path):
     proj = tmp_path / "p"
     proj.mkdir()
-    cli(proj, tmp_path, "init")
+    cli(proj, tmp_path, "init", "--engine", "yaml")
     (proj / "notes.txt").write_text("file contents must not be read\n")
     code, out = cli(
         proj,
@@ -130,7 +130,7 @@ def test_existing_file_looking_literal_stays_literal_with_a_warning(tmp_path):
 def test_request_file_is_read_verbatim_and_errors_stay_json(tmp_path):
     proj = tmp_path / "p"
     proj.mkdir()
-    cli(proj, tmp_path, "init")
+    cli(proj, tmp_path, "init", "--engine", "yaml")
     src = proj / "ask.md"
     src.write_bytes("line one\r\nline two — ünïcode\n\n".encode())
     code, out = cli(
@@ -205,7 +205,7 @@ def test_objective_only_bound_investigator_runs_through_draft_publication(tmp_pa
 def test_explicitly_declared_planning_binding_at_start(tmp_path, checkout):
     proj = tmp_path / "p"
     proj.mkdir()
-    cli(proj, tmp_path, "init")
+    cli(proj, tmp_path, "init", "--engine", "yaml")
     code, out = cli(
         proj,
         tmp_path,

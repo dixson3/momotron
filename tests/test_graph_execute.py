@@ -1,5 +1,5 @@
 # Copyright (c) 2026 James Dixson (dixson3). MIT License.
-"""momotron-graph-runtime `execute`: a controller drives validated plans through a worker,
+"""momotron-graph-runtime `execute` (fixtures `setup`, `workspace`, `fake_acpx` live in conftest): a controller drives validated plans through a worker,
 sealed completion hooks and guarded closes; decision gates, controller restarts, duplicate
 worker replies and a disconnected observer. Real pim binding; workers are test doubles or a
 fake acpx executable on PATH."""
@@ -16,10 +16,8 @@ from typing import Any
 import pytest
 from momotron_lib import graph_execute as X
 from momotron_lib import graph_layout as G
-from momotron_lib import graph_planning as P
 from momotron_lib.errors import MomoError
 from test_graph_layout import ENTRY, _env, no_leaked_owners  # noqa: F401 - owner hygiene
-from test_graph_planning import AGENTS, drive
 from test_graph_policy import policy, rule
 
 pytestmark = pytest.mark.pim
@@ -39,42 +37,8 @@ PLAN = """(pim {:format :pim/document :version 1 :role :definition :id "exec-pla
 """
 
 
-@pytest.fixture
-def workspace(tmp_path) -> Path:
-    ws = tmp_path / "target repo"
-    (ws / "docs" / "adr").mkdir(parents=True)
-    (ws / "docs" / "guides").mkdir(parents=True)
-    (ws / "docs/adr/0001-first.md").write_text("# 0001 First\n\nStatus: accepted\n")
-    (ws / "docs/adr/README.md").write_text("# ADRs\n\n- [0001](0001-first.md)\n")
-    (ws / "docs/guides/INDEX.md").write_text("# Guides\n\n- [Start](start.md)\n")
-    (ws / "docs/guides/start.md").write_text("# Start\n")
-    return ws
-
-
 EPIC_ADR = rule("adr-epics", "adr-sync", "should")
 DOCS_MAY = rule("docs-optional", "docs-sync", "may")
-
-
-@pytest.fixture
-def setup(pim_binding, tmp_path):
-    made = []
-
-    def make(text=PLAN, pol=None):
-        project = tmp_path / "exec project"
-        (project / ".momotron").mkdir(parents=True, exist_ok=True)
-        (project / ".momotron" / "policy.json").write_text(json.dumps(pol or policy(EPIC_ADR, DOCS_MAY)))
-        pd = G.create_plan(project, "exec")
-        pd.plan_file.write_text(text)
-        run = pd.run(G.start(pd, pim_binding)["run_id"])
-        cm = G.open_store(pim_binding, run.plan, run.store_dir)
-        made.append(cm)
-        pl = P.Planner(run, pim_binding, cm.__enter__())
-        assert drive(pl, AGENTS)["state"] == "validated"
-        return pl
-
-    yield make
-    for cm in made:
-        cm.__exit__(None, None, None)
 
 
 class Worker:
@@ -230,16 +194,6 @@ def test_a_duplicate_worker_reply_is_one_accepted_result(setup, workspace):
 
 
 # ------------------------------------------------------------ CLI, acpx sessions, restarts
-
-
-@pytest.fixture
-def fake_acpx(tmp_path, monkeypatch):
-    from test_adapters import make_exe
-
-    bin_dir = tmp_path / "bin"
-    make_exe(bin_dir, "acpx", FIX / "fake_acpx_graph.py")
-    log = tmp_path / "acpx.log"
-    return {"bin": bin_dir, "log": log, "db": Path(str(log) + ".db.json")}
 
 
 def _x(tmp_path, pl, fake, verb, *args, env=None) -> tuple[int, Any]:

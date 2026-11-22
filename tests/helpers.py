@@ -67,7 +67,8 @@ def make_project(tmp_path, monkeypatch, review=REVIEW_PROCESS, processes=None):
     write_process(proj / ".momotron/processes" / review["id"], review)
     for doc, files in (processes or []):
         write_process(proj / ".momotron/processes" / doc["id"], doc, files)
-    write_json(proj / ".momotron/config.json", {"review_process": review["id"]})
+    # YAML-engine fixtures: the graph runtime is the default for fresh projects (cutover)
+    write_json(proj / ".momotron/config.json", {"review_process": review["id"], "engine": "yaml"})
     return proj
 
 

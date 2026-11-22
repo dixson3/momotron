@@ -154,7 +154,7 @@ def test_full_lifecycle(tmp_path):
     evidence = {}
 
     # ---- scope + draft + freeze
-    momo("init", expect=0)
+    momo("init", "--engine", "yaml", expect=0)
     momo("new", "e2e", "--title", "End-to-end", "--objective", "x", expect=0)
     b = proj / "Momotron" / "e2e"
     (b / "plan.yaml").write_text(yaml.safe_dump(plan_yaml("e2e"), sort_keys=False))
@@ -327,7 +327,7 @@ def test_planning_lifecycle_through_the_cli(tmp_path):
             return {"status": "succeeded", "outputs": {"route": state["verdict"]}}
         return {"status": "succeeded", "summary": f"did {nid}"}
 
-    momo("init", expect=0)
+    momo("init", "--engine", "yaml", expect=0)
     _, out = momo(
         "plan",
         "start",

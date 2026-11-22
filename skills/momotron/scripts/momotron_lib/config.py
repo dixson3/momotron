@@ -228,8 +228,10 @@ def resolve_for_bundle(bundle_path: Path) -> Config:
 GITIGNORE = "# momotron: the cache is disposable; never store state here\ncache/\n"
 
 
-def init_project(project: str | os.PathLike | None = None) -> dict:
-    """Create the project support tree (REQ-MOMO-003.e). Idempotent; never overwrites."""
+def init_project(project: str | os.PathLike | None = None, engine: str = "graph") -> dict:
+    """Create the project support tree (REQ-MOMO-003.e). Idempotent; never overwrites. A fresh
+    project records its engine: ``graph`` (plans under ``.momotron/plans/``) or ``yaml`` (bundles
+    under ``plans_root``, the legacy layout)."""
     root = find_project_root(project)
     mdir = root / ".momotron"
     created = []
@@ -240,7 +242,10 @@ def init_project(project: str | os.PathLike | None = None) -> dict:
             created.append(str(d.relative_to(root)))
     cfg = mdir / "config.json"
     if not cfg.exists():
-        cfg.write_text(json.dumps({"schema_version": 1, "plans_root": "Momotron"}, indent=2) + "\n")
+        doc: dict[str, Any] = {"schema_version": 1, "engine": engine}
+        if engine == "yaml":
+            doc["plans_root"] = "Momotron"
+        cfg.write_text(json.dumps(doc, indent=2) + "\n")
         created.append(str(cfg.relative_to(root)))
     gi = mdir / ".gitignore"
     if not gi.exists():

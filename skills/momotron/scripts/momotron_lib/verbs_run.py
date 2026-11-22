@@ -177,8 +177,13 @@ def cmd_gate(args):
 
 @command("resume", "reconcile interrupted attempts after a crash or session change", bundle_arg)
 def cmd_resume(args):
+    from . import engine as E
     from . import planning as P
+    from .verbs_bundle import graph_target
 
+    g = graph_target(args)
+    if g:
+        return E.graph_resume(load_config(args), g[1])
     b = open_bundle(args)
     cfg = load_config(args)
     ads = A.default_adapters(cfg.values, cfg.provenance)
@@ -216,10 +221,18 @@ def _run_args(p):
     )
     p.add_argument("--controller", choices=["rules", "agent"])
     p.add_argument("--max-steps", type=int, default=A.MAX_STEPS)
+    p.add_argument("--workspace", help="graph plans: the checkout the controller and worker work in")
 
 
 @command("run", "coordinate claim/dispatch/submit/decide until blocked or complete", _run_args)
 def cmd_run(args):
+    from . import engine as E
+    from .verbs_bundle import graph_target
+
+    g = graph_target(args)
+    if g:  # the graph plan's controller session drives it; wait for its turn
+        ws = Path(args.workspace).resolve() if getattr(args, "workspace", None) else None
+        return E.graph_run(load_config(args), g[1], ws)
     b = open_bundle(args)
     cfg = load_config(args)
     _apply_binds(args, b)

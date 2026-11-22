@@ -28,18 +28,40 @@ def open_bundle(args) -> bmod.Bundle:
 def _new_args(p):
     common(p)
     p.add_argument("plan_id")
-    p.add_argument("--title", required=True)
-    p.add_argument("--objective", required=True)
-    p.add_argument("--root", help="plans root override (default: configured plans_root)")
+    p.add_argument("--title", help="plan title (required for a yaml bundle)")
+    p.add_argument("--objective", help="plan objective (required for a yaml bundle)")
+    p.add_argument("--root", help="yaml: plans root override (default: configured plans_root)")
+    p.add_argument("--engine", choices=["graph", "yaml"], help="override the project's engine for this plan")
 
 
-@command("new", "create a plan bundle", _new_args)
+def graph_target(args) -> tuple[str, Path] | None:
+    """(engine, dir) when the named target is a graph plan; None for a YAML bundle."""
+    from . import engine as E
+
+    target = getattr(args, "bundle", None)
+    if not target:
+        return None
+    try:
+        eng, d = E.resolve_target(load_config(args), target)
+    except MomoError:
+        return None
+    return (eng, d) if eng == "graph" else None
+
+
+@command("new", "create a plan (graph by default; a yaml bundle in legacy projects)", _new_args)
 def cmd_new(args):
+    from . import engine as E
+
     cfg = load_config(args)
+    eng = args.engine or E.engine_for(cfg)["engine"]
+    if eng == "graph":
+        return E.graph_new(cfg, args.plan_id, args.title, args.objective)
+    if not (args.title and args.objective):
+        raise MomoError("argument-missing", "a yaml bundle needs --title and --objective")
     b = bmod.new_bundle(
         cfg, args.plan_id, args.title, args.objective, Path(args.root).resolve() if args.root else None
     )
-    return {"result": "ok", "bundle": str(b.path), "plan_id": args.plan_id}
+    return {"result": "ok", "engine": "yaml", "bundle": str(b.path), "plan_id": args.plan_id}
 
 
 @command("validate", "validate a bundle (schema, closure digests, graph)", bundle_arg)
@@ -58,13 +80,26 @@ def cmd_freeze(args):
     return {"result": "ok", **out}
 
 
-@command("status", "show definition digest, approval and execution status", bundle_arg)
+def _status_args(p):
+    common(p)
+    p.add_argument("bundle", nargs="?", help="a plan (graph plan or yaml bundle); omit to list every plan")
+
+
+@command("status", "show a plan's status, or list every plan with the engine that owns it", _status_args)
 def cmd_status(args):
+    from . import engine as E
+
+    if not args.bundle:
+        return {"result": "ok", **E.discover(load_config(args))}
+    g = graph_target(args)
+    if g:
+        return E.graph_status(load_config(args), g[1])
     b = open_bundle(args)
     plan = b.plan()
     state = b.ledger().read()
     out = {
         "result": "ok",
+        "engine": "yaml",
         "plan_id": plan["id"],
         "title": plan["title"],
         "bundle": str(b.path),
@@ -152,8 +187,12 @@ def _render_args(p):
 
 @command("render", "render a self-contained plan.html with clickable process diagrams", _render_args)
 def cmd_render(args):
+    from . import engine as E
     from . import render
 
+    g = graph_target(args)
+    if g:
+        return E.graph_render(load_config(args), g[1], Path(args.out).resolve() if args.out else None)
     b = open_bundle(args)
     return {"result": "ok", **render.render(b, Path(args.out).resolve() if args.out else None)}
 
@@ -192,3 +231,20 @@ def cmd_feedback(args):
     from . import serve
 
     return {"result": "ok", **serve.import_feedback(open_bundle(args))}
+
+
+def _convert_args(p):
+    common(p)
+    p.add_argument("bundle", help="a yaml bundle (directory or plan id under plans_root)")
+    p.add_argument("--name", help="graph plan name (default: the bundle's plan id)")
+
+
+@command(
+    "convert",
+    "convert a yaml bundle's plan to a graph plan with a loss report (original kept)",
+    _convert_args,
+)
+def cmd_convert(args):
+    from . import engine as E
+
+    return E.convert(load_config(args), open_bundle(args).path, args.name)
