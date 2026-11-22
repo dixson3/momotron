@@ -1,0 +1,4 @@
+{'engine': 'graph', 'reason': 'config engine (project)'}
+[('render-readability', 'yaml'), ('supervised-execution', 'yaml'), ('supervised-execution-repair-1', 'yaml'), ('supervised-execution-repair-2', 'yaml'), ('momotron-graph-runtime', 'graph'), ('observer-reliability', 'graph'), ('pim-plan-contract', 'graph')]
+  "engine": "yaml",
+  "bundle": "/Users/james/workspace/dixson3/momotron/Momotron/supervised-execution",

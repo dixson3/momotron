@@ -1,0 +1,19 @@
+== sessions
+controller: momo-smoke-20261122-01-controller-90d81276c7e1cce7 record=5d33760d-6ab6-4dba-bbc4-a799f8a5f388 acp=59c7292e-499e-46a8-8245-460f96dd004f agent=None
+worker: momo-smoke-20261122-01-worker-745481ac5efecc8c record=b6e9b751-3319-43c7-9836-2ce629601cac acp=be30583a-4c4b-4e03-86b4-87551f119790 agent=None
+== prompt events (ordered)
+2026-11-22T17:59:13+00:00 launch controller momo-smoke-20261122-01-controller-90d81276c7e1cce7 parent=execute
+2026-11-22T17:59:31+00:00 prompt worker momo-smoke-20261122-01-worker-745481ac5efecc8c parent=dispatch:3d0abfcce89e43ac3c99c86790fc5cc11f65d105aa245d4da8409ce82a2c3a0e
+2026-11-22T18:00:02+00:00 prompt worker momo-smoke-20261122-01-worker-745481ac5efecc8c parent=dispatch:ada3a94d04f074b03372d027e3ce427c96e36a14645da36576a166b6d2f03b9c
+2026-11-22T18:00:33+00:00 prompt worker momo-smoke-20261122-01-worker-745481ac5efecc8c parent=dispatch:6c5f1bc84cfa8abc916fe7f20487797ec86ccdbd30738483c7ac04f59f2ffb43
+== attempts
+e1 adr-sync plan-adr-sync#adr-sync/changed attempt=d82384ec5a8d0d38dfab7771ef715b1f6bb5b21097bb31f751033c9603fb9988 succeeded
+e1 adr-sync plan-adr-sync#adr-sync/compare attempt=6c5f1bc84cfa8abc916fe7f20487797ec86ccdbd30738483c7ac04f59f2ffb43 succeeded
+e1 adr-sync plan-adr-sync#adr-sync/verify attempt=ea9f3e577d8e7a8bf3da94c9a43b3d58671052fec32f00fdca8417555fa1ff22 succeeded
+t2 work plan-task#task/do attempt=ada3a94d04f074b03372d027e3ce427c96e36a14645da36576a166b6d2f03b9c succeeded
+t1 work plan-task#task/do attempt=3d0abfcce89e43ac3c99c86790fc5cc11f65d105aa245d4da8409ce82a2c3a0e succeeded
+== hook runs and guarded close (pim)
+hook adr-sync status=satisfied runs=['9d000474c77a78a26d60bc6d49b5c9fe9b55eb0884d277e32f0b4c5625699c2a']
+e1 status=closed closable=True seals=1
+== result completed controller exit 0
+exit 0 133s
