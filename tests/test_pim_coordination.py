@@ -280,7 +280,11 @@ def test_explicit_site_is_loaded_from_its_path_without_sys_path(pim_binding):
 
 def test_importable_pim_without_document_api_falls_back_to_the_checkout(pim_binding, tmp_path):
     site = Path(pim_binding.__file__).resolve().parents[1]
-    checkout = site.parents[2]  # <checkout>/target/pim-py/site
+    # A checkout layout (<checkout>/target/pim-py/site) built in tmp, whatever layout the real
+    # binding uses (an installed release lives at releases/<rev>/pim-py/site, not in a checkout).
+    checkout = tmp_path / "checkout"
+    (checkout / "target" / "pim-py").mkdir(parents=True)
+    (checkout / "target" / "pim-py" / "site").symlink_to(site, target_is_directory=True)
     fake = tmp_path / "fake"
     (fake / "pim").mkdir(parents=True)
     (fake / "pim" / "__init__.py").write_text("OLD = True\n")

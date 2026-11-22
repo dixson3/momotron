@@ -1,0 +1,337 @@
+# Copyright (c) 2026 James Dixson (dixson3). MIT License.
+"""momotron-graph-runtime `layout`: portable plan directories, one store per run, the capability
+gate. Every test uses the real installed pim binding (only `capabilities` is ever replaced)."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from conftest import SKILL
+from momotron_lib import graph_layout as G
+from momotron_lib.errors import MomoError
+from pim_helpers import PLAN_EDN, RESEARCH
+
+pytestmark = pytest.mark.pim
+
+ENTRY = SKILL / "scripts" / "momotron.py"
+BAD_PLAN = '(pim {:format :pim/document :version 1 :role :definition :id "bad"}\n  (namespace work {:app issue}\n    (issue a {:title "A"})\n    (depends-on d1 a missing)))\n'
+
+
+def _owners(marker: str) -> list[str]:
+    p = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, check=True)
+    return [line for line in p.stdout.splitlines() if "pim-owner" in line and marker in line]
+
+
+@pytest.fixture(autouse=True)
+def no_leaked_owners(tmp_path):
+    """Owner hygiene: no pim store owner serving a store under this test's tmp dir survives."""
+    assert _owners(str(tmp_path.resolve())) == []
+    yield
+    left = _owners(str(tmp_path.resolve()))
+    for line in left:  # do not leak into other tests even when failing
+        subprocess.run(["kill", line.split()[0]], check=False)
+    assert left == [], left
+
+
+@pytest.fixture
+def site(pim_binding) -> Path:
+    return Path(pim_binding.__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def project(tmp_path) -> Path:
+    root = tmp_path / "my project with spaces"
+    root.mkdir()
+    return root
+
+
+def _env(tmp_path: Path, site: Path | None) -> dict:
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "VIRTUAL_ENV")}
+    env = {k: v for k, v in env.items() if not k.startswith("MOMOTRON_PIM")}
+    env["XDG_CONFIG_HOME"] = str(tmp_path / "xdg")
+    if site is not None:
+        env["MOMOTRON_PIM_SITE"] = str(site)
+    return env
+
+
+def cli(tmp_path, site, *args, cwd=None) -> tuple[int, dict]:
+    """The CLI in a new process (a fresh interpreter, binding and store handle)."""
+    p = subprocess.run(
+        [sys.executable, str(ENTRY), *map(str, args)],
+        capture_output=True,
+        text=True,
+        env=_env(tmp_path, site),
+        cwd=str(cwd or tmp_path),
+        timeout=300,
+    )
+    try:
+        return p.returncode, json.loads(p.stdout)
+    except ValueError:
+        raise AssertionError(f"non-JSON output for {args}: {p.stdout!r} {p.stderr!r}") from None
+
+
+def _manifest(run_dir: Path) -> dict:
+    return json.loads((run_dir / "inputs" / "manifest.json").read_text())
+
+
+# ------------------------------------------------- clause: create and reopen with spaces
+
+
+def test_create_and_reopen_a_plan_in_a_path_containing_spaces(pim_binding, site, project, tmp_path):
+    pd = G.create_plan(project, "demo")
+    assert " " in str(pd.path) and pd.path == (project / ".momotron/plans/demo").resolve()
+    out = G.start(pd, pim_binding)  # in-process; all handles are closed when it returns
+    rid, uuid = out["run_id"], out["store"]["store_uuid"]
+    run_dir = pd.runs_dir / rid
+    assert (run_dir / "store").is_dir() and (run_dir / "run.json").is_file()
+    assert out["store"]["dsn"] == f"ladybug:runs/{rid}/store"
+    assert [r["alias"] for r in out["ready"]] == ["delivery", "design"]
+
+    # inputs pinned with digests: the plan bytes, its pim digest, the tools that ran it
+    m = _manifest(run_dir)
+    assert m["plan"]["source_sha256"] == G.sha256_file(run_dir / "inputs" / "plan.edn")
+    assert (
+        m["plan"]["digest"]
+        == pim_binding.doc_validate(str(run_dir / "inputs" / "plan.edn"))["semantic_sha256"]
+    )
+    assert (pd.revisions_dir / f"{m['plan']['digest']}.edn").is_file()
+    assert m["tools"]["pim"]["manifest_sha256"] == pim_binding.capabilities()["sha256"]
+    assert m["tools"]["pim"]["source_revision"] == pim_binding.capabilities()["build"]["source_revision"]
+    assert m["tools"]["pim"]["library_sha256"] and m["tools"]["momotron"]["version"]
+    meta = json.loads((run_dir / "run.json").read_text())
+    assert meta["inputs_manifest_sha256"] == G.sha256_file(run_dir / "inputs" / "manifest.json")
+
+    # reopen from a new process, by plan name, from an unrelated cwd: same run, same store
+    code, re = cli(tmp_path, site, "graph", "resume", "demo", "--project", project, cwd=tmp_path)
+    assert code == 0, re
+    assert (re["run_id"], re["store"]["store_uuid"]) == (rid, uuid)
+    assert Path(re["store"]["path"]) == run_dir / "store"
+    assert [r["alias"] for r in re["ready"]] == ["delivery", "design"]
+    # ... and by plan directory path, naming the run
+    code, re2 = cli(tmp_path, site, "graph", "resume", pd.path, "--run", rid, "--project", project)
+    assert code == 0 and re2["store"]["store_uuid"] == uuid
+
+    # starting again is refused: reopen or rerun explicitly
+    code, again = cli(tmp_path, site, "graph", "start", "demo", "--project", project)
+    assert code == 2 and again["error"]["code"] == "run-exists"
+
+    # explicit rerun: a fresh run id and store that records the source run's plan digest
+    code, rr = cli(tmp_path, site, "graph", "rerun", "demo", "--project", project)
+    assert code == 0, rr
+    assert rr["run_id"] != rid and rr["store"]["store_uuid"] != uuid
+    assert rr["store"]["dsn"] == f"ladybug:runs/{rr['run_id']}/store"
+    assert rr["rerun_of"] == {"run_id": rid, "plan_digest": m["plan"]["digest"], "store_uuid": uuid}
+    assert rr["pinned_plan"]["digest"] == m["plan"]["digest"]
+    # resume now defaults to the latest run; the first run's store is untouched
+    code, latest = cli(tmp_path, site, "graph", "resume", "demo", "--project", project)
+    assert latest["run_id"] == rr["run_id"]
+    code, first = cli(tmp_path, site, "graph", "resume", "demo", "--run", rid, "--project", project)
+    assert first["store"]["store_uuid"] == uuid
+
+    code, shown = cli(tmp_path, site, "graph", "show", "demo", "--project", project)
+    assert [r["run_id"] for r in shown["runs"]] == [rid, rr["run_id"]]
+    assert shown["latest"] == rr["run_id"]
+
+
+def test_rerun_of_an_edited_plan_pins_the_new_revision_and_references_the_source(pim_binding, project):
+    pd = G.create_plan(project, "edits")
+    first = G.start(pd, pim_binding)
+    src_digest = first["pinned_plan"]["digest"]
+    pd.plan_file.write_text(pd.plan_file.read_text().replace('"Record the design"', '"Write the design"'))
+    same = G.rerun(pd, pim_binding)  # default: the source run's pinned revision
+    assert same["pinned_plan"]["digest"] == src_digest
+    cur = G.rerun(pd, pim_binding, source_run=first["run_id"], revision="current")
+    assert cur["pinned_plan"]["digest"] != src_digest
+    assert cur["rerun_of"]["plan_digest"] == src_digest
+    assert sorted(pd.revisions()) == sorted({src_digest, cur["pinned_plan"]["digest"]})
+    by_digest = G.rerun(pd, pim_binding, revision=src_digest)
+    assert by_digest["pinned_plan"]["digest"] == src_digest
+    assert len({r["store"]["store_uuid"] for r in (first, same, cur, by_digest)}) == 4
+
+
+def test_relative_file_dsns_resolve_against_the_plan_directory(pim_binding, project, tmp_path, monkeypatch):
+    pd = G.create_plan(project, "dsn")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    assert pd.resolve("file:runs/x/inputs/plan.edn") == pd.path / "runs/x/inputs/plan.edn"
+    assert pd.resolve("ladybug:runs/x/store") == pd.path / "runs/x/store"
+    assert pd.resolve("file:/abs/file.edn") == Path("/abs/file.edn")
+    with pytest.raises(MomoError) as ei:
+        pd.resolve("https://example.invalid/plan.edn")
+    assert ei.value.code == "dsn-unsupported"
+    out = G.start(pd, pim_binding)  # cwd is unrelated: the store and plan DSNs are plan-relative
+    meta = json.loads((pd.runs_dir / out["run_id"] / "run.json").read_text())
+    assert meta["store"]["dsn"] == f"ladybug:runs/{out['run_id']}/store"
+    assert meta["plan"]["inputs"] == f"file:runs/{out['run_id']}/inputs/plan.edn"
+    assert pd.resolve(meta["store"]["dsn"]) == pd.runs_dir / out["run_id"] / "store"
+    assert pd.resolve(meta["plan"]["inputs"]).is_file()
+    assert not list(elsewhere.iterdir())  # nothing was written relative to the cwd
+
+
+# --------------------------------------------------- clause: validates and instantiates
+
+
+def test_definition_validates_and_instantiates_into_the_run_store(pim_binding, project, tmp_path):
+    pd = G.create_plan(project, "research", template=PLAN_EDN)
+    out = G.start(pd, pim_binding, process_dirs={"research": RESEARCH})
+    # parity with pim's own instantiation of the same definition
+    inst = tmp_path / "parity.inst.edn"
+    pim_binding.doc_instantiate(str(pd.plan_file), str(inst))
+    expected = sorted(pim_binding.doc_ready(str(inst))["ready"])
+    assert sorted(r["alias"] for r in out["ready"]) == expected
+    # the invoked process is pinned (with its roles and scripts) and mounted in the same store
+    m = _manifest(pd.runs_dir / out["run_id"])
+    proc = m["processes"]["research"]
+    pinned = pd.runs_dir / out["run_id"] / "inputs" / "processes" / "research"
+    assert proc["digest"] == pim_binding.doc_validate(str(pinned / "process.edn"))["semantic_sha256"]
+    assert proc["files"]["process.edn"] == G.sha256_file(pinned / "process.edn")
+    assert proc["roles"] and all(k.startswith("agents/") for k in proc["roles"])
+    names = {mt["name"]: mt["namespace"] for mt in out["mounts"]}
+    assert names == {"plan": m["plan"]["namespace"], "research": proc["namespace"]}
+    # the instantiated namespace is queryable after reopening
+    again = G.resume(pd, pim_binding)
+    assert sorted(r["alias"] for r in again["ready"]) == expected
+
+
+def test_an_invalid_plan_is_rejected_with_diagnostics_and_creates_no_run(pim_binding, project, run_cli):
+    pd = G.create_plan(project, "broken")
+    pd.plan_file.write_text(BAD_PLAN)
+    with pytest.raises(MomoError) as ei:
+        G.start(pd, pim_binding)
+    assert ei.value.code.startswith("pim-")
+    assert ei.value.detail["pim"]["diagnostics"] and ei.value.detail["pim"]["summary"]
+    assert not pd.runs_dir.exists() and not pd.revisions_dir.exists()
+    code, out = run_cli("graph", "validate", "broken", "--project", project)
+    assert code == 2 and out["error"]["detail"]["pim"]["diagnostics"]
+    # a valid document that is not an issue-app plan is refused too
+    shutil.copyfile(RESEARCH / "process.edn", pd.plan_file)
+    with pytest.raises(MomoError) as ei:
+        G.start(pd, pim_binding)
+    assert ei.value.code == "plan-invalid"
+    assert not pd.runs_dir.exists() and not pd.revisions_dir.exists()
+
+
+# ------------------------------------------ clause: unsupported capabilities, before any run
+
+
+def _degraded(manifest: dict, how: str) -> dict:
+    m = json.loads(json.dumps(manifest))
+    if how == "missing":
+        del m["capabilities"]["invoke"]
+    elif how == "downgraded":
+        m["capabilities"]["guarded_close"]["version"] = 1
+    elif how == "other-contract":
+        m["contract"] = {"name": "pim-plan-contract", "version": 2, "compatible": [2]}
+    return m
+
+
+@pytest.mark.parametrize(
+    ("how", "expect"),
+    [
+        ("missing", {"capability": "invoke", "required": 2, "observed": None, "problem": "missing"}),
+        ("downgraded", {"capability": "guarded_close", "required": 2, "observed": 1, "problem": "too-old"}),
+        (
+            "other-contract",
+            {"contract": "pim-plan-contract", "required": 1, "problem": "contract-unsupported"},
+        ),
+    ],
+)
+def test_unsupported_capabilities_are_reported_before_any_run_starts(
+    pim_binding, project, monkeypatch, run_cli, how, expect
+):
+    pd = G.create_plan(project, "gated")
+    real = pim_binding.capabilities()
+    monkeypatch.setattr(pim_binding, "capabilities", lambda **kw: _degraded(real, how))
+    with pytest.raises(MomoError) as ei:
+        G.start(pd, pim_binding)
+    e = ei.value
+    assert e.code == "pim-capabilities-unsupported"
+    assert [{k: p[k] for k in expect} for p in e.detail["missing"]] == [expect]
+    assert e.detail["manifest_sha256"] == real["sha256"]
+    assert not pd.runs_dir.exists() and not pd.revisions_dir.exists()
+    code, out = run_cli("graph", "start", "gated", "--project", project)
+    assert code == 2 and out["error"]["code"] == "pim-capabilities-unsupported"
+    assert out["error"]["detail"]["missing"][0]["problem"] == expect["problem"]
+    assert not pd.runs_dir.exists()
+
+
+def test_resume_is_gated_before_the_store_is_opened(pim_binding, project, monkeypatch):
+    pd = G.create_plan(project, "gated-resume")
+    out = G.start(pd, pim_binding)
+    store = pd.runs_dir / out["run_id"] / "store"
+    real = pim_binding.capabilities()
+    monkeypatch.setattr(pim_binding, "capabilities", lambda **kw: _degraded(real, "missing"))
+    with pytest.raises(MomoError) as ei:
+        G.resume(pd, pim_binding)
+    assert ei.value.code == "pim-capabilities-unsupported"
+    assert G.owner_status(pim_binding, store)["state"] != "running"
+    with pytest.raises(MomoError):
+        G.rerun(pd, pim_binding)
+    assert [r["run_id"] for r in pd.runs()] == [out["run_id"]]
+
+
+def test_the_runtime_requirements_match_the_installed_release(pim_binding):
+    assert G.check_capabilities(pim_binding.capabilities()) == []
+    req = [f"{k}@{v}" for k, v in G.REQUIRED_CAPABILITIES.items()]
+    assert pim_binding.require_contract(G.CONTRACT_VERSION, req)["sha256"]
+
+
+# ------------------------------------------------------- discovery, guidance, binding
+
+
+def test_discovery_finds_plans_under_the_project_plans_root(pim_binding, project, run_cli):
+    G.create_plan(project, "alpha")
+    G.start(G.create_plan(project, "beta"), pim_binding)
+    (project / ".momotron/plans/not-a-plan").mkdir()
+    code, out = run_cli("graph", "list", "--project", project)
+    assert code == 0 and [p["plan"] for p in out["plans"]] == ["alpha", "beta"]
+    assert out["plans"][0]["runs"] == [] and len(out["plans"][1]["runs"]) == 1
+    code, out = run_cli("graph", "new", "alpha", "--project", project)
+    assert code == 2 and out["error"]["code"] == "plan-exists"
+
+
+def test_guidance_snapshot_records_source_identity_revision_and_rationale(pim_binding, project, tmp_path):
+    git = ["git", "-C", str(project), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    (project / "AGENTS.md").write_text("Always record ADRs.\n")
+    subprocess.run([*git, "add", "AGENTS.md"], check=True)
+    subprocess.run([*git, "commit", "-qm", "guidance"], check=True)
+    head = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    pd = G.create_plan(project, "guided")
+    out = G.start(pd, pim_binding, guidance=[(project / "AGENTS.md", "project rules for ADR hooks")])
+    g = _manifest(pd.runs_dir / out["run_id"])["guidance"]
+    assert g == [
+        {
+            "source": str((project / "AGENTS.md").resolve()),
+            "repository": str(project.resolve()),
+            "revision": head,
+            "sha256": G.sha256_file(project / "AGENTS.md"),
+            "rationale": "project rules for ADR hooks",
+            "file": "guidance/01-AGENTS.md",
+        }
+    ]
+    assert (pd.runs_dir / out["run_id"] / "inputs" / g[0]["file"]).read_text() == "Always record ADRs.\n"
+
+
+def test_graph_binding_reports_the_installed_release_from_config_pim_site(site, tmp_path, pim_binding):
+    """The supported mechanism: config `pim.site` names the installed release (no env var)."""
+    xdg = tmp_path / "xdg" / "momotron"
+    xdg.mkdir(parents=True)
+    (xdg / "config.json").write_text(json.dumps({"schema_version": 1, "pim": {"site": str(site)}}))
+    caps = pim_binding.capabilities()
+    for verb in (("graph", "binding"), ("pim", "binding")):
+        code, out = cli(tmp_path, None, *verb, "--project", tmp_path)
+        assert code == 0, out
+        assert Path(out["file"]).resolve().is_relative_to(site) and out["site"] == str(site)
+        assert out["contract"] == caps["contract"] and out["manifest_sha256"] == caps["sha256"]
+        assert out["source_revision"] == caps["build"]["source_revision"]
+    assert out.get("supported") is None  # only `graph binding` judges runtime support
+    code, out = cli(tmp_path, None, "graph", "binding", "--project", tmp_path)
+    assert out["supported"] is True

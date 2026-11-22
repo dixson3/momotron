@@ -200,6 +200,25 @@ workers on one PIM workspace each need a distinct `--claimant` or `MOMOTRON_CLAI
 approval, the `acpx` adapter, progress and supervision are YAML-only. `pim submit` takes the
 checks and result location from PIM, not from `packet.json`; editing the packet changes nothing.
 
+## Graph runtime plans (opt-in)
+
+Use only when the operator asks for the new graph runtime. An issue-app plan lives in
+`.momotron/plans/<plan>/plan.edn`; each run gets one pim store under `runs/<run-id>/store`.
+
+```bash
+$MOMO graph binding                 # installed pim release in use; `supported` must be true
+$MOMO graph new <plan>              # plan dir + starting plan.edn (examples/graph-plan)
+$MOMO graph validate <plan>         # pim diagnostics; snapshots the valid revision
+$MOMO graph start <plan>            # first run: one store, pinned inputs, ready nodes
+$MOMO graph resume <plan>           # reopen the latest run's same store (after any restart)
+$MOMO graph rerun <plan>            # only with the operator: a fresh run id and store
+$MOMO graph list
+```
+
+Never start a second run to "continue": resume reopens the same store; a rerun is an explicit
+operator decision. A `pim-capabilities-unsupported` error names what the installed pim lacks —
+report it; do not work around it. See `docs/graph-runtime.md` in the Momotron repository.
+
 ## Do not
 
 - edit the ledger, other attempts, `processes/`, `planning/` or the live `plan.yaml` /

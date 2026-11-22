@@ -1,0 +1,11 @@
+; An issue-app plan for the Momotron graph runtime. `momotron graph new <plan>` copies this file
+; to .momotron/plans/<plan>/plan.edn and sets the header :id. Edit it freely while planning;
+; `momotron graph validate` snapshots each valid revision and `graph start` pins one to a run.
+(pim {:format :pim/document :version 1 :role :definition :id "example-graph-plan"}
+  (namespace work {:app issue}
+    (epic delivery {:title "Deliver the change" :description "Container for the plan's work."})
+    (issue design {:title "Record the design" :acceptance "The design names its decisions and risks."})
+    (issue build {:title "Implement the change" :acceptance "Tests cover the new behaviour."})
+    (issue docs {:title "Update user documentation" :acceptance "Guides match the behaviour."})
+    (contains c1 delivery design) (contains c2 delivery build) (contains c3 delivery docs)
+    (depends-on d1 build design) (depends-on d2 docs build)))

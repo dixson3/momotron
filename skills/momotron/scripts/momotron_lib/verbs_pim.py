@@ -35,7 +35,9 @@ def _args(p):
     p.add_argument("action", choices=ACTIONS)
     p.add_argument(
         "target",
-        help="binding: a PIM checkout; convert/validate: a file; init: a plan .edn; others: a PIM workspace",
+        nargs="?",
+        help="binding: a PIM checkout (omit to report the configured binding); convert/validate: a "
+        "file; init: a plan .edn; others: a PIM workspace",
     )
     p.add_argument("--out", help="convert: output .edn; init: workspace directory")
     p.add_argument(
@@ -99,6 +101,13 @@ def _binding(args) -> dict:
     """Locate, or build from a local PIM checkout, the `pim` binding (nothing is published)."""
     from . import pim_backend as PB
 
+    if not args.target:
+        # No checkout: report the binding the normal resolution finds (MOMOTRON_PIM_SITE, config
+        # pim.site — e.g. an installed release — importable pim, config pim.checkout).
+        cfg = load_config(args)
+        PB.binding(cfg_values=cfg.values)
+        site = PB.binding_site(cfg_values=cfg.values)
+        return {"result": "ok", "site": str(site) if site else None, "built": False, **PB.binding_info()}
     checkout = Path(args.target).expanduser().resolve()
     site = PB.binding_site(checkout)
     built = False
@@ -110,7 +119,7 @@ def _binding(args) -> dict:
         "result": "ok",
         "site": str(site),
         "built": built,
-        "file": PB.binding_info()["file"],
+        **PB.binding_info(),
         "use": f"export MOMOTRON_PIM_SITE={site}  # or config pim.site / pim.checkout",
     }
 
@@ -121,6 +130,8 @@ def _binding(args) -> dict:
     _args,
 )
 def cmd_pim(args):
+    if args.action != "binding" and not args.target:
+        raise MomoError("usage", f"pim {args.action} needs a target")
     if args.action == "convert":
         return _convert(args)
     if args.action == "binding":

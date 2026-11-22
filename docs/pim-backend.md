@@ -6,8 +6,8 @@ description: Optional PIM EDN backend — PIM owns plan/process semantics and st
 # Optional PIM EDN backend
 
 Status: optional backend, off by default (`backend: yaml`). It is enabled per project with
-`backend=pim` and used only through the separate `momotron pim` verbs; it needs a locally built
-`pim` binding. The default YAML path (`plan.yaml`, `process.yaml`, the bundle ledger) is
+`backend=pim` and used only through the separate `momotron pim` verbs; it needs a
+`pim` binding (an installed release or a local build). The default YAML path (`plan.yaml`, `process.yaml`, the bundle ledger) is
 unchanged, and no YAML support is removed.
 
 ## Ownership
@@ -25,7 +25,24 @@ never uses the low-level `Store` facade (pim #47) and launches no PIM subprocess
 application semantics are reimplemented in Python; `pim_convert.py` only *writes* EDN (editor
 tooling).
 
-## Building the binding (local only, nothing published)
+## Using an installed pim release (supported)
+
+A pim release installs its binding at `~/.local/share/pim/releases/<rev>/pim-py/site` (the CLI
+`~/.cargo/bin/pim` points at the same release). Point Momotron at it with config `pim.site`, in
+the user config `~/.config/momotron/config.json` (or a project `.momotron/config.json`):
+
+```json
+{"schema_version": 1, "pim": {"site": "/Users/<you>/.local/share/pim/releases/a143f3a980f1/pim-py/site"}}
+```
+
+`MOMOTRON_PIM_SITE` overrides it for one shell (the tests use it). Every entry point — the
+`momotron pim` verbs and the graph runtime's `momotron graph` verbs — resolves the binding the
+same way. `momotron pim binding` (no argument) and `momotron graph binding` report the loaded
+`file`, the `contract` it serves, the capability `manifest_sha256` and the pim
+`source_revision`; `graph binding` also says whether the release supports the graph runtime
+(see [graph runtime](graph-runtime.md)). No build is needed.
+
+## Building the binding from a checkout (local only, nothing published)
 
 ```bash
 # from a PIM checkout: build the abi3 wheel and unpack it under target/pim-py/site
@@ -39,8 +56,9 @@ The binding is located, in order: an explicit site (`MOMOTRON_PIM_SITE`, else co
 `pim.site`) is imported from that path directly, without changing `sys.path`; otherwise an
 importable `pim` is used if it has the document API; otherwise
 `<checkout>/target/pim-py/site` for `MOMOTRON_PIM_CHECKOUT` or config `pim.checkout`. An
-importable `pim` without the document API falls through to the checkout. `momotron pim binding`
-reports the loaded module's `file`. Its only Python dependency, pydantic, is the optional extra
+importable `pim` without the document API falls through to the checkout. `momotron pim binding
+<checkout>` reports the loaded module's `file` plus the contract, manifest digest and source
+revision. Its only Python dependency, pydantic, is the optional extra
 `momotron[pim]` (and is in the `dev` group so the tests run after a plain `uv sync`).
 
 Tests: the `pim_binding` fixture uses the same lookup with a sibling `../pim` checkout as the

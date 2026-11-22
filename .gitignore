@@ -9,3 +9,8 @@ build/
 .momotron/cache/
 test-artifacts/
 .pi/subagent-schedules/
+
+# editor/tool droppings and pim lock files inside plan directories
+.momotron/plans/**/.clj-kondo/
+.momotron/plans/**/.lsp/
+.momotron/plans/**/*.edn.lock

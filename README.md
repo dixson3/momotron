@@ -275,6 +275,26 @@ binding is not installed with Momotron; build it separately from a local PIM che
 `--claimant` / `MOMOTRON_CLAIMANT` values. Review, approval, the `acpx` adapter, progress and
 supervision remain YAML-only. See [docs/pim-backend.md](docs/pim-backend.md).
 
+An installed pim release needs no build: set config `pim.site` to its binding directory
+(`~/.local/share/pim/releases/<rev>/pim-py/site`) in `~/.config/momotron/config.json`;
+`momotron pim binding` reports the file, contract, manifest digest and source revision in use.
+
+## Graph runtime plans (opt-in)
+
+The graph runtime keeps an issue-app plan in a portable plan directory,
+`.momotron/plans/<plan>/plan.edn`, and gives every run its own pim store under
+`runs/<run-id>/store` with pinned inputs. Before creating anything it checks that the installed
+pim serves contract `pim-plan-contract` v1 and the capabilities the runtime uses.
+
+```bash
+momotron graph new my-plan
+momotron graph start my-plan     # validate, create the run and its store, report ready work
+momotron graph resume my-plan    # reopen the same store
+momotron graph rerun my-plan     # explicit: a fresh run id and store
+```
+
+These verbs do not change the YAML default. See [docs/graph-runtime.md](docs/graph-runtime.md).
+
 ## Limitations
 
 - A BPMN-*inspired* subset, not BPMN 2.0: no parallel/inclusive/event gateways or XML

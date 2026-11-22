@@ -208,8 +208,26 @@ def binding(site: Path | None = None, cfg_values: dict | None = None) -> Any:
 
 
 def binding_info() -> dict:
+    """The loaded binding's file and, when it publishes a capability manifest (ADR 0020), the
+    contract it serves, the manifest's sha256 and the pim source revision it was built from."""
     mod = binding()
-    return {"file": getattr(mod, "__file__", None)}
+    out: dict[str, Any] = {"file": getattr(mod, "__file__", None)}
+    caps = getattr(mod, "capabilities", None)
+    if callable(caps):
+        try:
+            m = caps()
+        except Exception as e:  # noqa: BLE001 - report, do not fail, a binding without a manifest
+            out["manifest_error"] = str(e)
+        else:
+            build = m.get("build") or {}
+            out.update(
+                contract=m.get("contract"),
+                manifest_sha256=m.get("sha256"),
+                source_revision=build.get("source_revision"),
+                source_dirty=build.get("source_dirty"),
+                pim_version=build.get("pim_version"),
+            )
+    return out
 
 
 def available() -> bool:
