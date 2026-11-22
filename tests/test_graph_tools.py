@@ -116,7 +116,7 @@ def test_run_start_pins_the_bundled_tools(started):
     run, _ = started
     m = json.loads((run.inputs_dir / "manifest.json").read_text())
     tools = m["bundled_tools"]["tools"]
-    assert set(tools) == {"adr-index-check", "index-entry"}
+    assert set(tools) == {"adr-index-check", "index-entry", "findings-check", "text-metrics"}
     for tid, t in tools.items():
         assert t["script_sha256"] == T.sha256_file(run.inputs_dir / "tools" / t["script"])
         assert t["script_sha256"] == T.sha256_file(T.REGISTRY_DIR / t["script"])

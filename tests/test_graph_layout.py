@@ -194,7 +194,13 @@ def test_definition_validates_and_instantiates_into_the_run_store(pim_binding, p
     assert proc["files"]["process.edn"] == G.sha256_file(pinned / "process.edn")
     assert proc["roles"] and all(k.startswith("agents/") for k in proc["roles"])
     names = {mt["name"]: mt["namespace"] for mt in out["mounts"]}
-    assert names == {"plan": m["plan"]["namespace"], "research": proc["namespace"]}
+    planning = {p: m["processes"][p]["namespace"] for p in G.BUNDLED_PROCESSES}
+    assert names == {
+        "plan": m["plan"]["namespace"],
+        "research": proc["namespace"],
+        "planning": m["planning"]["namespace"],
+        **planning,
+    }
     # the instantiated namespace is queryable after reopening
     again = G.resume(pd, pim_binding)
     assert sorted(r["alias"] for r in again["ready"]) == expected

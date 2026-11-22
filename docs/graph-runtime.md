@@ -149,6 +149,51 @@ operation key, checks, sha256 of every path argument after the step, outputs, re
 `stdout-N.txt` and `stderr-N.txt`; `ack.json` (pim's acknowledgement and `replayed`); and for
 agents `result.json`.
 
+## Planning and validation (foreground)
+
+The calling session drives planning one packet at a time
+([`graph_planning`](../skills/momotron/scripts/momotron_lib/graph_planning.py)). Every run store
+also holds the bundled planning definitions from
+[`skills/momotron/graph/`](../skills/momotron/graph/), pinned in `inputs/` at run start: the
+`planning` issue namespace and the `plan-validation`, `plan-research` and `plan-experiment`
+processes. These process ids are reserved.
+
+| Command | Effect |
+| :-- | :-- |
+| `momotron graph plan-next <plan>` | the next packet (`work-ready`, exit 10), an intervention (`blocked-human`, 11) or `completed` (`state: validated`) |
+| `momotron graph plan-submit <plan> --attempt A [--result FILE]` | validate and submit the foreground's result for a packet |
+| `momotron graph plan-revise <plan> --dispositions FILE` | snapshot the edited `plan.edn` as the next revision; every open finding needs `fixed`, `rejected` or `deferred` |
+| `momotron graph plan-status <plan>` | revisions, validation attempts with their round history, findings with dispositions, interventions |
+| `momotron graph interventions <plan>` / `answer <plan> --request R --generation G --choice extend\|stop --actor NAME` | open requests; a human answer |
+| `momotron graph research <plan> --question Q` / `experiment <plan> --question Q --input FILE` | invoke research or an experiment for the latest revision |
+| `momotron graph provenance <plan>` | each revision's research/experiment runs and artifacts, with each file re-hashed |
+
+**Validation.** `plan-validation#validate` is invoked (`Pim.invoke`, hook `validation`) for the
+epic `planning#planning`. Its `rounds` task declares `:repeat {:max_rounds 3 :independent true}`,
+so each round is a separate run (`Pim.repeat`) bound to one plan digest. A round has a reviewer
+packet, then a red-team packet that does not include the reviewer's output, then the bundled
+`findings-check` tool and a gateway (accept, revise or exception). The check fails, so the round
+cannot route, when a finding has no subject or disposition. After a revise verdict the
+foreground gets a `revision` request listing the open findings. `plan-revise` records the new
+revision and the dispositions, and the next round runs both reviews on the new digest. A result
+for an older digest is refused with `stale-subject`, and pim cancels the old round.
+
+**Interventions.** When the series exhausts, the validation run ends `exception`. Momotron then
+persists an intervention node in the `planning` namespace (request id, generation = validation
+attempt, reason, subject digest) before reporting `blocked-human`, so a new process sees the
+same request. `answer` must name the current generation (`stale-generation` otherwise).
+`extend` starts the next validation attempt (`invoke --retry`) with a fresh round budget.
+`stop` ends validation. The actor must be the human operator's name.
+
+**Research and experiments** are invoked with the latest revision node as owner. Their agent
+packets carry the question and the outputs of earlier steps. The experiment's measurement is
+the bundled `text-metrics` tool, run in the experiment's own workspace under
+`artifacts/experiments/<run>/workspace/`. On success Momotron writes `report.md` and
+`sources.json`, or `observations.json` (hypothesis, input digests, tool id, version and script
+digest, observations, interpretation, `supported`), under `artifacts/`. Each file is referenced
+from the revision node as `file:<path>#sha256=<digest>`. A negative experiment result is still
+evidence.
+
 ## Store owners
 
 A Ladybug store is served by a per-store pim owner process. The verbs stop an owner they started

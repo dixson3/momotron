@@ -219,6 +219,12 @@ Never start a second run to "continue": resume reopens the same store; a rerun i
 operator decision. A `pim-capabilities-unsupported` error names what the installed pim lacks —
 report it; do not work around it. See `docs/graph-runtime.md` in the Momotron repository.
 
+Graph planning is a loop: `$MOMO graph plan-next <plan>`, do the one packet (a reviewer and a
+red-team packet are separate roles; never let one see the other), `$MOMO graph plan-submit <plan>
+--attempt <id> --result <file>`, repeat. A `revision` request means: edit `plan.edn`, then
+`$MOMO graph plan-revise <plan> --dispositions <file>` with a disposition for every finding. A
+`blocked-human` intervention is answered only by the operator (`$MOMO graph answer … --actor <name>`).
+
 Process steps of a graph run name a bundled tool (`skills/momotron/tools/registry.json`) or an
 agent role. Tool ids, arguments and digests are verified before anything runs; write tools are
 idempotent by operation key. As an agent step, answer only from the attempt packet and return

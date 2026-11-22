@@ -80,6 +80,11 @@ _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,62}$")  # a pim declaration alias
 _DIGEST = re.compile(r"^[0-9a-f]{64}$")
 EXAMPLE = skill_root() / "examples" / "graph-plan" / PLAN_FILE
 EXAMPLE_ID = "example-graph-plan"
+#: Bundled planning definitions pinned and mounted into every run store (planning item).
+GRAPH_DIR = skill_root() / "graph"
+PLANNING_FILE = "planning.edn"
+PLANNING_MOUNT = "planning"
+BUNDLED_PROCESSES = ("plan-validation", "plan-research", "plan-experiment")
 
 
 # --------------------------------------------------------------------------- helpers
@@ -651,6 +656,19 @@ def start(
             h = ns_handle(pim, store, plan, ns)
             plan_nodes = [n for n in h.node_list()["nodes"] if n.get("kind") == "task"]
             processes = _pin_processes(plan_nodes, inputs, cfg, process_dirs)
+            clash = sorted(set(processes) & set(BUNDLED_PROCESSES))
+            if clash:
+                raise MomoError("process-id-reserved", f"process ids {clash} are reserved for planning")
+            bundled = [{"props": {"process": pid}} for pid in BUNDLED_PROCESSES]
+            processes.update(
+                _pin_processes(
+                    bundled, inputs, None, {p: GRAPH_DIR / "processes" / p for p in BUNDLED_PROCESSES}
+                )
+            )
+            shutil.copyfile(GRAPH_DIR / PLANNING_FILE, inputs / PLANNING_FILE)
+            planning = store.graph_mount(
+                {"file": f"file:runs/{run_id}/inputs/{PLANNING_FILE}", "as": PLANNING_MOUNT}
+            )
             for pid, entry in processes.items():
                 pm = store.graph_mount(
                     {"file": f"file:runs/{run_id}/inputs/{entry['dir']}/process.edn", "as": pid}
@@ -673,6 +691,13 @@ def start(
                 "mount_sha256": mounted["sha256"],
             },
             "processes": processes,
+            "planning": {
+                "file": PLANNING_FILE,
+                "mount": PLANNING_MOUNT,
+                "mount_sha256": planning["sha256"],
+                "namespace": planning["namespace"],
+                "sha256": sha256_file(inputs / PLANNING_FILE),
+            },
             "bundled_tools": _pin_tools(inputs),
             "guidance": guidance_entries,
             "policy": {"status": "snapshot-only", "note": "hook resolution is the policy item"},

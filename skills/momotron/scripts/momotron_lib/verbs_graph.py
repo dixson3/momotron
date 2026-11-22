@@ -8,14 +8,26 @@ them the default) and resolve the pim binding exactly like ``momotron pim``.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from .cli import command
 from .commands import common, load_config
 from .errors import MomoError
 
-ACTIONS = ("binding", "list", "new", "validate", "start", "resume", "rerun", "show")
-NEEDS_PLAN = ("new", "validate", "start", "resume", "rerun", "show")
+PLANNING = (
+    "plan-next",
+    "plan-submit",
+    "plan-revise",
+    "plan-status",
+    "interventions",
+    "answer",
+    "research",
+    "experiment",
+    "provenance",
+)
+ACTIONS = ("binding", "list", "new", "validate", "start", "resume", "rerun", "show", *PLANNING)
+NEEDS_PLAN = ("new", "validate", "start", "resume", "rerun", "show", *PLANNING)
 
 
 def _args(p):
@@ -44,6 +56,21 @@ def _args(p):
         help="start/rerun: process directory holding process.edn (default: resolved config)",
     )
     p.add_argument("--template", help="new: start from this plan.edn instead of the bundled example")
+    p.add_argument("--attempt", help="plan-submit: the attempt id of the packet")
+    p.add_argument("--result", help="plan-submit: the result JSON file (default: the packet's result_path)")
+    p.add_argument(
+        "--dispositions",
+        help='plan-revise: JSON file {finding-id: "fixed"|"rejected"|"deferred" or {disposition, note}}',
+    )
+    p.add_argument("--source", help="plan-revise: the edited definition (default: plan.edn)")
+    p.add_argument("--request", help="answer: the intervention request id")
+    p.add_argument("--generation", type=int, help="answer: the request's generation")
+    p.add_argument("--action-choice", "--choice", dest="choice", help="answer: extend or stop")
+    p.add_argument("--actor", help="answer: the human operator answering")
+    p.add_argument("--note", help="answer: a note recorded with the answer")
+    p.add_argument("--question", help="research/experiment: the question")
+    p.add_argument("--input", help="experiment: the input file measured in the bounded workspace")
+    p.add_argument("--name", help="research/experiment: distinguishes several runs for one revision")
 
 
 def _pairs(items: list[str]) -> dict[str, str]:
@@ -92,6 +119,8 @@ def cmd_graph(args):
             "namespace": v.info.get("namespace"),
             "manifest_sha256": caps["manifest_sha256"],
         }
+    if args.action in PLANNING:
+        return _planning(args, pd, pim)
     if args.action == "start":
         out = G.start(
             pd, pim, cfg=cfg, revision=args.revision, guidance=guidance, process_dirs=_pairs(args.process_dir)
@@ -109,3 +138,52 @@ def cmd_graph(args):
             process_dirs=_pairs(args.process_dir),
         )
     return {"result": "ok", "plan": pd.name, **out}
+
+
+def _read_json(path: str | Path, what: str):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise MomoError("usage", f"cannot read {what} {path}: {e}") from None
+
+
+def _planning(args, pd, pim) -> dict:
+    """The foreground planning loop on a run's store (the latest run unless --run)."""
+    from . import graph_layout as G
+    from . import graph_planning as P
+
+    caps = G.require_capabilities(pim)
+    run = pd.run(args.run)
+    with G.open_store(pim, pd, run.store_dir) as store:
+        pl = P.Planner(run, pim, store)
+        a = args.action
+        if a == "plan-next":
+            out = pl.next()
+        elif a == "plan-submit":
+            if not args.attempt:
+                raise MomoError("usage", "plan-submit needs --attempt")
+            path = args.result or (run.path / "attempts" / args.attempt / "result.json")
+            out = pl.submit(args.attempt, _read_json(path, "result"))
+        elif a == "plan-revise":
+            disp = _read_json(args.dispositions, "dispositions") if args.dispositions else {}
+            out = pl.revise(disp, Path(args.source) if args.source else None)
+        elif a == "plan-status":
+            out = pl.status()
+        elif a == "interventions":
+            out = {"result": "ok", "interventions": pl.interventions()}
+        elif a == "answer":
+            if not (args.request and args.generation is not None and args.choice and args.actor):
+                raise MomoError("usage", "answer needs --request, --generation, --choice and --actor")
+            out = pl.answer(args.request, args.generation, args.choice, args.actor, args.note)
+        elif a == "research":
+            if not args.question:
+                raise MomoError("usage", "research needs --question")
+            out = pl.research(args.question, args.name)
+        elif a == "experiment":
+            if not (args.question and args.input):
+                raise MomoError("usage", "experiment needs --question and --input FILE")
+            out = pl.experiment(args.question, Path(args.input).read_text(encoding="utf-8"), args.name)
+        else:
+            out = pl.provenance()
+    out.setdefault("result", "ok")
+    return {**out, "plan": pd.name, "run_id": run.run_id, "manifest_sha256": caps["manifest_sha256"]}
