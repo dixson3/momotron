@@ -1,0 +1,10 @@
+(pim {:format :pim/document :version 1 :role :definition :id "observer-reliability"}
+  (namespace work {:app issue}
+    (epic supervision {:title "Supervise graph execution and recover interrupted handoffs" :review_state "proposed"})
+    (issue observe {:title "Persist bounded observations and a host watchdog lease" :acceptance "Status returns the most recent heartbeat, its age, the current generation, last substantive checkpoint and next deadline during a slow observation. Loss of the observer expires the lease and restores a single observer from its cursor."})
+    (issue classify {:title "Distinguish controller liveness from work progress" :acceptance "An open silent turn triggers child and test inspection. A healthy long test retains its deadline. A stalled child reaches a recorded intervention after bounded recovery."})
+    (issue deliver {:title "Recover worker and verification handoffs once per generation" :acceptance "Simulated lost, duplicated and reordered events result in one accepted handoff. Restart reconciles persisted claims and acknowledgements with active sessions."})
+    (issue stoprun {:title "Fence stop and verify shutdown of owned jobs" :acceptance "A stop during recovery prevents queued dispatch, releases monitor and controller leases and reports verified surviving children. Resume starts a new generation and rejects old replies."})
+    (issue recipe {:title "Author the supervision process and verify the operator workflow" :acceptance "A pinned process invokes bundled deterministic probes and routes decisions through the controller or foreground observer. Exercise the incident replay and one bounded ACPX smoke run. Export the observations and verify publication against the remote revision."})
+    (contains c1 supervision observe) (contains c2 supervision classify) (contains c3 supervision deliver) (contains c4 supervision stoprun) (contains c5 supervision recipe)
+    (depends-on p1 classify observe) (depends-on p2 deliver classify) (depends-on p3 stoprun observe) (depends-on p4 recipe deliver) (depends-on p5 recipe stoprun)))
