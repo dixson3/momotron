@@ -347,7 +347,12 @@ class Dispatcher:
         props = node.get("props") or {}
         ex = props.get("executor") or {}
         kind = ex.get("kind") if isinstance(ex, dict) else None
-        if kind not in ("tool", "agent"):  # validated before the step exists (malformed executor)
+        if not isinstance(kind, str) or not kind:  # validated before the step exists or is claimed
+            raise MomoError(
+                "executor-invalid",
+                f"{row['element']}: the executor needs a kind (tool or agent), got {kind!r}",
+            )
+        if kind not in ("tool", "agent"):
             raise MomoError(
                 "executor-unsupported", f"{row['element']}: executor kind {kind!r} is not tool or agent"
             )

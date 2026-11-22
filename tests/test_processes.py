@@ -217,6 +217,7 @@ def test_project_and_user_replacements_of_catalog_processes(tmp_path, monkeypatc
     out = bmod.freeze(b, cfg)
     assert out["review_process"] == "planning-review"
     closure = b.closure()
+    assert closure is not None
     assert closure["processes"]["planning-review"]["source"]["tier"] == "project"
     assert closure["processes"]["research"]["source"]["origin"] == "user:inline"
     assert set(gmod.build_review_graph(b).nodes) == {"review/start", "review/only-human", "review/end"}

@@ -234,7 +234,7 @@ def test_started_definition_is_immutable_and_successor_resets(bundle, tmp_path):
             fn()
         assert ei.value.code == "definition-changed"
     with pytest.raises(MomoError, match="immutable"):
-        bmod.freeze(bundle, None)
+        bmod.freeze(bundle, None)  # pyright: ignore[reportArgumentType] - no config: refused before use
     out = make_successor(bundle, "plan-a-v2")
     new = bmod.Bundle(out["bundle"])
     plan = yaml.safe_load((new.path / "plan.yaml").read_text())

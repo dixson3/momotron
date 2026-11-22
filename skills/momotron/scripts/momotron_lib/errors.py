@@ -1,5 +1,7 @@
 """Error types carrying a stable machine code."""
 
+from typing import Any
+
 
 class MomoError(Exception):
     """A user-facing failure with a stable ``code`` for JSON envelopes."""
@@ -11,7 +13,7 @@ class MomoError(Exception):
         self.detail = detail
 
     def to_json(self) -> dict:
-        out = {"code": self.code, "message": self.message}
+        out: dict[str, Any] = {"code": self.code, "message": self.message}
         if self.detail:
             out["detail"] = self.detail
         return out

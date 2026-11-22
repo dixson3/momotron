@@ -305,3 +305,19 @@ def test_script_executor_runs_in_momotron(pim_binding, tmp_path):
     ws = PB.Workspace.create(plan, tmp_path / "ws")
     out = ws.run()  # no worker: script work never needs one
     assert out["result"] == "completed" and out["steps"] == [{"attempt": "build#1", "decision": "accept"}]
+
+
+@pytest.mark.parametrize(
+    ("manifest", "needle"),
+    [(["not", "a", "manifest"], "returned list"), ({"contract": {"name": "x"}, "build": "abc"}, "build is str")],
+    ids=["non-dict-manifest", "non-dict-build"],
+)
+def test_binding_info_reports_a_malformed_manifest_without_failing(monkeypatch, manifest, needle):
+    import types
+
+    fake = types.SimpleNamespace(__file__="/fake/pim/__init__.py", capabilities=lambda: manifest)
+    monkeypatch.setattr(PB, "binding", lambda *a, **k: fake)
+    info = PB.binding_info()
+    assert info["file"] == "/fake/pim/__init__.py" and needle in info["manifest_error"]
+    if isinstance(manifest, dict):  # the rest of a dict manifest is still reported
+        assert info["contract"] == {"name": "x"} and info["source_revision"] is None

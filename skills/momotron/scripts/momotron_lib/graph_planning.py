@@ -61,6 +61,15 @@ def _local(element: str) -> str:
     return element.rsplit("/", 1)[-1]
 
 
+def _require_outputs(outs: dict[str, dict | None], name: str, where: str) -> dict:
+    """The accepted outputs of step ``name``; a step with no accepted attempt is refused
+    (``outputs-missing``) instead of being read as None."""
+    got = outs.get(name)
+    if got is None:
+        raise MomoError("outputs-missing", f"{where}: step {name!r} has no accepted outputs")
+    return got
+
+
 def _accepted_outputs(occ: dict) -> dict | None:
     for a in reversed(occ.get("attempts") or []):
         if a.get("status") == "succeeded":
@@ -412,8 +421,10 @@ class Planner:
             rel = self._write_findings(pr, show)
             return {"params": {"findings": rel}}
         if pr.pid == EXPERIMENT and local == "measure":
-            hyp = next(
-                _accepted_outputs(o) for o in show["occurrences"] if _local(o["element"]) == "hypothesis"
+            hyp = _require_outputs(
+                {_local(o["element"]): _accepted_outputs(o) for o in show["occurrences"]},
+                "hypothesis",
+                f"experiment run {pr.run}",
             )
             ws = self._aux_dir(EXPERIMENT, pr.run) / "workspace"
             params = (context or {}).get("params") or {}
@@ -820,23 +831,23 @@ class Planner:
         }
         adir = self._aux_dir(pid, run)
         files: dict[str, bytes] = {}
+        where = f"{pid} run {run}"
         if pid == RESEARCH:
-            files["report.md"] = outs["publish"]["report"].encode()
-            files["sources.json"] = (
-                json.dumps(outs["publish"]["sources"], indent=1, sort_keys=True) + "\n"
-            ).encode()
+            publish = _require_outputs(outs, "publish", where)
+            files["report.md"] = publish["report"].encode()
+            files["sources.json"] = (json.dumps(publish["sources"], indent=1, sort_keys=True) + "\n").encode()
         else:
             m = next(o for o in show["occurrences"] if _local(o["element"]) == "measure")
             tool_attempt = m["attempts"][-1]["attempt"]
             ev = json.loads((self.run.path / "attempts" / tool_attempt / "attempt.json").read_text())
             obs = {
                 "question": ctx["params"].get("question"),
-                "hypothesis": outs["hypothesis"],
+                "hypothesis": _require_outputs(outs, "hypothesis", where),
                 "inputs": {"input.txt": T.sha256_file(adir / "workspace" / "input.txt")},
                 "tool": {k: ev["result"][k] for k in ("tool", "version", "script_sha256", "args")},
-                "observations": outs["measure"],
-                "interpretation": outs["interpret"],
-                "supported": outs["interpret"]["supported"],
+                "observations": _require_outputs(outs, "measure", where),
+                "interpretation": _require_outputs(outs, "interpret", where),
+                "supported": _require_outputs(outs, "interpret", where)["supported"],
             }
             files["observations.json"] = (json.dumps(obs, indent=1, sort_keys=True) + "\n").encode()
         ph = self._h(self.pns)

@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -133,7 +134,7 @@ def pim_binding():
     from momotron_lib import pim_backend as PB
     from momotron_lib.errors import MomoError
 
-    def unavailable(why):
+    def unavailable(why) -> NoReturn:  # pytest.fail / pytest.skip raise
         if os.environ.get("MOMOTRON_PIM_REQUIRE") == "1":
             pytest.fail(f"PIM binding required but unavailable: {why}")
         pytest.skip(f"PIM binding unavailable: {why}")

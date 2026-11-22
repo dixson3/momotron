@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -277,6 +278,34 @@ def test_an_unknown_tool_is_rejected_before_execution(tmp_path, pim_binding, wor
         assert ei.value.code == "tool-unknown"
         occ = _status(d, pr, "check")
         assert occ["attempts"] == [] and occ["status"] != "succeeded"  # never claimed
+        assert list((run.path / "attempts").iterdir()) == []
+
+
+CHECK_EXECUTOR = '{:kind :tool :tool "CHECK_TOOL" :args CHECK_ARGS CHECK_LIMITS}'
+
+
+@pytest.mark.parametrize(
+    "executor",
+    ['{:tool "adr-index-check" :args ARGS}', '{:kind 7 :tool "adr-index-check" :args ARGS}'],
+    ids=["no-kind", "non-string-kind"],
+)
+def test_an_executor_without_a_string_kind_is_rejected_before_any_claim(
+    tmp_path, pim_binding, workspace, monkeypatch, executor
+):
+    monkeypatch.setattr(sys.modules[__name__], "PROCESS", PROCESS.replace(CHECK_EXECUTOR, executor))
+    run = _start(tmp_path, pim_binding)
+    with G.open_store(pim_binding, run.plan, run.store_dir) as store:
+        d = T.Dispatcher(run, pim_binding, store, workspace=workspace)
+        pr = d.start_process("adr-tools")
+        before = _status(d, pr, "check")
+        with pytest.raises(MomoError) as ei:
+            d.resolve(pr, _row(d, pr, "check"))
+        assert ei.value.code == "executor-invalid" and "needs a kind" in ei.value.message
+        with pytest.raises(MomoError) as ei:
+            d.dispatch_tool(pr, _row(d, pr, "check"))
+        assert ei.value.code == "executor-invalid"
+        after = _status(d, pr, "check")
+        assert after == before and after["attempts"] == []  # nothing was claimed
         assert list((run.path / "attempts").iterdir()) == []
 
 

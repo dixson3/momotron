@@ -264,7 +264,7 @@ def _execution(args, pd, run, pl) -> dict:
         return R.Recorder(pl, ws).publish(terminal=args.terminal, reason=args.reason)
     if a == "worker-reply":
         if not args.attempt:
-            raise MomoError("usage", "worker-reply needs --attempt")
+            raise MomoError("attempt-missing", "worker-reply needs --attempt")
         path = args.result or (run.path / "attempts" / args.attempt / "result.json")
         return {"result": "ok", **X.accept_reply(pl, args.attempt, _read_json(path, "result"))}
     workspace = Path(args.workspace) if args.workspace else pd.path.parents[2]
@@ -287,7 +287,7 @@ def _execution(args, pd, run, pl) -> dict:
         return ctl.controller_step(args.max_steps)
     if a == "dispatch":
         if not args.attempt:
-            raise MomoError("usage", "dispatch needs --attempt")
+            raise MomoError("attempt-missing", "dispatch needs --attempt")
         return ctl.dispatch(args.attempt)
     if not args.owner:
         raise MomoError("usage", "close needs --owner")

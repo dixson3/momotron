@@ -430,11 +430,12 @@ def _outcome(pl: P.Planner, packet: dict, reply: Any) -> T.Outcome:
     return oc
 
 
-def accept_reply(pl: P.Planner, attempt: str, reply: Any, owner: str | None = None) -> dict:
+def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | None = None) -> dict:
     """Accept a worker reply for an attempt (the controller's only way to take a worker result).
     The reply is validated, persisted with its digest, then submitted; a repeat of the identical
     reply is acknowledged as ``replayed`` without a second write, and a different reply for an
     attempt already accepted is refused (``pim-result-conflict``)."""
+    attempt = _require_attempt(attempt)
     adir = pl.run.path / "attempts" / attempt
     pf = adir / "packet.json"
     if not pf.is_file():
@@ -461,6 +462,16 @@ def accept_reply(pl: P.Planner, attempt: str, reply: Any, owner: str | None = No
         L.atomic_write(adir / "result.json", (json.dumps(reply, indent=1) + "\n").encode())
         T._write_json(adir / "attempt.json", oc.evidence)
     return submit(pl, pr, packet["occurrence"], attempt, oc, d.claimant, owner, packet["element"])
+
+
+def _require_attempt(attempt: Any) -> str:
+    """An attempt id where one is required: refused (``attempt-missing``) before anything is
+    read, written or acknowledged; a path-like value is never an attempt (``unknown-attempt``)."""
+    if not isinstance(attempt, str) or not attempt.strip():
+        raise MomoError("attempt-missing", f"an attempt id is required, got {attempt!r}")
+    if "/" in attempt or attempt.startswith("."):
+        raise MomoError("unknown-attempt", f"not an attempt id: {attempt!r}", attempt=attempt)
+    return attempt
 
 
 def _pending(packet: dict, attempt: str, oc: T.Outcome, claimant: str) -> dict:
@@ -797,10 +808,11 @@ class Controller:
             self.beat("idle")
         return out
 
-    def dispatch(self, attempt: str) -> dict:
+    def dispatch(self, attempt: str | None) -> dict:
         """Prompt the worker with one attempt's packet and accept its reply (idempotent: an
         attempt already persisted is settled, a reply the worker already wrote is accepted
         without prompting again)."""
+        attempt = _require_attempt(attempt)
         self.acquire()
         adir = self.run.path / "attempts" / attempt
         packet = _read(adir / "packet.json")

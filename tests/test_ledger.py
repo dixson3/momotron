@@ -144,6 +144,7 @@ def test_kill_after_claim_then_resume_interrupts_without_retry(led):
         time.sleep(60)
     """
     p = child(code, led.bundle)
+    assert p.stdout is not None
     assert p.stdout.readline().strip() == "claimed"
     p.send_signal(signal.SIGKILL)
     p.wait()

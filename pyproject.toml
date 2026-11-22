@@ -54,6 +54,8 @@ markers = [
 extraPaths = ["skills/momotron/scripts", "tests"]
 venvPath = "."
 venv = ".venv"
+# Historical plan bundles and attempt evidence are data, not source (as ruff's extend-exclude).
+exclude = ["Momotron", ".momotron", ".venv", "test-artifacts"]
 
 [tool.ruff]
 line-length = 110

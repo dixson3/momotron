@@ -69,7 +69,7 @@ def test_losing_invocation_race_adopts_recorded_run_and_records_abandoned(pim_bi
     stale = two.plan_node("research")["props"]  # read before either run starts
     first = one._start_run("research", one.plan_node("research")["props"], "alice")
     adopted = two._start_run("research", stale, "alice")
-    assert adopted == first
+    assert first is not None and adopted == first
     props = one.plan_node("research")["props"]
     assert props["invocation"]["run"] == first["run"]
     (lost,) = props["abandoned_runs"]

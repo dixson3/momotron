@@ -217,6 +217,7 @@ def _check_evidence(run_dir: Path) -> str:
 def test_an_exhausted_review_budget_yields_a_visible_intervention(planner, tmp_path, pim_binding):
     pl = planner(plan_text(FAST, FAST))
     agents = {"validation:review": always_revise, "validation:red-team": always_revise}
+    out: dict = {}
     for n in range(3):  # max_rounds 3: revise twice, the third round exhausts the series
         out = drive(pl, agents)
         if out["result"] != "work-ready":
@@ -414,3 +415,12 @@ def test_cli_foreground_loop_runs_a_round_through_subprocesses(planner, tmp_path
     assert code == 0 and out["state"] == "validated" and out["subject"] == pl.latest()["digest"]
     code, st = _cli(tmp_path, pl, "plan-status")
     assert st["validation"][0]["rounds"][0]["verdict"] == "accept"
+
+
+def test_a_step_without_accepted_outputs_is_refused_not_read_as_none():
+    outs = {"publish": None, "measure": {"count": 2}}
+    assert P._require_outputs(outs, "measure", "run r") == {"count": 2}
+    for name in ("publish", "interpret"):  # no accepted attempt, or no such step
+        with pytest.raises(MomoError) as ei:
+            P._require_outputs(outs, name, "run r")
+        assert ei.value.code == "outputs-missing" and name in ei.value.message

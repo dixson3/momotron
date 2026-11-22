@@ -400,3 +400,28 @@ def test_a_controller_restart_resumes_with_the_same_attempts(setup, workspace, t
     assert ctl_doc["restarts"] == 3 and ctl_doc["token"] == 4 and len(ctl_doc["prompts"]) == 4
     db = _db(fake_acpx)
     assert len({p["session"] for p in db["prompts"] if p["role"] == "controller"}) == 1
+
+
+def test_a_reply_without_a_known_attempt_is_refused_and_changes_nothing(
+    setup, workspace, tmp_path, fake_acpx
+):
+    pl = setup(pol=policy(DOCS_MAY))
+    ctl = X.Controller(pl, workspace, Worker())
+    assert ctl.run_loop()["result"] == "completed"
+    before = ctl.attempts()
+    files = sorted(p.relative_to(pl.run.path).as_posix() for p in (pl.run.path / "attempts").rglob("*"))
+    reply = {"status": "succeeded", "summary": "x", "outputs": {"summary": "x"}}
+    for attempt, code in ((None, "attempt-missing"), ("", "attempt-missing"), ("  ", "attempt-missing"),
+                          ("f" * 64, "unknown-attempt"), ("../escape", "unknown-attempt")):  # fmt: skip
+        with pytest.raises(MomoError) as ei:
+            X.accept_reply(pl, attempt, reply)
+        assert ei.value.code == code, attempt
+        with pytest.raises(MomoError) as ei:
+            X.Controller(pl, workspace, Worker()).dispatch(attempt)
+        assert ei.value.code == code, attempt
+    code, out = _x(tmp_path, pl, fake_acpx, "worker-reply")  # the CLI without --attempt
+    assert code == 2 and out["error"]["code"] == "attempt-missing"
+    assert ctl.attempts() == before  # pim holds the same attempts and results
+    assert (
+        sorted(p.relative_to(pl.run.path).as_posix() for p in (pl.run.path / "attempts").rglob("*")) == files
+    )

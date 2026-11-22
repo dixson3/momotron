@@ -220,7 +220,14 @@ def binding_info() -> dict:
         except Exception as e:  # noqa: BLE001 - report, do not fail, a binding without a manifest
             out["manifest_error"] = str(e)
         else:
-            build = m.get("build") or {}
+            build = m.get("build") if isinstance(m, dict) else None
+            if not isinstance(m, dict):
+                out["manifest_error"] = f"capabilities() returned {type(m).__name__}, not a manifest object"
+                return out
+            if build is not None and not isinstance(build, dict):
+                out["manifest_error"] = f"manifest build is {type(build).__name__}, not an object"
+                build = None
+            build = build or {}
             out.update(
                 contract=m.get("contract"),
                 manifest_sha256=m.get("sha256"),
