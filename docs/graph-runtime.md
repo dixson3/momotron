@@ -194,6 +194,59 @@ digest, observations, interpretation, `supported`), under `artifacts/`. Each fil
 from the revision node as `file:<path>#sha256=<digest>`. A negative experiment result is still
 evidence.
 
+## Policy: ADR and documentation hooks
+
+[`graph_policy`](../skills/momotron/scripts/momotron_lib/graph_policy.py) resolves project
+guidance and explicit plan selections into completion hooks. It seals them on pim completion
+guards (ADR 0019) and runs each hook as its own invocation (ADR 0016).
+
+**Inputs.** The project policy file `.momotron/policy.json` (`momotron-policy/1`) lists rules:
+`id`, `hook` (`adr-sync` or `docs-sync`), `strength` (`must`, `should` or `may`), `scope`,
+`select` (`kind`, `alias` list, `prop` match), `params` (paths for the hook tools), `text` and
+`rationale`. The plan selects per owner with `:hooks {:adr-sync "include" :docs-sync "exclude"}`.
+
+**Resolution** (`momotron graph policy-resolve <plan>`, against the latest plan revision):
+
+| Rule | Plan says nothing | Plan `include` | Plan `exclude` |
+| :-- | :-- | :-- | :-- |
+| `must` | included | included | included, and a conflict: a persisted intervention (`hook: policy`) blocks sealing |
+| `should` | included | included | omitted (the explicit selection wins) |
+| `may` | omitted | included | omitted |
+| none | no decision | included (level `plan`) | omitted |
+
+The rules are mounted into the run store as a `guidance`-app definition, one mount per policy
+digest, with labels `strength:*` and `scope:*`. Each rule carries its source path, sha256, Git
+revision and rationale. Each resolution is a `momotron-policy` node with generation `n`, the plan
+digest, the policy digest, every decision (included or omitted, with rule, level, source, plan
+selection and reason) and any conflicts. `policy-why` reports the latest resolution.
+
+**Sealing** (`policy-seal`) needs:
+- the latest resolution of the latest plan revision (`stale-seal` otherwise);
+- no open policy conflict;
+- a validated revision (`plan-not-validated`);
+- that revision executing in this store (`plan-not-mounted`; mounting another revision belongs
+  to the execute item).
+
+Every owner's guard is enabled and sealed with its hook set, or `--none`, for its current hook
+generation and the `plan` mount. pim refuses a different set for a sealed generation
+(`already_sealed`). The sealed record adds each hook's definition digest and inputs digest.
+
+**Re-validation.** A plan revision after an accepted validation series starts a new validation
+generation. The planning epic is guarded with hook `validation`, closed (the accepted series
+satisfies it), reopened (pim advances the hook generation), sealed again, and validation is
+invoked at the new generation. `plan-status` shows `hook_generation` for each attempt.
+
+**Hooks.** `plan-adr-sync` runs compare (agent: `update` or `no-change` with evidence), then the
+gateway, then `index-entry` and `adr-index-check`. `plan-docs-sync` runs compare, then the
+gateway, then `index-entry` and `md-link-check`. Their tool tasks have `:rework {:max_cycles 0}`,
+so a failed check ends the run `exhausted`. `Policy.run_hook` is the minimal driver until the
+execute item lands. It requires the owner's children to be closed, then invokes the sealed hook
+with its definition digest and inputs, retrying with `--retry --expect-attempt` after an attempt
+that ended without success. On success it publishes `artifacts/hooks/<hook>/<owner>/<run>/evidence.json`
+(decision, route, evidence, tool outputs, affected paths with sha256) and references it from the
+owner. `Policy.close` surfaces pim's `close_guarded` as `close-guarded`. A failed hook blocks only
+its owner's close, and the owner's dependents stay not ready.
+
 ## Store owners
 
 A Ladybug store is served by a per-store pim owner process. The verbs stop an owner they started
@@ -201,6 +254,13 @@ before returning, so a CLI call leaves no process behind; an owner that was alre
 example a controller's) is left running. The binding has no owner lifecycle call, so Momotron runs
 the binding's own bundled, verified `pim-owner` (`native_identity().owner.path`) for `status` and
 `stop`.
+
+Owners Momotron starts are started with a 512 MiB native buffer pool
+(`pim-owner serve --buffer-pool-bytes`; override with `MOMOTRON_PIM_BUFFER_POOL_BYTES`). An
+auto-started owner gets pim's default 64 MiB, which a run store holding the plan and the
+bundled planning and hook definitions exhausts. Momotron also keeps one `pim.Pim` handle per
+namespace and names the actor with `by=` on each write, because every open handle holds
+memory in the owner.
 
 ## Not yet
 

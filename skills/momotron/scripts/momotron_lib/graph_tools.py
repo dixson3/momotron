@@ -248,6 +248,7 @@ class Dispatcher:
         claimant: str = "momotron-worker",
         params: dict | None = None,
         registry_root: Path = REGISTRY_DIR,
+        handles: dict | None = None,
     ):
         self.run, self.pim, self.store = run, pim, store
         self.workspace = Path(workspace).resolve()
@@ -260,14 +261,17 @@ class Dispatcher:
         if sha256_file(mf) != run.meta.get("inputs_manifest_sha256"):
             raise MomoError("inputs-tampered", f"{mf} no longer matches the digest recorded in run.json")
         self.manifest = json.loads(mf.read_text(encoding="utf-8"))
-        self._handles: dict[str, Any] = {}
+        # One pim handle per namespace, shareable between dispatchers (`handles`): every write
+        # names its actor with `by=`, and each open handle holds memory in the store owner, so
+        # many handles on one store exhaust its buffer pool.
+        self._handles: dict[str, Any] = {} if handles is None else handles
 
     # -- pim access --------------------------------------------------------------------
 
     def _h(self, namespace: str) -> Any:
         if namespace not in self._handles:
             self._handles[namespace] = self.pim.Pim(
-                self.store.store_uri, namespace, actor=self.claimant, cwd=str(self.run.plan.path)
+                self.store.store_uri, namespace, actor="momotron", cwd=str(self.run.plan.path)
             )
         return self._handles[namespace]
 

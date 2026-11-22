@@ -109,9 +109,8 @@ class Planner:
             workspace=workspace or self.run.path,
             claimant=actor,
             params=params,
+            handles=self._handles,  # one handle per namespace for every actor (writes pass by=)
         )
-        # Share the planner's handles (one per namespace; every write passes `by=actor`).
-        d._handles = self._handles
         return d
 
     def _nodes(self, label: str) -> list[dict]:
@@ -214,19 +213,77 @@ class Planner:
             if i["binding"]["hook"] != "validation":
                 continue
             out.append({"run": i["run"], "binding": i["binding"]})
-        return sorted(out, key=lambda i: int(i["binding"]["attempt"]))
+        seen = {i["run"] for i in out}
+        for run in self._guard_history_runs():  # earlier generations, from the guard history
+            if run["run"] not in seen:
+                binding = self._call("caller", h.invocation_caller, run["run"])["binding"]
+                if binding and binding.get("hook") == "validation":
+                    out.append({"run": run["run"], "binding": binding})
+                    seen.add(run["run"])
+        return sorted(
+            out, key=lambda i: (int(i["binding"].get("generation") or 1), int(i["binding"]["attempt"]))
+        )
+
+    def _guard_history_runs(self) -> list[dict]:
+        gs = self._call("guard-show", self._h(self.pns).guard_show, self._owner_id())
+        if not gs.get("guarded"):
+            return []
+        return [r for hk in gs.get("hooks") or [] for r in hk.get("runs") or [] if r.get("run")]
 
     def _validation_invocation(self) -> dict | None:
         invs = self._validation_invocations()
         return invs[-1] if invs else None
 
-    def _invoke_validation(self, retry_of: int | None = None) -> dict:
+    def _owner_id(self) -> str:
+        label = f"pim-alias:{OWNER}"
+        for n in self._call("node-list", self._h(self.pns).node_list)["nodes"]:
+            if label in (n.get("labels") or []):
+                return n["id"]
+        raise MomoError("planning-unavailable", f"no {OWNER} node in the run store")
+
+    def _owner_generation(self) -> int:
+        gs = self._call("guard-show", self._h(self.pns).guard_show, self._owner_id())
+        return int(gs.get("generation") or 1) if gs.get("guarded") else 1
+
+    def _next_generation(self) -> int:
+        """A revision after an accepted series starts a new validation generation: the planning
+        epic is guarded with the sealed hook `validation`, closed (its accepted validation
+        satisfies the guard) and reopened, which advances pim's hook generation; the new
+        generation is sealed and validated afresh. Each step is re-checked, so a crash midway
+        resumes."""
+        ph, oid = self._h(self.pns), self._owner_id()
+        gs = self._call("guard-show", ph.guard_show, oid)
+        if not gs.get("guarded"):
+            gs = self._call("guard-enable", ph.guard_enable, oid, by=MOMOTRON)
+        if not gs.get("sealed"):
+            gs = self._call("guard-seal", ph.guard_seal, oid, ["validation"], plan=PLAN, by=MOMOTRON)
+        node = self._call("node-show", ph.node_show, {"id": oid})["node"]
+        if node.get("effective_status") != "closed" and gs.get("closable"):
+            self._call("node-close", ph.node_close, {"id": oid, "by": MOMOTRON})
+            node = self._call("node-show", ph.node_show, {"id": oid})["node"]
+        if node.get("effective_status") == "closed":
+            self._call("node-reopen", ph.node_reopen, {"id": oid, "by": MOMOTRON})
+        gs = self._call("guard-show", ph.guard_show, oid)
+        if not gs.get("sealed"):
+            self._call("guard-seal", ph.guard_seal, oid, ["validation"], plan=PLAN, by=MOMOTRON)
+        return int(gs["generation"])
+
+    def _invoke_validation(self, retry_of: int | None = None, generation: int | None = None) -> dict:
         h = self._h(self._ns(VALIDATION))
         kw: dict[str, Any] = {"owner": OWNER, "owner_namespace": self.pns, "hook": "validation", "plan": PLAN}
+        kw["generation"] = generation or self._owner_generation()
         if retry_of is not None:
             kw.update(retry=True, expect_attempt=retry_of + 1)
         r = self._call("invoke", h.invoke, f"{VALIDATION}#validate", by=OBSERVER, **kw)
         return {"run": r["run"], "binding": r["binding"]}
+
+    def validated_subject(self) -> str | None:
+        """The plan digest the latest validation attempt accepted, if it succeeded (read-only)."""
+        inv = self._validation_invocation()
+        if inv is None:
+            return None
+        out = self._call("run-outcome", self._h(self._ns(VALIDATION)).run_outcome, inv["run"])
+        return out["outputs"]["subject"]["value"] if out["outcome"] == "succeeded" else None
 
     def _validation_next(self) -> dict:
         for _ in range(MAX_STEPS):
@@ -236,6 +293,10 @@ class Planner:
             outcome = self._call("run-outcome", vh.run_outcome, vrun)
             subject = self.latest()["digest"]
             if outcome["outcome"] == "succeeded":
+                if outcome["outputs"]["subject"]["value"] != subject:
+                    # revised after acceptance: validate the new revision in a new generation
+                    self._invoke_validation(generation=self._next_generation())
+                    continue
                 return {
                     "result": "completed",
                     "state": "validated",
@@ -456,6 +517,7 @@ class Planner:
                     **series,
                     "owner_generation": series.get("generation"),
                     "generation": inv["binding"]["attempt"],
+                    "hook_generation": int(inv["binding"].get("generation") or 1),
                     "run": vrun,
                 }
             )
@@ -526,6 +588,7 @@ class Planner:
             "validation": [
                 {
                     "generation": s["generation"],
+                    "hook_generation": s.get("hook_generation"),
                     "run": s["run"],
                     "status": s.get("status"),
                     "max_rounds": s.get("max_rounds"),
@@ -553,7 +616,18 @@ class Planner:
             {"id": n["id"], **(n.get("props") or {}), "status": (n.get("props") or {}).get("request_status")}
             for n in self._nodes(INTERVENTION_LABEL)
         ]
-        keep = ("id", "request_id", "generation", "hook", "run", "reason", "subject", "status", "options")
+        keep = (
+            "id",
+            "request_id",
+            "generation",
+            "hook",
+            "run",
+            "reason",
+            "subject",
+            "status",
+            "options",
+            "owner",
+        )
         keep += ("action", "answered_by", "note")
         return sorted(
             ({k: iv.get(k) for k in keep} for iv in out), key=lambda iv: (iv["generation"], iv["request_id"])
@@ -564,17 +638,45 @@ class Planner:
         return next((iv for iv in self.interventions() if iv["request_id"] == rid), None)
 
     def _raise_intervention(self, vrun: str, gen: int, reason: str, subject: str) -> dict:
-        """Persist the request in the graph (before anything waits on it)."""
+        return self.raise_request(
+            f"validation:{vrun}",
+            hook="validation",
+            generation=gen,
+            reason=reason,
+            subject=subject,
+            options=["extend", "stop"],
+            title=f"Validation exhausted (attempt {gen})",
+            run=vrun,
+        )
+
+    def raise_request(
+        self,
+        key: str,
+        *,
+        hook: str,
+        generation: int,
+        reason: str,
+        subject: str,
+        options: list[str],
+        title: str,
+        **extra: Any,
+    ) -> dict:
+        """Persist an intervention request in the graph (before anything waits on it). The
+        request id derives from ``key``; raising the same key again returns the existing one."""
+        rid = _sha(key)[:16]
+        have = next((iv for iv in self.interventions() if iv["request_id"] == rid), None)
+        if have:
+            return have
         props = {
-            "title": f"Validation exhausted (attempt {gen})",
-            "request_id": _sha(f"validation:{vrun}")[:16],
-            "generation": gen,
-            "hook": "validation",
-            "run": vrun,
+            "title": title,
+            "request_id": rid,
+            "generation": generation,
+            "hook": hook,
             "reason": reason,
             "subject": subject,
             "request_status": "open",  # `status` is the issue app's own field
-            "options": ["extend", "stop"],
+            "options": options,
+            **extra,
         }
         h = self._h(self.pns)
         self._call(
@@ -587,7 +689,7 @@ class Planner:
                 "prop": [f"{k}={json.dumps(v)}" for k, v in props.items()],
             },
         )
-        return self._intervention_for(vrun)  # type: ignore[return-value]
+        return next(iv for iv in self.interventions() if iv["request_id"] == rid)
 
     def answer(
         self, request_id: str, generation: int, action: str, actor: str, note: str | None = None
@@ -624,7 +726,7 @@ class Planner:
             },
         )
         out: dict[str, Any] = {"result": "ok", "request_id": request_id, "action": action}
-        if action == "extend":
+        if action == "extend" and iv.get("hook") == "validation":
             out["validation"] = self._invoke_validation(retry_of=int(iv["generation"]))
         return out
 

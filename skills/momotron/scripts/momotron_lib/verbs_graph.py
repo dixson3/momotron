@@ -25,6 +25,9 @@ PLANNING = (
     "research",
     "experiment",
     "provenance",
+    "policy-resolve",
+    "policy-why",
+    "policy-seal",
 )
 ACTIONS = ("binding", "list", "new", "validate", "start", "resume", "rerun", "show", *PLANNING)
 NEEDS_PLAN = ("new", "validate", "start", "resume", "rerun", "show", *PLANNING)
@@ -71,6 +74,8 @@ def _args(p):
     p.add_argument("--question", help="research/experiment: the question")
     p.add_argument("--input", help="experiment: the input file measured in the bounded workspace")
     p.add_argument("--name", help="research/experiment: distinguishes several runs for one revision")
+    p.add_argument("--policy", help="policy-resolve: the policy file (default: .momotron/policy.json)")
+    p.add_argument("--resolution", type=int, help="policy-seal: the resolution to seal (default: latest)")
 
 
 def _pairs(items: list[str]) -> dict[str, str]:
@@ -183,6 +188,16 @@ def _planning(args, pd, pim) -> dict:
             if not (args.question and args.input):
                 raise MomoError("usage", "experiment needs --question and --input FILE")
             out = pl.experiment(args.question, Path(args.input).read_text(encoding="utf-8"), args.name)
+        elif a.startswith("policy-"):
+            from . import graph_policy as Y
+
+            pol = Y.Policy(pl)
+            if a == "policy-resolve":
+                out = pol.resolve(Path(args.policy) if args.policy else None)
+            elif a == "policy-why":
+                out = pol.why()
+            else:
+                out = pol.seal(args.resolution)
         else:
             out = pl.provenance()
     out.setdefault("result", "ok")

@@ -43,6 +43,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -84,7 +85,9 @@ EXAMPLE_ID = "example-graph-plan"
 GRAPH_DIR = skill_root() / "graph"
 PLANNING_FILE = "planning.edn"
 PLANNING_MOUNT = "planning"
-BUNDLED_PROCESSES = ("plan-validation", "plan-research", "plan-experiment")
+#: Native buffer pool of owners Momotron starts (override: MOMOTRON_PIM_BUFFER_POOL_BYTES).
+OWNER_BUFFER_POOL_BYTES = 512 * 1024 * 1024
+BUNDLED_PROCESSES = ("plan-validation", "plan-research", "plan-experiment", "plan-adr-sync", "plan-docs-sync")
 
 
 # --------------------------------------------------------------------------- helpers
@@ -464,19 +467,53 @@ class Run:
 # ---------------------------------------------------------------------- the store
 
 
+def _buffer_pool_bytes() -> int:
+    v = os.environ.get("MOMOTRON_PIM_BUFFER_POOL_BYTES")
+    return int(v) if v else OWNER_BUFFER_POOL_BYTES
+
+
+def serve_owner(pim: Any, store_dir: Path) -> subprocess.Popen | None:
+    """Start the store's owner ourselves, with a larger native buffer pool than an auto-started
+    owner gets (pim's default 64 MiB is exhausted by a run store holding the plan and the bundled
+    planning and hook definitions). Returns the process, or None if another owner won the race."""
+    exe = _owner_exe(pim)
+    proc = subprocess.Popen(
+        [str(exe), "serve", "--store-dir", str(store_dir), "--buffer-pool-bytes", str(_buffer_pool_bytes())],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    for _ in range(200):
+        if owner_status(pim, store_dir).get("state") == "running":
+            return proc
+        if proc.poll() is not None:  # lost a race to another owner: use that one
+            return None
+        time.sleep(0.05)
+    proc.kill()
+    proc.wait()
+    raise MomoError("pim-owner-failed", f"the owner of {store_dir} did not start")
+
+
 @contextlib.contextmanager
 def open_store(pim: Any, plan: PlanDir, store_dir: Path, *, create: bool = False) -> Iterator[Any]:
     """A ``pim.Pim`` handle on a run store (no namespace; pass ``namespace`` per call through
     :func:`ns_handle`). ``cwd`` is the plan directory, so relative ``file:`` DSNs resolve there.
-    An owner that was not running before is stopped again on exit, leaving no process behind."""
-    was_running = False
-    if not create:
+    The owner is started by Momotron (``serve_owner``) when none is running, and an owner that
+    was not running before is stopped again on exit, leaving no process behind."""
+    if create:
+        if store_dir.exists():
+            raise MomoError("store-exists", f"{store_dir} already exists")
+        _owner(pim, "init", store_dir)
+        was_running = False
+    else:
         if not store_dir.is_dir():
             raise MomoError("store-missing", f"the run store {store_dir} does not exist")
         was_running = owner_status(pim, store_dir).get("state") == "running"
+    proc = None if was_running else serve_owner(pim, store_dir)
     handle = None
     try:
-        handle = pim.Pim(f"ladybug:{store_dir}", None, actor=ACTOR, cwd=str(plan.path), create=create)
+        handle = pim.Pim(f"ladybug:{store_dir}", None, actor=ACTOR, cwd=str(plan.path))
         yield handle
     except pim.PimError as e:
         raise PB.pim_error(e, "store") from None
@@ -485,6 +522,12 @@ def open_store(pim: Any, plan: PlanDir, store_dir: Path, *, create: bool = False
         if not was_running and store_dir.is_dir():
             with contextlib.suppress(MomoError):
                 owner_stop(pim, store_dir)
+        if proc is not None:
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
 
 
 def ns_handle(pim: Any, store: Any, plan: PlanDir, namespace: str) -> Any:

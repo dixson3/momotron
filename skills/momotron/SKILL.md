@@ -225,6 +225,11 @@ red-team packet are separate roles; never let one see the other), `$MOMO graph p
 `$MOMO graph plan-revise <plan> --dispositions <file>` with a disposition for every finding. A
 `blocked-human` intervention is answered only by the operator (`$MOMO graph answer … --actor <name>`).
 
+Completion hooks come from `.momotron/policy.json` and the plan's `:hooks` selections:
+`$MOMO graph policy-resolve <plan>`, `$MOMO graph policy-why <plan>` (why each hook exists or was
+omitted), `$MOMO graph policy-seal <plan>` after validation. A policy conflict with a `must` rule is
+an operator intervention; never drop a sealed hook to get an epic closed.
+
 Process steps of a graph run name a bundled tool (`skills/momotron/tools/registry.json`) or an
 agent role. Tool ids, arguments and digests are verified before anything runs; write tools are
 idempotent by operation key. As an agent step, answer only from the attempt packet and return
