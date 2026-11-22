@@ -27,8 +27,6 @@ from .errors import MomoError
 
 KEYWORD_SAFE = re.compile(r"^[A-Za-z_][A-Za-z0-9_\-.]*$")
 
-# Values that are enumerations in Momotron and keywords in the P0 fixtures (F-01/F-04).
-KEYWORD_PATHS_PROCESS = {("kind",), ("executor", "kind")}
 NODE_TYPE = {"start": "start", "end": "end", "task": "task", "gateway": "exclusive-gateway"}
 
 PLAN_META_KEYS = (
@@ -123,8 +121,6 @@ def _alias(s: str, where: str) -> str:
 
 
 def _props(d: dict, indent: str) -> str:
-    if not d:
-        return "{}"
     items = [f"{edn_key(k)} {edn(v)}" for k, v in d.items()]
     return "{" + f"\n{indent} ".join(items) + "}"
 

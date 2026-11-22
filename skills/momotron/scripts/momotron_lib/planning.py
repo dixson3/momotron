@@ -29,7 +29,6 @@ import hashlib
 import os
 import shutil
 from pathlib import Path
-from typing import Any
 
 from . import graph as gmod
 from . import ledger as L
@@ -1288,11 +1287,3 @@ def status_view(bundle: Bundle, state: dict) -> dict | None:
         ],
         "wait_reason": WAIT_REASONS.get(pl["status"]),
     }
-
-
-def ensure_params(params: Any) -> dict:
-    if params is None:
-        return {}
-    if not isinstance(params, dict):
-        raise MomoError("param-invalid", "planning parameters must be a JSON object")
-    return params

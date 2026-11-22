@@ -86,8 +86,7 @@ def _params(items: list[str]) -> dict:
 def _request(args) -> tuple[str | None, list[str]]:
     """``--request`` is always literal text; ``--request-file`` is the only file form.
 
-    Compatibility: before this change ``--request <existing path>`` read the file. Such a
-    value is now stored literally, with a warning naming ``--request-file``.
+    Warn when literal text names an existing file.
     """
     if args.request is not None and args.request_file:
         raise MomoError("argument-conflict", "pass either --request or --request-file, not both")
