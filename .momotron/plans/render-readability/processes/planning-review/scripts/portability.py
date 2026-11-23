@@ -2,6 +2,7 @@
 
 Usage: python portability.py <bundle>. Fails (status "failed") on any blocking problem.
 """
+
 import hashlib
 import json
 import os
@@ -50,9 +51,12 @@ def problems_for(bundle: Path) -> list[str]:
 def main() -> int:
     bundle = Path(sys.argv[1]).resolve()
     problems = problems_for(bundle)
-    result = {"status": "failed" if problems else "succeeded",
-              "summary": "; ".join(problems) or "bundle is portable",
-              "outputs": {"problems": problems}, "artifacts": []}
+    result = {
+        "status": "failed" if problems else "succeeded",
+        "summary": "; ".join(problems) or "bundle is portable",
+        "outputs": {"problems": problems},
+        "artifacts": [],
+    }
     Path(os.environ["MOMOTRON_RESULT"]).write_text(json.dumps(result))
     return 0
 

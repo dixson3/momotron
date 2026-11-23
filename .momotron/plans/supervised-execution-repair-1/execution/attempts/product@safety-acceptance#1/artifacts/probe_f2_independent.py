@@ -43,8 +43,10 @@ def case(label, proc, att):
     out = ad.cancel(_Bundle(), att, "reviewer")
     time.sleep(0.3)
     rc = proc.poll()
-    print(f"{label}: verify=({ok}, {why!r}) signalled={out['signalled']} "
-          f"process={'terminated rc=%s' % rc if rc is not None else 'alive'}")
+    print(
+        f"{label}: verify=({ok}, {why!r}) signalled={out['signalled']} "
+        f"process={'terminated rc=%s' % rc if rc is not None else 'alive'}"
+    )
     if rc is None:
         proc.kill()
         proc.wait(timeout=10)
