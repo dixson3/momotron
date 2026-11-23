@@ -36,7 +36,7 @@ The HTML review page includes nodes, dependencies and run history. The loopback 
 
 ## Development
 
-Use `uv sync` and `uv run pytest`. PIM-backed tests require an installed binding. See the [graph runtime guide](docs/graph-runtime.md) for CLI details and the [architecture decisions](docs/architecture.md) for the runtime contract. The [audit](docs/validation/adr-implementation-audit.md) records the earlier implementation.
+Use `uv sync` and `uv run pytest`. PIM-backed tests require an installed binding. See the [graph runtime guide](docs/graph-runtime.md) for CLI details and the [architecture decisions](docs/architecture.md) for the runtime contract.
 
 ## License
 

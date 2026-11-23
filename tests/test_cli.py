@@ -65,7 +65,7 @@ def test_yaml_commands_are_absent_from_parser(argv):
 
 
 def test_archived_bundle_is_untouched_and_excluded_from_graph_commands(tmp_path, run_cli):
-    archive = tmp_path / "Momotron" / "demo"
+    archive = tmp_path / ".momotron" / "plans" / "demo"
     archive.mkdir(parents=True)
     evidence = archive / "plan.yaml"
     evidence.write_bytes(b"schema_version: 1\nid: demo\n")
@@ -74,8 +74,11 @@ def test_archived_bundle_is_untouched_and_excluded_from_graph_commands(tmp_path,
     for command in ("status", "validate", "resume", "run", "render", "serve"):
         code, out = run_cli(command, archive, "--project", tmp_path)
         assert code == 2 and out["error"]["code"] == "plan-not-found"
-    code, reply = run_cli("new", "demo", "--project", tmp_path)
+    code, out = run_cli("new", "demo", "--project", tmp_path)
+    assert code == 2 and out["error"]["code"] == "plan-exists"
+    code, reply = run_cli("new", "active", "--project", tmp_path)
     assert code == 0 and Path(reply["plan_file"]).is_file()
+    assert [plan["plan"] for plan in run_cli("status", "--project", tmp_path)[1]["plans"]] == ["active"]
     assert evidence.read_bytes() == evidence_before
 
 

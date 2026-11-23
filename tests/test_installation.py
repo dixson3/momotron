@@ -185,5 +185,5 @@ def test_source_and_wheel_ship_only_graph_runtime(tmp_path):
     assert not any(
         p.endswith((".yaml", ".yml", "/yamlio.py", "/pim_convert.py")) for p in source_paths + wheel_paths
     )
-    assert not any("/Momotron/" in p for p in source_paths)
+    assert not any("/.momotron/plans/" in p for p in source_paths + wheel_paths)
     assert b"pyyaml" not in metadata.lower()

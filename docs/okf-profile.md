@@ -5,7 +5,7 @@ description: Historical OKF profiles used by the retired YAML plan and process b
 ---
 # Historical Momotron OKF profiles
 
-This reference describes the archived YAML bundles under `Momotron/`. Active plans use EDN definitions and a PIM store per run. See the [graph runtime guide](graph-runtime.md) for the current layout.
+This reference describes the archived YAML bundles under `.momotron/plans/`. Active plans use EDN definitions and a PIM store per run. See the [graph runtime guide](graph-runtime.md) for the current layout.
 
 momotron bundles follow the OKF folder model — a reserved `index.md` listing members, a
 reserved newest-first `log.md`, and typed documents — with YAML definitions. These are

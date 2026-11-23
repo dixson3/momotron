@@ -13,6 +13,8 @@ compatibility with `pim-plan-contract` v2 or v3 and meet the required capability
 ## Plan selection
 
 `momotron init` creates `.momotron/plans/`. `momotron new <plan>` creates `plan.edn` there.
+Graph discovery selects directories containing `plan.edn`. The same root also holds archived
+YAML bundles. Each archived directory still reserves its plan name.
 `momotron plan start <plan> --actor A` creates the plan if needed, starts its first run and
 returns the first planning packet.
 

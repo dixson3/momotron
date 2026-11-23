@@ -5,7 +5,7 @@ description: Architecture decisions for graph planning, execution and review in 
 ---
 # Momotron architecture decisions
 
-Momotron runs EDN graph plans in per-run PIM stores. The [graph runtime guide](graph-runtime.md) describes the CLI and on-disk layout. The [implementation audit](validation/adr-implementation-audit.md) records the earlier design at its audited revision.
+Momotron runs EDN graph plans in per-run PIM stores. The [graph runtime guide](graph-runtime.md) describes the CLI and on-disk layout.
 
 ## ADR-001 · Trace behavior to executable evidence
 

@@ -66,14 +66,14 @@ extraPaths = ["skills/momotron/scripts", "tests"]
 venvPath = "."
 venv = ".venv"
 # Historical plan bundles and attempt evidence are data, not source (as ruff's extend-exclude).
-exclude = ["Momotron", ".momotron", ".venv", "test-artifacts"]
+exclude = [".momotron", ".venv", "test-artifacts"]
 
 [tool.ruff]
 line-length = 110
 target-version = "py312"
 # Plan bundles are data: reviewers' fixture scripts saved there as review evidence are not
 # application code and must not be edited. Application code and tests stay linted.
-extend-exclude = ["Momotron", ".momotron"]
+extend-exclude = [".momotron"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]

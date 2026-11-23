@@ -2,7 +2,7 @@
 
 ## Supervised-execution acceptance
 
-At `fdd1768`, the final reviewer recorded 390 passing tests, including four installation tests, and clean Ruff. The successor ledger records successful probe repair and final acceptance. The operator rejected the live authorization gate. Evaluation and rollout were skipped. [Ledger](../../Momotron/supervised-execution-repair-2/execution/state.json) · [Accepted probe repair](../../Momotron/supervised-execution-repair-2/execution/attempts/product@probe-fix%231/result.json) · [Final reviewer result](../../Momotron/supervised-execution-repair-2/execution/attempts/product@final-acceptance%231/result.json).
+At `fdd1768`, the final reviewer recorded 390 passing tests, including four installation tests, and clean Ruff. The successor ledger records successful probe repair and final acceptance. The operator rejected the live authorization gate. Evaluation and rollout were skipped. [Ledger](../../.momotron/plans/supervised-execution-repair-2/execution/state.json) · [Accepted probe repair](../../.momotron/plans/supervised-execution-repair-2/execution/attempts/product@probe-fix%231/result.json) · [Final reviewer result](../../.momotron/plans/supervised-execution-repair-2/execution/attempts/product@final-acceptance%231/result.json).
 
 ## Repeat the local checks
 
