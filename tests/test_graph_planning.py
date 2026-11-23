@@ -15,7 +15,7 @@ from momotron_lib import graph_planning as P
 from momotron_lib.errors import MomoError
 from test_graph_layout import ENTRY, _env, no_leaked_owners  # noqa: F401 - owner hygiene
 
-pytestmark = pytest.mark.pim
+pytestmark = [pytest.mark.pim, pytest.mark.req("REQ-MOMO-014")]
 
 FAST = "Responses complete within 100 ms."
 SLOW = "Responses take at least 1 second."

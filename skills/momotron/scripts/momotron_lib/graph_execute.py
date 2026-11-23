@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as _dt
+import fcntl
 import hashlib
 import json
 import os
@@ -51,6 +52,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -63,7 +65,6 @@ from . import graph_policy as Y
 from . import graph_tools as T
 from . import ledger as L
 from . import sessions as S
-from . import supervisor as SV
 from .errors import MomoError
 
 WORK_HOOK = "work"
@@ -310,8 +311,11 @@ class Driver:
         workspace: Path,
         agent: Callable[[dict], Any] | None,
         owner: str | None = None,
+        *,
+        deliver: Callable[[str, dict, str | None], None] | None = None,
     ):
         self.pl, self.workspace, self.agent, self.owner = pl, Path(workspace).resolve(), agent, owner
+        self.deliver = deliver
 
     def drive(
         self,
@@ -403,7 +407,10 @@ class Driver:
                     "packet": str(ad.attempt_dir(attempt) / "packet.json"),
                 }
             )
-        accept_reply(self.pl, attempt, self.agent(packet), self.owner)
+        if self.deliver is None:
+            accept_reply(self.pl, attempt, self.agent(packet), self.owner)
+        else:
+            self.deliver(attempt, packet, self.owner)
 
 
 def _outcome(pl: P.Planner, packet: dict, reply: Any) -> T.Outcome:
@@ -566,6 +573,21 @@ def _read(f: Path) -> dict | None:
 # ----------------------------------------------------------------------- controller
 
 
+@contextlib.contextmanager
+def _exclusive_lock(path: Path, *, blocking: bool = True):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _controller_lock(run: G.Run):
+    # The run directory has a stable inode across atomic replacements of controller.json.
+    return _exclusive_lock(run.path)
+
+
 class Controller:
     """The execution loop of one graph run (see the module docstring)."""
 
@@ -577,7 +599,7 @@ class Controller:
         *,
         owner: str | None = None,
         sessions: Sessions | None = None,
-        ttl: float = SV.DEFAULTS["lease_ttl"],
+        ttl: float = 60.0,
         lease_pid: int | None = None,
     ):
         self.pl, self.run = pl, pl.run
@@ -601,61 +623,111 @@ class Controller:
     def acquire(self) -> dict:
         """Take the run's controller lease: free, expired, held by a dead process, or ours. Each
         new holder gets a higher fencing token; a fenced controller stops mutating."""
-        cur = _read(self.file) or {"token": 0}
-        lease = cur.get("lease")
-        now = time.time()
-        if lease and lease["owner"] != self.owner and lease["expires"] > now and _alive(lease.get("pid")):
-            raise MomoError(
-                "controller-busy",
-                f"run {self.run.run_id} is controlled by {lease['owner']}",
-                owner=lease["owner"],
-            )
-        same = bool(
-            lease
-            and lease["owner"] == self.owner
-            and lease.get("pid") == self.lease_pid
-            and lease.get("token") == cur.get("token")
-        )
-        if same and lease is not None:  # the next verb of one controller prompt keeps its token
+        with _controller_lock(self.run):
+            cur = _controller_doc(self.run)
+            lease: dict = cur.get("lease") or {}
+            now = time.time()
+            if self.token is not None:
+                self._require_lease(cur, now)
+            if (
+                lease
+                and lease["expires"] > now
+                and (lease.get("host") != platform.node() or _alive(lease.get("pid")))
+            ):
+                if not (
+                    lease["owner"] == self.owner
+                    and lease.get("pid") == self.lease_pid
+                    and lease.get("host") == platform.node()
+                    and lease.get("token") == cur.get("token")
+                ):
+                    raise MomoError(
+                        "controller-busy",
+                        f"run {self.run.run_id} is controlled by {lease['owner']}",
+                        owner=lease["owner"],
+                    )
+                # A fresh verb of the same live prompt can reuse its fencing token.
+                lease["expires"] = now + self.ttl
+            else:
+                token = int(cur.get("token", 0)) + 1
+                cur.update(
+                    token=token,
+                    lease={
+                        "owner": self.owner,
+                        "token": token,
+                        "pid": self.lease_pid,
+                        "host": platform.node(),
+                        "acquired": now,
+                        "expires": now + self.ttl,
+                    },
+                    sessions={r: self.sessions.name(r) for r in ROLES}
+                    if self.sessions
+                    else cur.get("sessions"),
+                    restarts=int(cur.get("restarts", 0)) + (1 if lease else 0),
+                )
+            _write_controller_doc(self.run, cur)
             self.token = int(cur["token"])
-            lease["expires"] = now + self.ttl
-            cur["lease"] = lease
-            L.atomic_write(self.file, (json.dumps(cur, indent=1, sort_keys=True) + "\n").encode())
             return cur
-        self.token = int(cur.get("token", 0)) + 1
-        doc = {
-            **cur,
-            "schema": CONTROLLER_SCHEMA,
-            "token": self.token,
-            "lease": {
-                "owner": self.owner,
-                "token": self.token,
-                "pid": self.lease_pid,
-                "host": platform.node(),
-                "acquired": now,
-                "expires": now + self.ttl,
-            },
-            "sessions": {r: self.sessions.name(r) for r in ROLES} if self.sessions else cur.get("sessions"),
-            "restarts": int(cur.get("restarts", 0)) + (1 if lease else 0),
-        }
-        L.atomic_write(self.file, (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode())
-        return doc
 
-    def beat(self, phase: str, **info: Any) -> None:
-        cur = _read(self.file) or {}
+    def _owns_lease(self, cur: dict) -> bool:
         lease = cur.get("lease") or {}
-        if lease.get("token") != self.token:
+        return (
+            self.token is not None
+            and cur.get("token") == lease.get("token") == self.token
+            and lease.get("owner") == self.owner
+            and lease.get("pid") == self.lease_pid
+            and lease.get("host") == platform.node()
+        )
+
+    def _require_lease(self, cur: dict, now: float) -> dict:
+        if not self._owns_lease(cur) or cur["lease"]["expires"] <= now or not _alive(self.lease_pid):
             raise MomoError("controller-fenced", f"lease token {self.token} is no longer current")
-        now = time.time()
-        lease["expires"] = now + self.ttl
-        cur.update(lease=lease, heartbeat=now, heartbeat_at=_now(), phase=phase, current=info or None)
-        L.atomic_write(self.file, (json.dumps(cur, indent=1, sort_keys=True) + "\n").encode())
+        return cur["lease"]
+
+    def beat(self, phase: str | None = None, **info: Any) -> None:
+        with _controller_lock(self.run):
+            cur = _controller_doc(self.run)
+            now = time.time()
+            self._require_lease(cur, now)["expires"] = now + self.ttl
+            cur.update(heartbeat=now, heartbeat_at=_now())
+            if phase is not None:
+                cur.update(phase=phase, current=info or None)
+            _write_controller_doc(self.run, cur)
+
+    @contextlib.contextmanager
+    def _keepalive(self):
+        """Renew during blocking work. The caller must still fence its result commit."""
+        stopped = threading.Event()
+
+        def renew() -> None:
+            while not stopped.wait(self.ttl / 3):
+                try:
+                    self.beat()
+                except MomoError:
+                    return  # an expired or replaced token cannot be revived
+
+        heartbeat = threading.Thread(target=renew, daemon=True)
+        heartbeat.start()
+        try:
+            yield
+        finally:
+            stopped.set()
+            heartbeat.join()
+
+    @contextlib.contextmanager
+    def _lease_guard(self):
+        """Validate the token and exclude takeover until the mutation completes."""
+        with _controller_lock(self.run):
+            self._require_lease(_controller_doc(self.run), time.time())
+            yield
 
     def release(self, phase: str) -> None:
-        cur = _read(self.file) or {}
-        if (cur.get("lease") or {}).get("token") == self.token:
-            cur.update(lease=None, phase=phase, heartbeat=time.time(), heartbeat_at=_now())
-            L.atomic_write(self.file, (json.dumps(cur, indent=1, sort_keys=True) + "\n").encode())
+        with _controller_lock(self.run):
+            cur = _controller_doc(self.run)
+            now = time.time()
+            if self._owns_lease(cur) and cur["lease"]["expires"] > now:
+                cur.update(lease=None, phase=phase, heartbeat=now, heartbeat_at=_now())
+                _write_controller_doc(self.run, cur)
+                self.token = None
 
     # -- preparation ---------------------------------------------------------------------
 
@@ -685,10 +757,41 @@ class Controller:
                 raise
         return None
 
-    def _gates(self, owner: str, at: str) -> list[dict]:
-        res = self.pol.resolutions()
-        r = res[-1] if res else {}
-        return [g for g in r.get("gates") or [] if g["owner"] == owner and g["at"] == at]
+    def _active_gates(self, *, require_seal: bool = False) -> list[dict]:
+        mount = self.pol.exec_mount()
+        for r in reversed(self.pol.resolutions()):
+            if r["revision"] == mount["digest"] and r.get("sealed") is not None:
+                return r.get("gates") or []
+        if require_seal:
+            raise MomoError("policy-unsealed", "prepare the executing mount before dispatch or close")
+        return []
+
+    @staticmethod
+    def _gate_key(gate: dict, generation: int, mount: str) -> str:
+        return f"gate:{gate['gate']}:{gate['at']}:{gate['owner']}:{generation}:{mount}"
+
+    def _decision_state(self, st: dict) -> tuple[list[dict], list[dict]]:
+        """Current open requests and recorded gate refusals for this execution mount."""
+        mount = self.pol.exec_mount()["name"]
+        active = {
+            P._sha(self._gate_key(g, st[g["owner"]]["generation"], mount))[:16]: g
+            for g in self._active_gates()
+            if g["owner"] in st and not st[g["owner"]]["closed"]
+        }
+        open_requests, refusals = [], []
+        for iv in self.pl.interventions():
+            gate = active.get(iv["request_id"])
+            if iv["status"] == "open":
+                if iv["hook"] != GATE_HOOK or gate is not None:
+                    open_requests.append(iv)
+            elif gate is not None and iv.get("action") != self._approval(gate):
+                refusals.append(iv)
+        return open_requests, refusals
+
+    @staticmethod
+    def _approval(gate: dict) -> str:
+        # Existing named policy choices use the first choice unless approval is explicit.
+        return "approve" if "approve" in gate["options"] else gate["options"][0]
 
     def _open(self) -> list[dict]:
         return [iv for iv in self.pl.interventions() if iv["status"] == "open"]
@@ -718,7 +821,12 @@ class Controller:
                 ],
                 "ready": oid in ready,
                 "generation": int(gs.get("generation") or 1),
+                "parents": [],
             }
+        for alias, owner in out.items():
+            for child in owner["children"]:
+                if child in out:
+                    out[child]["parents"].append(alias)
         return out
 
     # -- the loop --------------------------------------------------------------------------
@@ -728,14 +836,15 @@ class Controller:
         accepted it); pim replays an accepted one without a second write."""
         out = []
         for pf in sorted((self.run.path / "attempts").glob("*/pending.json")):
-            if (pf.parent / "ack.json").is_file():
-                continue
-            pending = json.loads(pf.read_text(encoding="utf-8"))
-            try:
-                out.append(_send(self.pl, pending))
-            except MomoError as e:  # superseded meanwhile: record the refusal, keep going
-                T._write_json(pf.parent / "ack.json", {"refused": e.code, "message": e.message})
-                out.append({"attempt": pending["attempt"], "refused": e.code})
+            with self._lease_guard():
+                if (pf.parent / "ack.json").is_file():
+                    continue
+                pending = json.loads(pf.read_text(encoding="utf-8"))
+                try:
+                    out.append(_send(self.pl, pending))
+                except MomoError as e:  # superseded meanwhile: record the refusal, keep going
+                    T._write_json(pf.parent / "ack.json", {"refused": e.code, "message": e.message})
+                    out.append({"attempt": pending["attempt"], "refused": e.code})
         return out
 
     def run_loop(self, max_steps: int = 500) -> dict:
@@ -766,10 +875,13 @@ class Controller:
     def summary(self, settled: list | None = None) -> dict:
         st = self.state()
         done = all(o["closed"] for o in st.values())
-        ivs = [iv for iv in self._open()]
-        result = "completed" if done else ("blocked-human" if ivs or self.paused else "in-progress")
+        ivs, refusals = self._decision_state(st)
+        result = (
+            "completed" if done else ("blocked-human" if ivs or refusals or self.paused else "in-progress")
+        )
         return {
             "result": result,
+            **({"reason": "gate-rejected", "rejected_gates": refusals} if refusals else {}),
             "closed": sorted(a for a, o in st.items() if o["closed"]),
             "open": sorted(a for a, o in st.items() if not o["closed"]),
             "paused": dict(sorted(self.paused.items())),
@@ -818,18 +930,45 @@ class Controller:
         packet = _read(adir / "packet.json")
         if packet is None or packet.get("kind") != "agent":
             raise MomoError("unknown-attempt", f"no agent packet for attempt {attempt}", attempt=attempt)
+        # Verbs from one prompt share a token. Exclude duplicate workers for this attempt,
+        # including after a takeover, until a previous dispatch has stopped writing its files.
+        with contextlib.ExitStack() as locks:
+            try:
+                locks.enter_context(_exclusive_lock(adir, blocking=False))
+            except BlockingIOError as exc:
+                raise MomoError("controller-busy", f"attempt {attempt} is being dispatched") from exc
+            return self._dispatch_packet(attempt, adir, packet)
+
+    def _dispatch_packet(self, attempt: str, adir: Path, packet: dict) -> dict:
         self.beat("dispatch", attempt=attempt, owner=packet.get("owner"))
         pending = _read(adir / "pending.json")
         if pending is not None:
-            return {"result": "ok", "settled": True, **_send(self.pl, pending, owner=packet.get("owner"))}
+            with self._lease_guard():
+                return {"result": "ok", "settled": True, **_send(self.pl, pending, owner=packet.get("owner"))}
         reply = _read(adir / "result.json") if (adir / "result.json").is_file() else None
         if reply is None:
-            if self.worker is None:
-                raise MomoError("usage", "dispatch needs a worker")
-            reply = self.worker(packet)
-        ack = accept_reply(self.pl, attempt, reply, packet.get("owner"))
+            alias = packet.get("owner")
+            if not isinstance(alias, str):
+                raise MomoError("unknown-attempt", f"attempt {attempt} has no plan owner")
+            st = self.state()
+            self._require_ready(alias, st)
+            reply = self._worker_reply(packet)
+        with self._lease_guard():
+            ack = accept_reply(self.pl, attempt, reply, packet.get("owner"))
         self.beat("dispatched", attempt=attempt, owner=packet.get("owner"))
         return {"result": "ok", "owner": packet.get("owner"), **ack}
+
+    def _worker_reply(self, packet: dict) -> Any:
+        if self.worker is None:
+            raise MomoError("usage", "dispatch needs a worker")
+        self.beat()  # Refresh and fence immediately before handing off to the worker.
+        with self._keepalive():
+            return self.worker(packet)
+
+    def _deliver(self, attempt: str, packet: dict, owner: str | None) -> None:
+        reply = self._worker_reply(packet)
+        with self._lease_guard():
+            accept_reply(self.pl, attempt, reply, owner)
 
     def close_owner(self, alias: str) -> dict:
         """The guarded close requested by the controller agent: only an owner whose work and
@@ -842,16 +981,20 @@ class Controller:
         o = st[alias]
         if o["closed"]:
             return {"result": "ok", "owner": alias, "closed": True, "existing": True}
+        self._require_ready(alias, st)
         if o["open_children"]:
             raise MomoError("owner-not-finished", f"{alias} has open children {o['open_children']}")
-        if not o["children"]:
+        if not o["children"] and "decision-gate" not in o["props"]:
             inv = self._latest_work(alias, o)
             if inv is None or not inv["run_state"].get("success"):
                 raise MomoError("owner-not-finished", f"{alias}'s work has not succeeded")
-        if not self._gate(alias, o, "close"):
+        with self._lease_guard():
+            allowed = self._gate(alias, o, {"close"}, self._active_gates())
+        if not allowed:
             raise MomoError("decision-pending", self.paused[alias], owner=alias)
         self.beat("close", owner=alias)
-        self.pol.close(alias)
+        with self._lease_guard():
+            self.pol.close(alias)
         return {"result": "ok", "owner": alias, "closed": True}
 
     def step(self) -> dict:
@@ -860,11 +1003,14 @@ class Controller:
         if all(o["closed"] for o in st.values()):
             return {"kind": "completed"}
         order = sorted(st, key=lambda a: (bool(st[a]["children"]), a))
+        gates = self._active_gates()
         for alias in order:
             o = st[alias]
             if o["closed"] or not o["ready"] or alias in self.paused:
                 continue
-            if not o["children"]:
+            if not self._start_allowed(alias, st, gates):
+                continue
+            if not o["children"] and "decision-gate" not in o["props"]:
                 act = self._leaf(alias, o)
             elif not o["open_children"]:
                 act = self._finish(alias, o)
@@ -874,17 +1020,42 @@ class Controller:
                 return act
         return {"kind": "idle"}
 
-    def _gate(self, alias: str, o: dict, at: str) -> bool:
-        """True when every configured decision gate of the owner at this point is approved;
-        persists the request (before waiting) and pauses the owner otherwise."""
-        for g in self._gates(alias, at):
-            key = f"gate:{g['gate']}:{at}:{alias}:{o['generation']}:{self.pol.exec_mount()['name']}"
+    def _start_allowed(self, alias: str, st: dict, gates: list[dict]) -> bool:
+        """Check container start gates before their descendants' work can start."""
+        seen = set()
+
+        def allowed(owner: str) -> bool:
+            if owner in seen or st[owner]["closed"]:
+                return True
+            seen.add(owner)
+            for parent in st[owner]["parents"]:
+                if not allowed(parent):
+                    self.paused[owner] = self.paused[parent]
+                    return False
+            return self._gate(owner, st[owner], {"start", "plan"}, gates)
+
+        return allowed(alias)
+
+    def _require_ready(self, alias: str, st: dict) -> None:
+        if alias not in st or not st[alias]["ready"] or st[alias]["closed"]:
+            raise MomoError("owner-not-ready", f"{alias}: owner is not ready", owner=alias)
+        if not self._start_allowed(alias, st, self._active_gates(require_seal=True)):
+            raise MomoError("decision-pending", self.paused[alias], owner=alias)
+
+    def _gate(self, alias: str, o: dict, points: set[str], gates: list[dict]) -> bool:
+        """Persist the request before waiting and reuse its decision on resume."""
+        for g in gates:
+            if g["owner"] != alias or g["at"] not in points:
+                continue
+            at = g["at"]
+            mount = self.pol.exec_mount()
+            key = self._gate_key(g, o["generation"], mount["name"])
             iv = self.pl.raise_request(
                 key,
                 hook=GATE_HOOK,
                 generation=o["generation"],
                 reason=g["question"],
-                subject=self.pol.exec_mount()["digest"],
+                subject=mount["digest"],
                 options=g["options"],
                 title=f"Decision: {g['gate']} at {at} of {alias}",
                 owner=alias,
@@ -894,7 +1065,7 @@ class Controller:
             if iv["status"] == "open":
                 self.paused[alias] = f"waiting for decision {iv['request_id']}"
                 return False
-            if iv.get("action") != g["options"][0]:
+            if iv.get("action") != self._approval(g):
                 self.paused[alias] = f"decision {iv['request_id']} answered {iv.get('action')}"
                 return False
         return True
@@ -958,8 +1129,6 @@ class Controller:
     def _leaf(self, alias: str, o: dict) -> dict | None:
         inv = self._latest_work(alias, o)
         if inv is None:
-            if not self._gate(alias, o, "start"):
-                return {"kind": "progress", "owner": alias, "action": "paused", "reason": self.paused[alias]}
             self.beat("invoke", owner=alias)
             inv = self._work_invocation(alias, o)
         pid = o["props"].get("process") or WORK_PROCESS
@@ -970,7 +1139,7 @@ class Controller:
             issue = {
                 k: o["props"].get(k) for k in ("title", "description", "acceptance") if o["props"].get(k)
             }
-            Driver(self.pl, self.workspace, self.worker, alias).drive(
+            Driver(self.pl, self.workspace, self.worker, alias, deliver=self._deliver).drive(
                 pr,
                 params=lambda show: o["props"].get("params") or {},
                 extra={"owner": alias, "issue": {"alias": alias, **issue}},
@@ -1002,7 +1171,7 @@ class Controller:
                 continue
             pr = T.ProcRun(s["process"], inv["run"], self.pl._ns(s["process"]))
             self.beat("hook", owner=alias, hook=s["hook"], run=pr.run)
-            Driver(self.pl, self.workspace, self.worker, alias).drive(
+            Driver(self.pl, self.workspace, self.worker, alias, deliver=self._deliver).drive(
                 pr,
                 params=lambda show, s=s: self.pol.hook_params(s, show),
                 extra={"owner": alias, "hook": s["hook"], "params": {"run": s["params"], "task": {}}},
@@ -1016,7 +1185,7 @@ class Controller:
                 "hook": s["hook"],
                 "outcome": res["outcome"],
             }
-        if not self._gate(alias, o, "close"):
+        if not self._gate(alias, o, {"close"}, self._active_gates()):
             return {"kind": "progress", "owner": alias, "action": "paused", "reason": self.paused[alias]}
         if self.worker is None:  # the controller agent requests the guarded close (`graph close`)
             raise Deferred({"action": "close", "owner": alias})
@@ -1098,12 +1267,18 @@ def _controller_doc(run: G.Run) -> dict:
 
 
 def _write_controller_doc(run: G.Run, doc: dict) -> None:
+    """Replace the controller document while holding the run's controller lock."""
     L.atomic_write(run.path / CONTROLLER_FILE, (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode())
 
 
 def active_prompt(run: G.Run) -> dict | None:
     """The controller prompt that is still running (its acpx process is alive), if any."""
-    p = _controller_doc(run).get("prompt")
+    with _controller_lock(run):
+        return _active_prompt(_controller_doc(run))
+
+
+def _active_prompt(doc: dict) -> dict | None:
+    p = doc.get("prompt")
     return (
         p
         if p and p.get("exit") is None and _alive(p.get("pid")) and p.get("host") == platform.node()
@@ -1165,7 +1340,49 @@ def launch_controller(
     once (session names and acpx ids, prompt id, pid, heartbeat file); ``wait`` also waits for
     the controller's turn to end and reports the run's state. Never runs the decision loop."""
     run = pl.run
-    busy = active_prompt(run)
+    with _controller_lock(run):
+        proc, receipt, pdir = _launch_prompt(pl, sessions, workspace, timeout)
+    if not wait:
+        return {"result": "ok", "action": "launched", "receipt": receipt}
+    rc = proc.wait(timeout=timeout + 120)
+    receipt.update(exit=rc, ended_at=_now())
+    T._write_json(pdir / "receipt.json", receipt)
+    with _controller_lock(run):
+        doc = _controller_doc(run)
+        if (doc.get("prompt") or {}).get("prompt_id") == receipt["prompt_id"]:
+            doc["prompt"] = receipt
+            _write_controller_doc(run, doc)
+    view = observe(pl)
+    done = all(g["closed"] for g in view["graph"].values())
+    result = (
+        "completed"
+        if done
+        else "blocked-human"
+        if view["result"] == "blocked-human"
+        else "failed"
+        if rc
+        else "in-progress"
+    )
+    return {
+        "result": result,
+        "action": "waited",
+        "receipt": receipt,
+        "observe": view,
+        **(
+            {"reason": view["reason"], "rejected_gates": view["rejected_gates"]}
+            if "rejected_gates" in view
+            else {}
+        ),
+    }
+
+
+def _launch_prompt(
+    pl: P.Planner, sessions: Sessions, workspace: Path, timeout: int
+) -> tuple[subprocess.Popen, dict, Path]:
+    """Launch and register one prompt while the caller holds the controller lock."""
+    run = pl.run
+    doc = _controller_doc(run)
+    busy = _active_prompt(doc)
     if busy:
         raise MomoError(
             "controller-busy",
@@ -1173,7 +1390,6 @@ def launch_controller(
             **busy,
         )
     recs = {r: sessions.ensure(r) for r in ROLES}
-    doc = _controller_doc(run)
     n = len(doc.get("prompts") or []) + 1
     prompt_id = f"prompt-{n:03d}"
     pdir = run.path / "controller" / prompt_id
@@ -1208,38 +1424,19 @@ def launch_controller(
         "exit": None,
     }
     T._write_json(pdir / "receipt.json", receipt)
-    doc = _controller_doc(run)
     doc.update(prompt=receipt, prompts=[*(doc.get("prompts") or []), prompt_id], sessions=packet["sessions"])
     _write_controller_doc(run, doc)
-    if not wait:
-        return {"result": "ok", "action": "launched", "receipt": receipt}
-    rc = proc.wait(timeout=timeout + 120)
-    receipt.update(exit=rc, ended_at=_now())
-    T._write_json(pdir / "receipt.json", receipt)
-    doc = _controller_doc(run)
-    doc["prompt"] = receipt
-    _write_controller_doc(run, doc)
-    view = observe(pl)
-    done = all(g["closed"] for g in view["graph"].values())
-    result = (
-        "completed"
-        if done
-        else "blocked-human"
-        if view["interventions"]
-        else "failed"
-        if rc
-        else "in-progress"
-    )
-    return {"result": result, "action": "waited", "receipt": receipt, "observe": view}
+    return proc, receipt, pdir
 
 
 def finish_prompt(run: G.Run) -> None:
     """Record the exit of a controller prompt whose process has ended (best effort)."""
-    doc = _controller_doc(run)
-    p = doc.get("prompt")
-    if p and p.get("exit") is None and not _alive(p.get("pid")):
-        p["exit"] = "ended"
-        _write_controller_doc(run, doc)
+    with _controller_lock(run):
+        doc = _controller_doc(run)
+        p = doc.get("prompt")
+        if p and p.get("exit") is None and p.get("host") == platform.node() and not _alive(p.get("pid")):
+            p["exit"] = "ended"
+            _write_controller_doc(run, doc)
 
 
 # ------------------------------------------------------------------------- observer
@@ -1264,9 +1461,9 @@ def observe(pl: P.Planner, now: float | None = None) -> dict:
         or not ((lease or {}).get("host") != platform.node() or _alive((lease or {}).get("pid")))
     ):
         health = "lost"
-    elif now - beat <= SV.DEFAULTS["quiet_after"]:
+    elif now - beat <= 300.0:
         health = "healthy"
-    elif now - beat <= SV.DEFAULTS["stall_after"]:
+    elif now - beat <= 900.0:
         health = "quiet"
     else:
         health = "stalled"
@@ -1275,9 +1472,10 @@ def observe(pl: P.Planner, now: float | None = None) -> dict:
     c = Controller(pl, run.path, lambda p: None)
     st = c.state()
     sessions = {r: _read(run.path / "sessions" / f"{r}.json") for r in ROLES}
-    ivs = [iv for iv in pl.interventions() if iv["status"] == "open"]
+    ivs, refusals = c._decision_state(st)
     return {
-        "result": "blocked-human" if ivs else "ok",
+        "result": "blocked-human" if ivs or refusals else "ok",
+        **({"reason": "gate-rejected", "rejected_gates": refusals} if refusals else {}),
         "controller": {
             "health": health,
             "state": state,

@@ -2,9 +2,7 @@
 
 Use the [architecture decisions](architecture.md) for the design of Momotron and the [README](../README.md) for installation and CLI usage.
 
-For a YAML bundle, inspect `status`, then use `run` to advance. With the current adapter, carry out the returned packet, submit the result and run again. With acpx, call `run` again to collect a background result. The ledger records acceptance. Use `resume` after an interruption and reconcile uncertain effects before human recovery.
-
-YAML is the default backend. The optional PIM backend has its own installation, supported operations and freeze precautions. [PIM backend](pim-backend.md).
+Use `status` to inspect a graph plan, `run` to advance it and `resume` to reopen its run store. The [graph runtime guide](graph-runtime.md) covers controller sessions and operator decisions. The [PIM setup guide](pim-backend.md) covers binding installation and compatibility.
 
 ## Completed work and evidence
 

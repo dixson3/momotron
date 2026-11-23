@@ -19,7 +19,7 @@ from momotron_lib import graph_record as R
 from momotron_lib.errors import MomoError
 from test_graph_execute import DOCS_MAY, EPIC_ADR, Worker
 from test_graph_execute import _x as _xcli
-from test_graph_layout import no_leaked_owners  # noqa: F401 - owner hygiene
+from test_graph_layout import _owners, no_leaked_owners  # noqa: F401 - owner hygiene
 from test_graph_policy import policy
 
 pytestmark = pytest.mark.pim
@@ -39,11 +39,6 @@ class LeakyWorker(Worker):
             log = Path(packet["result_path"]).parent / "worker.log"
             log.write_text(f"worker used GITHUB_TOKEN {TOKEN}\n")
         return out
-
-
-def _owners() -> list[str]:
-    p = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, check=True)
-    return [ln for ln in p.stdout.splitlines() if "pim-owner" in ln and " serve " in ln]
 
 
 def _cli(tmp_path, pl, fake, verb, *args, env=None) -> tuple[int, Any]:
@@ -115,10 +110,11 @@ def test_a_published_run_moves_verifies_traces_and_restores(setup, workspace, tm
     checkout = tmp_path / "fresh checkout" / "plans copy" / pl.run.plan.name
     shutil.copytree(pl.run.plan.path, checkout, ignore=shutil.ignore_patterns("store"))
     moved = checkout / "runs" / pl.run.run_id
-    before = _owners()
+    scope = str(tmp_path.resolve())
+    before = _owners(scope)
     code, seen = _archive_cli(tmp_path, pl, "inspect", moved)
     assert code == 0 and seen["result"] == "ok" and seen["problems"] == [], seen
-    assert _owners() == before  # offline: no owner was started, the original store untouched
+    assert _owners(scope) == before  # offline: no owner was started, the original store untouched
     prov = seen["provenance"]
     assert prov["store"].startswith("offline:") and str(moved) in prov["store"]
     epics = {e["owner"]: e for e in prov["epics"]}
@@ -141,7 +137,7 @@ def test_a_published_run_moves_verifies_traces_and_restores(setup, workspace, tm
     assert code == 0, restored
     assert _strip(restored["provenance"]) == _strip(prov)
     assert restored["import"]["forked"] is True
-    assert _owners() == before  # the restored owner was stopped again
+    assert _owners(scope) == before  # the restored owner was stopped again
 
     # a missing (or altered) artifact in the copy fails verification, naming it
     ev = moved.parents[1] / adr["e2"]["evidence"]["path"]

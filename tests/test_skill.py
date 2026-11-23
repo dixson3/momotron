@@ -6,61 +6,38 @@ import shlex
 import pytest
 from conftest import ROOT, SKILL
 from momotron_lib.cli import build_parser
-from momotron_lib.yamlio import load_yaml_text
 
 pytestmark = pytest.mark.req("REQ-MOMO-011")
 DOCS = [SKILL / "SKILL.md", ROOT / "README.md"]
 
 
-def frontmatter(path):
-    text = path.read_text()
-    assert text.startswith("---\n")
-    return load_yaml_text(text.split("---\n", 2)[1], str(path))
-
-
 def test_skill_frontmatter_is_discoverable():
-    fm = frontmatter(SKILL / "SKILL.md")
-    assert fm["name"] == "momotron" and len(fm["description"]) <= 1024
-    assert "TRIGGER" in fm["description"]
+    frontmatter = (SKILL / "SKILL.md").read_text().split("---\n", 2)[1]
+    assert re.search(r"^name: momotron$", frontmatter, re.M)
+    description = frontmatter.split("description:", 1)[1].strip()
+    assert "TRIGGER" in description and len(description) <= 1024
 
 
 def test_skill_covers_the_lifecycle_and_uses_only_its_own_runtime():
     text = (SKILL / "SKILL.md").read_text()
-    for heading in (
-        "Start",
-        "Dispatch",
-        "Human",
-        "Review",
-        "Approve",
-        "Execute",
-        "Resume",
-        "Manual",
-        "Customize",
-    ):
-        assert re.search(rf"^## .*{heading}", text, re.M), heading
+    for heading in ("Plan and review", "Execute and resume", "Render and review"):
+        assert f"## {heading}" in text
+    for verb in ("graph plan-submit", "graph answer", "graph dispatch", "graph rerun"):
+        assert verb in text
+    assert "convert" not in text and "--engine yaml" not in text
     # thin: no hard-coded lifecycle sequence of planning node ids
     assert not re.search(r"planning/(scope|draft|investigate)/", text)
     assert "scripts/momotron.py" in text
     assert not re.search(r"\b(yf|bd|beads|yoshiko)\b", text, re.I)
 
 
-def test_role_prompts_exist_and_are_referenced():
-    text = (SKILL / "SKILL.md").read_text()
-    for role in ("worker", "controller", "reviewer"):
-        assert (SKILL / "agents" / f"{role}.md").is_file(), role
-        assert f"agents/{role}.md" in text, role
-    # lifecycle prompts live in the process bundles that own them, not at the skill root
-    for rel in (
-        "planning-scope/agents/scoper.md",
-        "planning-investigate/agents/investigator.md",
-        "planning-draft/agents/drafter.md",
-        "planning-revision/agents/reviser.md",
-        "planning-review/agents/red-team.md",
-        "planning-review/agents/reviser.md",
+def test_graph_role_prompts_are_bundled():
+    for process, role in (
+        ("plan-task", "worker"),
+        ("plan-controller", "controller"),
+        ("plan-validation", "reviewer"),
     ):
-        assert (SKILL / "processes" / rel).is_file(), rel
-    for gone in ("drafter", "reviser", "conformance-reviewer", "red-team-reviewer"):
-        assert not (SKILL / "agents" / f"{gone}.md").exists(), gone
+        assert (SKILL / "graph" / "processes" / process / "agents" / f"{role}.md").is_file(), role
 
 
 def _doc_commands():
@@ -87,7 +64,7 @@ def _doc_commands():
 def test_every_documented_command_parses():
     parser = build_parser()
     cmds = _doc_commands()
-    assert len(cmds) >= 20
+    assert len(cmds) >= 12
     bad = []
     for doc, cmd in cmds:
         try:
@@ -97,20 +74,9 @@ def test_every_documented_command_parses():
     assert not bad, bad
 
 
-def test_readme_documents_install_run_resume_customize_bind_limits():
+def test_readme_documents_graph_install_and_lifecycle():
     text = (ROOT / "README.md").read_text()
-    for needle in (
-        "npx skills add",
-        "uvx --from",
-        "## Running and resuming",
-        "## Customizing processes",
-        "## Target binding",
-        "## Limitations",
-        "`current`",
-        "`command`",
-        "`acpx`",
-        "MIT",
-    ):
+    for needle in ("skills add", "uv tool install", "momotron plan start", "momotron feedback import"):
         assert needle in text, needle
 
 

@@ -10,7 +10,6 @@ sent only after the replace (and fsync) returned.
 from __future__ import annotations
 
 import datetime as _dt
-import fcntl
 import hashlib
 import hmac
 import json
@@ -18,13 +17,13 @@ import os
 import re
 import secrets
 import threading
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .bundle import Bundle
 from .errors import MomoError
 from .ledger import atomic_write, now
-from .render import extract_comments, render, replace_comments
+from .render import COMMENTS_RE, extract_comments, page_lock, replace_comments
 
 MAX_BODY = 64 * 1024
 COMMENT_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
@@ -45,15 +44,20 @@ class ReviewServer(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 128  # socketserver's default of 5 resets bursts of concurrent reviewers
 
-    def __init__(self, bundle: Bundle, port: int = 0):
-        self.bundle = bundle
-        self.html_path = bundle.path / "plan.html"
+    def __init__(self, plan: Path, port: int = 0, *, render_page: Callable[[], object] | None = None):
+        self.root = plan.resolve()
+        self.html_path = self.root / "plan.html"
         if self.html_path.is_symlink():
             raise MomoError("path-escape", "plan.html must be a regular file inside the bundle")
-        if not self.html_path.is_file():
-            render(bundle)
+        if render_page is not None:
+            # Upgrade older graph renders that did not expose comments.
+            if not self.html_path.is_file() or not COMMENTS_RE.search(
+                self.html_path.read_text(encoding="utf-8")
+            ):
+                render_page()
+        elif not self.html_path.is_file():
+            raise MomoError("no-html", "plan.html does not exist; run `momotron render`")
         self.token = secrets.token_urlsafe(32)
-        self.write_lock = threading.Lock()
         super().__init__(("127.0.0.1", port), Handler)
         self.port = self.server_address[1]
         self.allowed_hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
@@ -65,34 +69,29 @@ class ReviewServer(ThreadingHTTPServer):
 
     def save_comment(self, revision: int, comment: dict) -> tuple[int, dict]:
         """Atomically add one comment. Returns (http status, body)."""
-        with self.write_lock:
-            (self.bundle.path / "execution").mkdir(exist_ok=True)
-            lock_fd = os.open(self.bundle.path / "execution" / ".html.lock", os.O_RDWR | os.O_CREAT, 0o644)
-            try:
-                fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        try:
+            with page_lock(self.html_path):
                 if not os.access(self.html_path, os.W_OK):
                     return 403, {"error": "plan.html is read-only on disk; the comment was NOT saved"}
                 text = self.html_path.read_text(encoding="utf-8")
                 doc = extract_comments(text)
-                if any(c["id"] == comment["id"] for c in doc["comments"]):
-                    return 200, {"comments": doc, "idempotent": True}
+                for saved in doc["comments"]:
+                    if saved["id"] != comment["id"]:
+                        continue
+                    if all(saved.get(key) == comment[key] for key in ("target", "author", "text")):
+                        return 200, {"comments": doc, "idempotent": True}
+                    return 409, {"error": "comment ID already exists with different content"}
                 if revision != doc["revision"]:
                     return 409, {"error": "stale revision", "revision": doc["revision"], "comments": doc}
-                comment = dict(comment, created_at=now())
-                doc = {
-                    "revision": doc["revision"] + 1,
-                    "comments": [{k: v for k, v in c.items() if k != "orphaned"} for c in doc["comments"]]
-                    + [comment],
-                }
+                doc["revision"] += 1
+                doc["comments"].append(dict(comment, created_at=now()))
                 new_text = replace_comments(text, doc)
-                try:
-                    atomic_write(self.html_path, new_text.encode("utf-8"))
-                except OSError as e:
-                    return 500, {"error": f"disk write failed; the comment was NOT saved: {e}"}
+                atomic_write(self.html_path, new_text.encode("utf-8"))
                 return 200, {"comments": doc}
-            finally:
-                fcntl.flock(lock_fd, fcntl.LOCK_UN)
-                os.close(lock_fd)
+        except OSError as e:
+            return 500, {"error": f"disk write failed; the comment was NOT saved: {e}"}
+        except MomoError as e:
+            return 500, {"error": f"the comment was NOT saved: {e.message}"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -145,12 +144,12 @@ class Handler(BaseHTTPRequestHandler):
         rel = Path(path.lstrip("/"))
         if ".." in rel.parts or not path.strip("/"):
             return self._json(404, {"error": "not found"})
-        target = self.review_server.bundle.path / rel
+        root = self.review_server.root
+        target = root / rel
         try:
             resolved = target.resolve(strict=True)
         except (FileNotFoundError, RuntimeError):
             return self._json(404, {"error": "not found"})
-        root = self.review_server.bundle.path
         if root not in resolved.parents or not resolved.is_file() or "execution" == rel.parts[0]:
             return self._json(404, {"error": "not found"})
         return self._send(200, resolved.read_bytes(), TYPES.get(resolved.suffix, "application/octet-stream"))
@@ -200,30 +199,34 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(status, data)
 
 
-def start(bundle: Bundle, port: int = 0) -> tuple[ReviewServer, threading.Thread]:
-    srv = ReviewServer(bundle, port)
+def start(
+    plan: Path, port: int = 0, *, render_page: Callable[[], object] | None = None
+) -> tuple[ReviewServer, threading.Thread]:
+    srv = ReviewServer(plan, port, render_page=render_page)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     return srv, t
 
 
-def import_feedback(bundle: Bundle) -> dict:
-    """Snapshot embedded comments into reviews/ (REQ-MOMO-010.e). Never edits plan.yaml."""
-    html_path = bundle.path / "plan.html"
+def import_feedback(root: Path) -> dict:
+    """Snapshot embedded comments and their rendered provenance into reviews/."""
+    html_path = root / "plan.html"
     if not html_path.is_file():
         raise MomoError("no-html", "plan.html does not exist; run `momotron render`")
     raw = html_path.read_bytes()
-    doc = extract_comments(raw.decode("utf-8"))
+    text = raw.decode("utf-8")
+    doc = extract_comments(text)
     digest = hashlib.sha256(raw).hexdigest()
+    rendered_revision = re.search(r'<meta name="momotron-revision" content="([0-9a-f]{64})">', text)
     stamp = _dt.datetime.now(_dt.UTC).strftime("%Y%m%dT%H%M%SZ")
-    base = bundle.path / "reviews" / f"feedback-{stamp}"
+    base = root / "reviews" / f"feedback-{stamp}-{secrets.token_hex(16)}"
     snap = {
         "type": "Feedback",
         "okf_spec": "MOMOTRON-PLAN",
         "html": "plan.html",
         "html_sha256": digest,
         "comments_revision": doc["revision"],
-        "definition_digest": bundle.definition_digest(),
+        "definition_digest": rendered_revision[1] if rendered_revision else None,
         "comment_ids": [c["id"] for c in doc["comments"]],
         "comments": doc["comments"],
         "imported_at": now(),
@@ -245,9 +248,8 @@ def import_feedback(bundle: Bundle) -> dict:
         body = c["text"].replace("\n", "\n  > ")
         lines.append(f"- `{c['id']}` on `{c['target']}` by {c['author']}:\n  > {body}")
     atomic_write(base.with_suffix(".md"), ("\n".join(lines) + "\n").encode())
-    bundle.log(f"imported {len(doc['comments'])} HTML comment(s) into reviews/{base.name}")
     return {
-        "snapshot": str(base.with_suffix(".json").relative_to(bundle.path)),
+        "snapshot": str(base.with_suffix(".json").relative_to(root)),
         "comments": len(doc["comments"]),
         "html_sha256": digest,
     }

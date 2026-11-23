@@ -1,8 +1,7 @@
 """`momotron pim …`: the optional PIM EDN backend (edn-native-pim P7).
 
-Every action except ``binding`` and ``convert`` needs ``backend: "pim"`` (project/user config or
-``--set backend=pim``) and the ``pim`` Python binding (see docs/pim-backend.md). The default
-YAML verbs are unaffected by this module.
+Every action except ``binding`` needs ``backend: "pim"`` (project/user config or
+``--set backend=pim``) and the ``pim`` Python binding (see docs/pim-backend.md).
 """
 
 from __future__ import annotations
@@ -16,7 +15,6 @@ from .errors import MomoError
 
 ACTIONS = (
     "binding",
-    "convert",
     "validate",
     "init",
     "ready",
@@ -36,10 +34,10 @@ def _args(p):
     p.add_argument(
         "target",
         nargs="?",
-        help="binding: a PIM checkout (omit to report the configured binding); convert/validate: a "
-        "file; init: a plan .edn; others: a PIM workspace",
+        help="binding: a PIM checkout (omit to report the configured binding); validate/init: a "
+        "plan .edn; others: a PIM workspace",
     )
-    p.add_argument("--out", help="convert: output .edn; init: workspace directory")
+    p.add_argument("--out", help="init: workspace directory")
     p.add_argument(
         "--process-dir",
         action="append",
@@ -80,23 +78,6 @@ def _pairs(items: list[str], flag: str) -> dict[str, str]:
     return out
 
 
-def _convert(args) -> dict:
-    from . import pim_convert as C
-    from .schema import validate_plan, validate_process
-    from .yamlio import load_yaml
-
-    src = Path(args.target)
-    raw = load_yaml(src)
-    if isinstance(raw, dict) and raw.get("type") == "Process":
-        text, gaps, notes = C.process_to_edn(validate_process(raw, str(src)))
-    else:
-        text, gaps, notes = C.plan_to_edn(validate_plan(raw, str(src)))
-    C.require_no_gaps(gaps, str(src))
-    out = Path(args.out) if args.out else src.with_suffix(".edn")
-    out.write_text(text, encoding="utf-8")
-    return {"result": "ok", "out": str(out), "notes": notes}
-
-
 def _binding(args) -> dict:
     """Locate, or build from a local PIM checkout, the `pim` binding (nothing is published)."""
     from . import pim_backend as PB
@@ -126,14 +107,12 @@ def _binding(args) -> dict:
 
 @command(
     "pim",
-    "optional PIM EDN backend: binding, convert, validate, init, ready, next, submit, run, status, freeze, provenance",
+    "optional PIM EDN backend: binding, validate, init, ready, next, submit, run, status, freeze, provenance, takeover",
     _args,
 )
 def cmd_pim(args):
     if args.action != "binding" and not args.target:
         raise MomoError("usage", f"pim {args.action} needs a target")
-    if args.action == "convert":
-        return _convert(args)
     if args.action == "binding":
         return _binding(args)
     cfg = load_config(args)

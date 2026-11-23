@@ -50,7 +50,10 @@ def test_resume_mid_run_in_document_mode_keeps_ids(pim_binding, tmp_path):
     out = again.next_work("momotron")
     assert out["resumed"] is True
     assert (out["attempt"], out["packet"]["pim_attempt"], out["packet"]["run"]) == (
-        held["attempt"], held["packet"]["pim_attempt"], run_id)
+        held["attempt"],
+        held["packet"]["pim_attempt"],
+        run_id,
+    )
     handle(again, w, out)
     done = again.run(w, claimant="momotron")
     assert done["result"] == "completed"
@@ -106,7 +109,7 @@ def test_crash_after_plan_decision_is_finished_on_resume(pim_binding, tmp_path):
     plan = tmp_path / "p.edn"
     plan.write_text(
         '(pim {:format :pim/document :version 1 :role :definition :id "p"}\n'
-        '  (namespace p {:app issue}\n'
+        "  (namespace p {:app issue}\n"
         '    (issue only {:title "only" :status :open :executor {:kind :agent :role "worker"}})))\n'
     )
     ws = PB.Workspace.create(plan, tmp_path / "ws")
@@ -127,10 +130,10 @@ def test_invocation_and_cross_run_provenance_are_distinct(pim_binding, tmp_path)
     plan = tmp_path / "two.edn"
     plan.write_text(
         '(pim {:format :pim/document :version 1 :role :definition :id "two"}\n'
-        '  (namespace two {:app issue}\n'
+        "  (namespace two {:app issue}\n"
         '    (issue first {:title "first" :status :open :process "research" :params {:question "q1"}})\n'
         '    (issue second {:title "second" :status :open :process "research" :params {:question "q2"}})\n'
-        '    (depends-on second-needs-first second first)))\n'
+        "    (depends-on second-needs-first second first)))\n"
     )
     w = Worker()
     ws = PB.Workspace.create(plan, tmp_path / "ws", process_dirs={"research": RESEARCH})
@@ -143,8 +146,14 @@ def test_invocation_and_cross_run_provenance_are_distinct(pim_binding, tmp_path)
     occ1 = {o["occurrence"] for o in ws.run_show("research", r1["id"])["occurrences"]}
     occ2 = {o["occurrence"] for o in ws.run_show("research", r2["id"])["occurrences"]}
     assert occ1.isdisjoint(occ2)
-    assert w.seen[:6] == ["first/retrieve", "first/assess", "first/synthesize", "first/critique",
-                          "first/package", "second/retrieve"]
+    assert w.seen[:6] == [
+        "first/retrieve",
+        "first/assess",
+        "first/synthesize",
+        "first/critique",
+        "first/package",
+        "second/retrieve",
+    ]
     q = [p["node"]["params"]["question"] for p in w.packets if p["node"]["id"].endswith("/retrieve")]
     assert q == ["q1", "q2"]
 
@@ -153,10 +162,10 @@ def test_invocation_and_cross_run_provenance_are_distinct(pim_binding, tmp_path)
 
 BAD_PROCESS = (
     '(pim {:format :pim/document :version 1 :role :definition :id "bad"}\n'
-    '  (namespace bad {:app process}\n'
+    "  (namespace bad {:app process}\n"
     '    (process bad {:title "bad"}\n'
     '      (start s) (task a {:executor {:kind :agent :role "worker"}}) (end e)\n'
-    '      (sequence-flow f1 s a) (sequence-flow f2 a a) (sequence-flow f3 a e))))\n'
+    "      (sequence-flow f1 s a) (sequence-flow f2 a a) (sequence-flow f3 a e))))\n"
 )
 
 
@@ -234,13 +243,13 @@ def test_binding_site_precedence(monkeypatch, tmp_path):
 # ------------------------------------------------------------------- configuration and CLI
 
 
-def test_backend_defaults_to_yaml_and_gates_the_pim_verbs(run_cli, tmp_path):
+def test_edn_workspace_commands_require_explicit_backend(run_cli, tmp_path):
     from momotron_lib import config as cfgmod
 
     proj = tmp_path / "proj"
     proj.mkdir()
     cfg = cfgmod.resolve(proj)
-    assert cfg.values["backend"] == "yaml" and cfg.provenance["backend"] == "builtin"
+    assert "backend" not in cfg.values
     code, out = run_cli("pim", "validate", PLAN_EDN, "--project", proj)
     assert code == 2 and out["error"]["code"] == "backend-disabled"
     with pytest.raises(MomoError):
@@ -254,8 +263,8 @@ def test_cli_drives_a_workspace(pim_binding, run_cli, tmp_path):
     code, out = run_cli("pim", "validate", PLAN_EDN, *on)
     assert code == 0 and out["valid"] and out["app"] == "issue"
     ws = tmp_path / "ws"
-    code, out = run_cli("pim", "init", PLAN_EDN, "--out", ws, *on)
-    assert code == 0 and out["ready"] == ["research"]  # research resolved through config (catalog)
+    code, out = run_cli("pim", "init", PLAN_EDN, "--out", ws, "--process-dir", f"research={RESEARCH}", *on)
+    assert code == 0 and out["ready"] == ["research"]
     w = Worker()
     seen = set()
     for _ in range(20):  # one CLI session: next -> submit -> next, never passing --claimant
@@ -297,7 +306,7 @@ def test_script_executor_runs_in_momotron(pim_binding, tmp_path):
     )
     plan.write_text(
         '(pim {:format :pim/document :version 1 :role :definition :id "s"}\n'
-        '  (namespace s {:app issue}\n'
+        "  (namespace s {:app issue}\n"
         '    (issue build {:title "build" :status :open\n'
         '                  :executor {:kind :script :argv ["{python}" "{bundle}/plan-assets/build.py"]}\n'
         '                  :checks [{:name "made" :argv ["test" "-f" "{artifacts}/out.txt"]}]})))\n'
@@ -309,7 +318,10 @@ def test_script_executor_runs_in_momotron(pim_binding, tmp_path):
 
 @pytest.mark.parametrize(
     ("manifest", "needle"),
-    [(["not", "a", "manifest"], "returned list"), ({"contract": {"name": "x"}, "build": "abc"}, "build is str")],
+    [
+        (["not", "a", "manifest"], "returned list"),
+        ({"contract": {"name": "x"}, "build": "abc"}, "build is str"),
+    ],
     ids=["non-dict-manifest", "non-dict-build"],
 )
 def test_binding_info_reports_a_malformed_manifest_without_failing(monkeypatch, manifest, needle):

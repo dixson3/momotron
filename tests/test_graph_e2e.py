@@ -17,14 +17,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
-from helpers import approve_plan, make_bundle, make_project, plan_doc
-from momotron_lib import bundle as bmod
 from momotron_lib import graph_layout as G
 from test_graph_layout import ENTRY, _env, no_leaked_owners  # noqa: F401 - owner hygiene
 from test_graph_planning import FAST, SLOW, red_team, reviewer
 
-pytestmark = [pytest.mark.pim, pytest.mark.graph_default_gate]
+pytestmark = [pytest.mark.pim, pytest.mark.graph_default_gate, pytest.mark.req("REQ-MOMO-012")]
 
 PLAN = """(pim {:format :pim/document :version 1 :role :definition :id "svc"}
   (namespace work {:app issue}
@@ -141,7 +138,7 @@ def test_fresh_plans_use_the_graph_runtime_end_to_end(pim_binding, tmp_path, fak
     fail_docs = {"FAKE_GRAPH_HOOK_UPDATE": "e1:docs-sync"}  # e1's docs hook links a missing guide
     code, out = momo("run", "svc", "--workspace", ws,
                      env={**fail_docs, "FAKE_CONTROLLER_CRASH": "dispatch=after-submit:do:t1"})  # fmt: skip
-    assert code == 1 and out["receipt"]["exit"] == 70, out
+    assert code == 1 and out.get("receipt", {}).get("exit") == 70, out
     run_dir = next((project / ".momotron" / "plans" / "svc" / "runs").iterdir())
     t1_attempt = next(
         p.parent.name
@@ -215,54 +212,6 @@ def test_fresh_plans_use_the_graph_runtime_end_to_end(pim_binding, tmp_path, fak
     assert len(ctl) == 4 and len({p["session"] for p in ctl}) == 1  # one controller session, resumed
 
 
-def test_a_legacy_yaml_bundle_resumes_in_place_with_its_own_engine(tmp_path, monkeypatch):
-    """A project that pins plans_root (as the old `momotron init` wrote) with an interrupted YAML
-    bundle: normal `status` lists it as legacy/yaml; normal `resume` and `run` continue it in place."""
-    from helpers import write_json
-
-    proj = make_project(tmp_path, monkeypatch)
-    write_json(proj / ".momotron/config.json", {"schema_version": 1, "plans_root": "Momotron",
-                                                 "review_process": "test-review"})  # fmt: skip
-    agent = {"kind": "agent", "role": "worker"}
-    doc = plan_doc(steps=[{"id": "s1", "title": "one", "type": "task", "executor": agent},
-                          {"id": "s2", "title": "two", "type": "task", "executor": agent, "depends_on": ["s1"]}])  # fmt: skip
-    b, cfg = make_bundle(proj, doc, plan_id="current")
-    bmod.freeze(b, cfg)
-    approve_plan(b)
-    from test_graph_layout import _env as env_of
-
-    def momo(*args):
-        p = subprocess.run([sys.executable, str(ENTRY), *map(str, args), "--project", str(proj)],
-                           capture_output=True, text=True, env=env_of(tmp_path, None), cwd=str(proj), timeout=300)  # fmt: skip
-        return p.returncode, json.loads(p.stdout)
-
-    code, claimed = momo("claim", "current")  # an attempt is claimed, then the session stops
-    assert code == 0 and claimed["attempt"] == "product:s1#1", claimed
-    before = sorted(str(p.relative_to(proj)) for p in proj.rglob("*") if p.is_file())
-    code, st = momo("status")
-    assert code == 0 and st["default"]["engine"] == "yaml", st
-    assert [(p["plan"], p["engine"], p["legacy"]) for p in st["plans"]] == [("current", "yaml", True)]
-    code, st = momo("status", "current")
-    assert st["engine"] == "yaml" and st["plan_id"] == "current"
-    code, res = momo("resume", "current")
-    assert code in (0, 10, 11, 12), res
-    rev = json.loads((b.path / "execution" / "state.json").read_text())["revision"]
-    assert res["interrupted"] if "interrupted" in res else True
-    # the YAML engine's own recovery: the interrupted attempt is retried by the operator
-    code, rec = momo("recover", "current", "--attempt", claimed["attempt"], "--action", "retry",
-                     "--actor", "james", "--evidence", "the session stopped")  # fmt: skip
-    assert code == 0, rec
-    code, nxt = momo("run", "current")
-    assert nxt.get("engine") is None or nxt["engine"] == "yaml"
-    assert nxt["result"] in ("work-ready", "completed", "in-progress"), nxt
-    state = json.loads((b.path / "execution" / "state.json").read_text())
-    assert state["revision"] > rev  # the bundle advanced in place with the YAML engine
-    after = {str(p.relative_to(proj)) for p in proj.rglob("*") if p.is_file()}
-    assert set(before) <= after  # nothing moved or removed
-    assert not (proj / ".momotron" / "plans").exists()  # no graph plan was created
-    assert yaml.safe_load((b.path / "plan.yaml").read_text())["id"] == "current"
-
-
 def test_runs_without_the_pinned_controller_role_report_the_rerun_hint(pim_binding, tmp_path, monkeypatch):
     project = tmp_path / "old run project"
     project.mkdir()
@@ -282,28 +231,3 @@ def test_runs_without_the_pinned_controller_role_report_the_rerun_hint(pim_bindi
     code, out = momo("run", "old")
     assert code == 2 and out["error"]["code"] == "process-not-pinned"
     assert "graph rerun" in out["error"]["detail"]["hint"]
-
-
-def test_convert_a_yaml_bundle_with_a_loss_report_keeping_the_original(tmp_path, monkeypatch):
-    proj = make_project(tmp_path, monkeypatch)
-    doc = plan_doc(
-        steps=[
-            {"id": "s1", "title": "one", "type": "task", "executor": {"kind": "agent", "role": "worker"}},
-            {"id": "ok", "title": "approve", "type": "gate", "depends_on": ["s1"]},
-        ]
-    )
-    b, _ = make_bundle(proj, doc, plan_id="legacy")
-    before = {p: p.read_bytes() for p in b.path.rglob("*") if p.is_file()}
-    from test_graph_layout import _env as env_of
-
-    p = subprocess.run([sys.executable, str(ENTRY), "convert", "legacy", "--name", "converted", "--project", str(proj)],
-                       capture_output=True, text=True, env=env_of(tmp_path, None), cwd=str(proj), timeout=300)  # fmt: skip
-    out = json.loads(p.stdout)
-    if out.get("error", {}).get("code", "").startswith("pim-binding"):
-        pytest.skip("conversion validation needs the pim binding")
-    assert "source_sha256" in out, out
-    assert out["source_sha256"] == G.sha256_file(b.path / "plan.yaml")
-    assert [g["field"] for g in out["unsupported"]] == ["type"] and "gate" in out["unsupported"][0]["reason"]
-    target = proj / ".momotron" / "plans" / "converted"
-    assert (target / "plan.edn").is_file() and (target / "conversion.json").is_file()
-    assert {p: p.read_bytes() for p in b.path.rglob("*") if p.is_file()} == before  # original untouched

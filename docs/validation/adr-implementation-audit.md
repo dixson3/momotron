@@ -1,0 +1,77 @@
+# ADR implementation audit
+
+Baseline: `3cab27622a6b921b5a6d244be93379eb4bb710a2`. This report records the implementation before the follow-up changes. It covers all 11 decisions in [docs/architecture.md](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/docs/architecture.md) and the related [graph runtime](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/docs/graph-runtime.md) and [PIM backend](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/docs/pim-backend.md) documentation.
+
+## Default engine and verification
+
+Fresh projects and plans selected the graph engine. The `backend` setting still defaulted to `yaml`, a separate setting for the older `momotron pim` command family. Several ADRs continued to describe the YAML execution path without stating that scope. New graph plans used `.momotron/plans/<plan>/plan.edn`, required the native PIM binding to start planning, and pinned inputs under `runs/<id>/inputs/` with a manifest and one store per run. [Engine selection](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/engine.py#L37) · [Graph layout](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/graph_layout.py)
+
+The targeted ADR-001–010 test batches reported 75, 65, 102 and 138 passes. The three legacy PIM test files reported 54 passes. The slow installation, end-to-end and browser tests were inspected without running them. The installation and lifecycle scenarios explicitly selected `--engine yaml`. [Installation tests](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/tests/test_installation.py) · `tests/test_e2e.py` at the audited revision
+
+The graph-layout rerun reported **12 failed, 1 passed**. The binding loaded by those tests advertised `pim-plan-contract` compatibility `[2]`, and Momotron required `1` to appear in that list. The graph-tool test batch reported 8 failures and 11 setup errors. The reviewers encountered the same contract error there. Graph runtime and tool-step findings below rely on source inspection where the binding blocked verification. The test runs observed differing failure counts, and the audit did not establish why. [Capability check](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/graph_layout.py#L144) · [Layout tests](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/tests/test_graph_layout.py) · [Tool tests](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/tests/test_graph_tools.py)
+
+## Findings by ADR
+
+### ADR-001 · Traceability and evidence
+
+- Requirements are arguments to `req(...)`, so selecting a requirement ID directly with `pytest -m` selects no tests. The coverage check compares the IDs and matrix mappings with test declarations. The ADR’s linked files existed. [Marker registration](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/pyproject.toml#L46) · [Coverage check](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/tests/test_coverage.py)
+- One installation test runs the installed skill. The entry-point parity test compares the checkout entry script with the wheel. Relocation tests remove the original sources, and browser tests cover save, reload and re-render. Evidence for every handoff convention in the ADR was incomplete. [Installation](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/tests/test_installation.py#L128) · [Portability](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/tests/test_portability.py) · [Comments](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/tests/test_comments.py#L237) · [Handoff](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/tests/test_handoff.py)
+
+### ADR-002 · Skill tree and runtime
+
+- The skill and wheel package the same runtime resources, including the graph definitions and tool registry. The module resolves its adjacent packaged skill tree. Python and PyYAML cover YAML execution. Default graph planning also loads the native PIM binding. [Package configuration](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/pyproject.toml#L9) · [Resource lookup](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/__init__.py#L7) · [Binding load](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/engine.py#L106)
+
+### ADR-003 · Configuration and freeze
+
+- Configuration precedence, whole-entry process overrides, and tier reporting match the ADR. Relative process paths use the user configuration directory, the project root, or the calling directory for CLI overrides. Relative `plans_root` values use the project root. [Configuration](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/config.py#L170)
+- `Momotron/`, `closure.yaml`, and the definition digest over `plan.yaml`, `plan-assets/`, and `processes/` describe YAML bundles. The YAML closure and validation match those claims. It also freezes built-in roles and refuses a freeze after the definition is locked or while publication is pending. [YAML bundle](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/bundle.py#L448) · [Graph layout](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/graph_layout.py#L356)
+
+### ADR-004 · Execution graph
+
+- YAML process expansion, conditional routing, joins and bounded retries match the ADR. The disconnected-node check applies inside processes. Independent top-level plan steps are valid. [Graph validation](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/graph.py#L174)
+- A YAML plan-level `reject` leaves successor dependencies active because top-level edges carry no outcomes. Process gates with unconditional edges behave similarly. The designated review gate separately controls product approval. [Plan edges](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/graph.py#L427) · [Approval derivation](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/runner.py#L212)
+
+### ADR-005 · Durable attempts and decisions
+
+- The YAML runner persists claims before dispatch and validates decisions against scope, results, checks and budgets. Run status is computed and persisted. Directory `fsync` is best-effort. Receipts and gate records are nested within their owning attempts and nodes. [Ledger](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/ledger.py#L39) · [Runner](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/runner.py#L204)
+- Gate actor names are caller assertions screened by a short denylist. Gate decisions also require evidence. The first product gate decision can lock the definition digest as well as the first product claim. [Actor check](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/runner.py#L36) · [Gate resolution](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/runner.py#L1041)
+
+### ADR-006 · Planning and candidate identity
+
+- The documented staging, publication, revision and designated-gate workflow describes YAML. On the audited graph path, `plan start` ignored `--request`, `--request-file`, `--workflow`, `--revision-workflow`, `--max-rounds`, `--param`, `--authorize-review`, `--planning-binding`, and `--bind` without warning. [CLI routing](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/verbs_plan.py#L161) · [Graph planning entry point](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/engine.py#L135)
+- `freeze` reads the ledger without a read lock. Its publication lock does not serialize it with the first product claim. A library helper can record approval outside the designated gate and had only a test caller. Proportionate review is prompt policy. [Ledger read](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/ledger.py#L99) · [Freeze and approval helper](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/bundle.py#L543) · [Review policy tests](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/tests/test_review_policy.py)
+
+### ADR-007 · Adapter sessions
+
+- `command` substitutes placeholders inside individual argv elements without splitting those elements. In a persistent or bounded session group, a concurrent attempt fails with `session-busy`. Process start fingerprints apply to acpx receipts. The command resume probe checks liveness alone. [Adapters](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/adapters_ext.py#L55) · [Session policy](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/sessions.py#L250)
+
+### ADR-008 · Progress and supervision
+
+- Liveness, asserted progress and verified progress are separate. Silence can yield `quiet` between the quiet and stall thresholds. Longer silence without evidence of liveness yields `unknown`. [Progress](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/progress.py) · [Health calculation](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/supervisor.py#L136)
+- The advisor’s 120-second default timeout exceeds its 60-second lease. It checked expiry using the time captured before the backend call, so a slow call could apply a proposal after expiry if the fencing token had not changed. Concurrent passes could also reserve against the same prior call count, a limit already noted by the ADR. [Advisor](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/advisor.py#L302)
+
+### ADR-009 · Trial accounting
+
+- Trial prompt reservations, time intervals, child-decision records and repair limits exist. The code can store `cost_total`, but status and manifests omit it, and the reserve path requires cost telemetry without comparing the total with the monetary limit. The evaluator owns child-gate application and suspension. [Trial accounting](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/trial.py#L124) · [Status and manifest](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/trial.py#L362)
+
+### ADR-010 · Rendering and comments
+
+- YAML diagrams provide canonical node identities and keyboard-accessible node details. Edges carry endpoint attributes for rendering state and lack canonical IDs, keyboard focus and comment targets. The graph renderer writes a plain HTML table using `write_text`. [Diagram overlays](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/diagrams.py#L283) · [Graph renderer](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/engine.py#L196)
+- YAML render can overwrite a concurrent comment save. It reads embedded comments before replacing the page without taking the `.html.lock` used by `serve`. Duplicate comment IDs are accepted without comparing contents. Feedback snapshot names can collide within the same second. [Render replacement](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/render.py#L513) · [Comment save and feedback import](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/serve.py)
+
+### ADR-011 · PIM and graph execution
+
+- Most legacy `momotron pim` claims match the code, including frontier checks, canonical submission contracts, takeover behavior, and per-instance freeze. `pim convert` refuses unsupported input without writing a partial document. The separate graph conversion command can record gaps in `conversion.json`. [Legacy backend](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/pim_backend.py) · [Legacy converter](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/pim_convert.py#L279) · [Graph conversion guide](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/docs/graph-runtime.md#L37)
+- The graph runtime was already the default. It provides planning, review and approval, acpx sessions, and controller observation on PIM. The ADR’s YAML-only feature list applies to the legacy PIM command family. The graph guide also retained wording that described the default switch as pending. [Legacy backend guide](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/docs/pim-backend.md#L13) · [Graph runtime guide](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/docs/graph-runtime.md#L8)
+- Source inspection confirmed per-run stores, pinned inputs, pre-claim tool checks and digest-bearing outcome submission. The ADR omits sealed completion guards, graph execution roles and leases, crash settlement, and record publishing and restoration. The guide’s reserved-process and bundled-tool lists also lag the seven process IDs and five tool entries in code. [Runtime layout](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/graph_layout.py#L90) · [Execution](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/scripts/momotron_lib/graph_execute.py) · [Registry](https://github.com/dixson3/momotron/blob/3cab27622a6b921b5a6d244be93379eb4bb710a2/skills/momotron/tools/registry.json)
+
+## Follow-up requested after the audit
+
+- Accept PIM plan-contract version 3.
+- Stop downstream plan work after a plan-level rejection.
+- Drop the YAML execution engine. Preserve conversion of existing bundles as the migration path, per the implementation assumption communicated at kickoff.
+- Remove trial cost reporting.
+- Fix the render and comment-save race.
+- Fix advisor lease expiry handling.
+
+These are follow-up work items. Refer to the implementation changes and their test results for resolution status.

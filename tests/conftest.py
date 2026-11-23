@@ -200,9 +200,13 @@ def setup(pim_binding, tmp_path):
 @pytest.fixture
 def fake_acpx(tmp_path):
     """The fake acpx (tests/fixtures/fake_acpx_graph.py) in a bin dir, with its log and db."""
-    from test_adapters import make_exe
-
     bin_dir = tmp_path / "bin"
-    make_exe(bin_dir, "acpx", Path(__file__).parent / "fixtures" / "fake_acpx_graph.py")
+    bin_dir.mkdir()
+    executable = bin_dir / "acpx"
+    target = Path(__file__).parent / "fixtures" / "fake_acpx_graph.py"
+    executable.write_text(
+        f"#!{sys.executable}\nimport runpy\nrunpy.run_path({str(target)!r}, run_name='__main__')\n"
+    )
+    executable.chmod(0o755)
     log = tmp_path / "acpx.log"
     return {"bin": bin_dir, "log": log, "db": Path(str(log) + ".db.json")}

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["pyyaml>=6.0"]
+# dependencies = []
 # ///
 """momotron entry script — run with `uv run <skill>/scripts/momotron.py`."""
 import sys

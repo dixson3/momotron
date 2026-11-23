@@ -4,10 +4,12 @@ import json
 import os
 import shutil
 import subprocess
+import tarfile
+import zipfile
+from pathlib import Path
 
 import pytest
 from conftest import ROOT, SKILL, Momo, record_evidence
-from momotron_lib import diagram_backend
 
 pytestmark = [pytest.mark.slow]
 SKILLS_CLI = "skills@1.8.1"
@@ -27,8 +29,6 @@ def clean_env(home, xdg):
         DISABLE_TELEMETRY="1",
         npm_config_cache=npm_cache,
         UV_CACHE_DIR=os.environ.get("UV_CACHE_DIR", str(os.path.expanduser("~/.cache/uv"))),
-        # Renderer dependencies are build-machine tools, not source-checkout assets.
-        MOMOTRON_DIAGRAM_CACHE=str(diagram_backend._cache().parent),
     )
     return env
 
@@ -87,30 +87,13 @@ def test_installed_tree_is_complete_and_independent(installed):
     for rel in (
         "SKILL.md",
         "scripts/momotron.py",
-        "scripts/momotron_lib/runner.py",
-        "scripts/momotron_lib/diagram_backend.py",
-        "scripts/momotron_lib/diagram_sources.py",
-        "scripts/momotron_lib/diagram_views.py",
-        "scripts/momotron_lib/diagrams.py",
-        "references/diagrams.md",
-        "agents/worker.md",
-        "processes/planning-review/process.yaml",
-        "processes/research/scripts/check_citations.py",
-        "assets/render.js",
-        "templates/plan/context.md",
-        "schemas/plan.schema.json",
-        "agents/reviewer.md",
-        "scripts/momotron_lib/planning.py",
+        "scripts/momotron_lib/graph_execute.py",
+        "scripts/momotron_lib/graph_layout.py",
+        "scripts/momotron_lib/graph_planning.py",
         "scripts/momotron_lib/verbs_plan.py",
-        "processes/planning/process.yaml",
-        "processes/planning-revision/agents/reviser.md",
-        "processes/planning-draft/agents/drafter.md",
-        "processes/planning-scope/agents/scoper.md",
-        "processes/planning-investigate/agents/investigator.md",
-        "processes/planning-review-handoff/process.yaml",
-        "processes/planning-with-research/process.yaml",
-        "examples/planning-assessed/process.yaml",
-        "examples/planning-draft/process.yaml",
+        "assets/render.js",
+        "schemas/config.schema.json",
+        "examples/graph-plan/plan.edn",
         "tools/registry.json",
         "tools/scripts/adr_index_check.py",
         "tools/scripts/index_entry.py",
@@ -119,49 +102,27 @@ def test_installed_tree_is_complete_and_independent(installed):
         "graph/processes/plan-task/process.edn",
     ):
         assert (dest / rel).is_file(), rel
+    assert not list(dest.rglob("*.yaml"))
+    assert not list(dest.rglob("*.yml"))
     assert not [p for p in dest.rglob("*") if p.is_symlink()]
     for f in dest.rglob("*.py"):
         assert str(ROOT) not in f.read_text()
 
 
 @pytest.mark.req("REQ-MOMO-012")
-def test_installed_copy_runs_a_plan_without_the_checkout(installed):
+def test_installed_copy_creates_a_graph_plan_without_the_checkout(installed):
     dest, proj, env = installed["dest"], installed["proj"], installed["env"]
     env = dict(env, PATH=":".join(p for p in env["PATH"].split(":") if str(ROOT) not in p))
     momo = Momo(dest / "scripts" / "momotron.py", proj, env)
     _, out = momo("version", expect=0)
     assert out["skill_root"] == str(dest)
-    momo("init", "--engine", "yaml", expect=0)
-    momo("new", "inst", "--title", "Installed", "--objective", "prove the installed copy", expect=0)
-    plan = proj / "Momotron/inst/plan.yaml"
-    import yaml
-
-    doc = yaml.safe_load(plan.read_text())
-    doc["steps"] = [
-        {
-            "id": "r",
-            "title": "research",
-            "type": "process",
-            "process": "research",
-            "params": {"question": "q"},
-        }
-    ]
-    plan.write_text(yaml.safe_dump(doc))
-    _, out = momo("freeze", "inst", expect=0)
-    assert out["processes"] == ["planning-review", "research"]
-    closure = yaml.safe_load((proj / "Momotron/inst/processes/closure.yaml").read_text())
-    assert closure["processes"]["research"]["source"]["origin"] == "catalog:research"
-    momo("validate", "inst", expect=0)
-    momo("render", "inst", expect=0)
-    # planning runs from the installed catalog alone (frozen into the bundle's planning/workflow/)
-    code, out = momo(
-        "plan", "start", "boot", "--objective", "plan from the installed copy", "--actor", "alice"
-    )
-    assert code == 0 and out["phase"] == "planning", out
-    code, out = momo("run", "boot")
-    assert code == 10 and out["node"] == "planning/scope/capture", out
-    wf = yaml.safe_load((proj / "Momotron/boot/planning/workflow/closure.yaml").read_text())
-    assert wf["processes"]["planning"]["source"]["origin"] == "catalog:planning"
+    momo("init", expect=0)
+    _, out = momo("new", "inst", "--title", "Installed", "--objective", "prove the installed copy", expect=0)
+    plan = proj / ".momotron/plans/inst/plan.edn"
+    assert Path(out["plan_file"]) == plan
+    assert ':id "inst"' in plan.read_text()
+    _, out = momo("status", "inst", expect=0)
+    assert out["engine"] == "graph"
 
 
 @pytest.mark.req("REQ-MOMO-012")
@@ -171,16 +132,15 @@ def test_uvx_and_uv_run_parity(tmp_path):
     proj = tmp_path / "proj"
     proj.mkdir()
     run_uv = Momo(SKILL / "scripts" / "momotron.py", proj, env)
-    run_uv("init", "--engine", "yaml", expect=0)
+    run_uv("init", expect=0)
     run_uv("new", "par", "--title", "Parity", "--objective", "same bytes", expect=0)
-    run_uv("freeze", "par", expect=0)
     outs = {}
     for label, cmd in (
         ("uv", ["uv", "run", "--no-project", "--quiet", str(SKILL / "scripts/momotron.py")]),
         ("uvx", ["uvx", "--quiet", "--no-cache", "--from", str(ROOT), "momotron"]),
     ):
         res = {}
-        for args in (["version"], ["validate", "par"], ["status", "par"], ["config"]):
+        for args in (["version"], ["status", "par"], ["config"]):
             p = subprocess.run(cmd + args, cwd=proj, env=env, capture_output=True, text=True, timeout=600)
             assert p.returncode == 0, (label, args, p.stderr)
             d = json.loads(p.stdout)
@@ -188,10 +148,10 @@ def test_uvx_and_uv_run_parity(tmp_path):
             res[args[0]] = d
         outs[label] = res
     assert outs["uv"] == outs["uvx"]
-    # the uvx-built wheel carries the planning catalog: start planning through it, no checkout paths
+    # The wheel includes the EDN template used to create new plans.
     uvx = ["uvx", "--quiet", "--no-cache", "--from", str(ROOT), "momotron"]
     p = subprocess.run(
-        [*uvx, "plan", "start", "wheel", "--objective", "via the wheel", "--actor", "alice"],
+        [*uvx, "new", "wheel", "--objective", "via the wheel"],
         cwd=proj,
         env=env,
         capture_output=True,
@@ -199,10 +159,31 @@ def test_uvx_and_uv_run_parity(tmp_path):
         timeout=600,
     )
     assert p.returncode == 0, p.stdout + p.stderr
-    p = subprocess.run(
-        [*uvx, "next", "wheel"], cwd=proj, env=env, capture_output=True, text=True, timeout=600
-    )
-    nxt = json.loads(p.stdout)
-    assert nxt["node"] == "planning/scope/capture" and "/_skill/" not in json.dumps(nxt["packet"]["role"])
-    assert nxt["packet"]["role"]["text"].startswith("# Request capture")
+    out = json.loads(p.stdout)
+    assert out["engine"] == "graph"
+    assert ':id "wheel"' in Path(out["plan_file"]).read_text()
     record_evidence("uvx-parity", {"commands": list(outs["uv"]), "identical": True, "wheel_planning": True})
+
+
+@pytest.mark.req("REQ-MOMO-002")
+def test_source_and_wheel_ship_only_graph_runtime(tmp_path):
+    proc = subprocess.run(
+        ["uv", "build", "--out-dir", str(tmp_path)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    with tarfile.open(next(tmp_path.glob("*.tar.gz"))) as source:
+        source_paths = source.getnames()
+    with zipfile.ZipFile(next(tmp_path.glob("*.whl"))) as wheel:
+        wheel_paths = wheel.namelist()
+        metadata = wheel.read(next(p for p in wheel_paths if p.endswith("/METADATA")))
+    assert "momotron_lib/cli.py" in wheel_paths
+    assert "momotron_lib/_skill/examples/graph-plan/plan.edn" in wheel_paths
+    assert not any(
+        p.endswith((".yaml", ".yml", "/yamlio.py", "/pim_convert.py")) for p in source_paths + wheel_paths
+    )
+    assert not any("/Momotron/" in p for p in source_paths)
+    assert b"pyyaml" not in metadata.lower()

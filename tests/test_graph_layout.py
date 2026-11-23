@@ -1,6 +1,7 @@
 # Copyright (c) 2026 James Dixson (dixson3). MIT License.
 """momotron-graph-runtime `layout`: portable plan directories, one store per run, the capability
-gate. Every test uses the real installed pim binding (only `capabilities` is ever replaced)."""
+gate. Layout integration tests use the real installed pim binding (only `capabilities` is ever
+replaced)."""
 
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from momotron_lib import graph_layout as G
 from momotron_lib.errors import MomoError
 from pim_helpers import PLAN_EDN, RESEARCH
 
-pytestmark = pytest.mark.pim
+pytestmark = [pytest.mark.pim, pytest.mark.req("REQ-MOMO-004")]
 
 ENTRY = SKILL / "scripts" / "momotron.py"
 BAD_PLAN = '(pim {:format :pim/document :version 1 :role :definition :id "bad"}\n  (namespace work {:app issue}\n    (issue a {:title "A"})\n    (depends-on d1 a missing)))\n'
@@ -227,14 +228,30 @@ def test_an_invalid_plan_is_rejected_with_diagnostics_and_creates_no_run(pim_bin
 # ------------------------------------------ clause: unsupported capabilities, before any run
 
 
+@pytest.mark.parametrize("version", [2, 3])
+def test_supported_contract_is_accepted_only_when_advertised(version):
+    manifest = {
+        "contract": {"name": "pim-plan-contract", "version": version, "compatible": [version]},
+        "capabilities": {name: {"version": v} for name, v in G.REQUIRED_CAPABILITIES.items()},
+    }
+    assert G.check_capabilities(manifest) == []
+
+    manifest["contract"]["version"] = 4
+    manifest["contract"]["compatible"] = [version, 4]
+    assert G.check_capabilities(manifest) == []
+
+    manifest["contract"]["compatible"] = [4]
+    assert [p["problem"] for p in G.check_capabilities(manifest)] == ["contract-unsupported"]
+
+
 def _degraded(manifest: dict, how: str) -> dict:
     m = json.loads(json.dumps(manifest))
     if how == "missing":
         del m["capabilities"]["invoke"]
     elif how == "downgraded":
         m["capabilities"]["guarded_close"]["version"] = 1
-    elif how == "other-contract":
-        m["contract"] = {"name": "pim-plan-contract", "version": 2, "compatible": [2]}
+    elif how == "contract-v4-only":
+        m["contract"] = {"name": "pim-plan-contract", "version": 4, "compatible": [4]}
     return m
 
 
@@ -244,8 +261,8 @@ def _degraded(manifest: dict, how: str) -> dict:
         ("missing", {"capability": "invoke", "required": 2, "observed": None, "problem": "missing"}),
         ("downgraded", {"capability": "guarded_close", "required": 2, "observed": 1, "problem": "too-old"}),
         (
-            "other-contract",
-            {"contract": "pim-plan-contract", "required": 1, "problem": "contract-unsupported"},
+            "contract-v4-only",
+            {"contract": "pim-plan-contract", "required": [2, 3], "problem": "contract-unsupported"},
         ),
     ],
 )
@@ -284,9 +301,11 @@ def test_resume_is_gated_before_the_store_is_opened(pim_binding, project, monkey
 
 
 def test_the_runtime_requirements_match_the_installed_release(pim_binding):
-    assert G.check_capabilities(pim_binding.capabilities()) == []
+    manifest = pim_binding.capabilities()
+    assert G.check_capabilities(manifest) == []
     req = [f"{k}@{v}" for k, v in G.REQUIRED_CAPABILITIES.items()]
-    assert pim_binding.require_contract(G.CONTRACT_VERSION, req)["sha256"]
+    version = max(set(manifest["contract"]["compatible"]).intersection(G.SUPPORTED_CONTRACT_VERSIONS))
+    assert pim_binding.require_contract(version, req)["sha256"] == manifest["sha256"]
 
 
 # ------------------------------------------------------- discovery, guidance, binding

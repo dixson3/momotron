@@ -63,7 +63,7 @@ ACTOR = "momotron"
 PLAN_MOUNT = "plan"
 
 CONTRACT_NAME = "pim-plan-contract"
-CONTRACT_VERSION = 1
+SUPPORTED_CONTRACT_VERSIONS = (2, 3)
 #: Capabilities this runtime uses, with the minimum version (ADR 0020: a capability's version
 #: only rises for additive changes, so a higher version still satisfies the requirement).
 REQUIRED_CAPABILITIES: dict[str, int] = {
@@ -143,11 +143,11 @@ def check_capabilities(manifest: dict) -> list[dict]:
     problems: list[dict] = []
     contract = manifest.get("contract") or {}
     compatible = contract.get("compatible") or ([contract["version"]] if "version" in contract else [])
-    if contract.get("name") != CONTRACT_NAME or CONTRACT_VERSION not in compatible:
+    if contract.get("name") != CONTRACT_NAME or not any(v in compatible for v in SUPPORTED_CONTRACT_VERSIONS):
         problems.append(
             {
                 "contract": CONTRACT_NAME,
-                "required": CONTRACT_VERSION,
+                "required": list(SUPPORTED_CONTRACT_VERSIONS),
                 "observed": {"name": contract.get("name"), "compatible": compatible},
                 "problem": "contract-unsupported",
             }
@@ -198,7 +198,10 @@ def require_capabilities(pim: Any) -> dict:
             "pim-capabilities-unsupported",
             f"the installed pim does not support this runtime: {names}",
             missing=problems,
-            required={"contract": {CONTRACT_NAME: CONTRACT_VERSION}, "capabilities": REQUIRED_CAPABILITIES},
+            required={
+                "contract": {CONTRACT_NAME: list(SUPPORTED_CONTRACT_VERSIONS)},
+                "capabilities": REQUIRED_CAPABILITIES,
+            },
             manifest_sha256=summary["manifest_sha256"],
             source_revision=summary["source_revision"],
         )

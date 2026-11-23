@@ -4,11 +4,11 @@ The original bootstrap of the YAML runner passed 210 tests on uv-managed Python 
 
 ## Reproduce the checks
 
-Run from the repository root. Inspect pytest's skip summary for installation prerequisites.
+Run from the repository root with a PIM binding that supports the graph runtime. The original YAML lifecycle check is available in the bootstrap revision linked above.
 
 ```sh
-uv run --frozen pytest -q -rs tests/test_e2e.py::test_full_lifecycle tests/test_installation.py
+uv run --frozen pytest -q -rs tests/test_graph_e2e.py::test_fresh_plans_use_the_graph_runtime_end_to_end tests/test_installation.py
 uv run --frozen ruff check .
 ```
 
-The lifecycle test drives separate CLI processes through review, revision, approval, script execution, interruption, recovery and completion from a relocated bundle. Installation tests exercise skill discovery, a copied installation and CLI parity. The adapter checks use deterministic fixtures. The bootstrap did not exercise a paid provider or authenticated remote installation.
+The end-to-end check exercises graph planning and execution through the CLI. The installation tests exercise skill discovery, a copied installation and CLI parity. The adapter checks use deterministic fixtures. The bootstrap did not exercise a paid provider or authenticated remote installation.

@@ -1,20 +1,5 @@
 # Copyright (c) 2026 James Dixson (dixson3). MIT License.
-"""Which engine owns a plan (momotron-graph-runtime: ``cutover``).
-
-Fresh plans use the **graph** runtime: ``<project>/.momotron/plans/<plan>/plan.edn`` with one pim
-store per run (``graph_layout``). The **yaml** engine (bundles under ``plans_root``) stays the
-explicit legacy path, so existing bundles resume in place with their own engine:
-
-* a project whose config sets ``engine`` uses it;
-* otherwise a project whose project or user config pins ``plans_root`` (the old ``momotron init``
-  wrote ``{"plans_root": "Momotron"}``), or whose plans root already holds a YAML bundle, is
-  legacy (``yaml``);
-* otherwise ``graph``.
-
-A target named on the command line is resolved by what is on disk, never by the default: a
-directory (or a plan id under the plans root) holding ``plan.yaml`` is a YAML bundle; one holding
-``plan.edn`` (or a plan under ``.momotron/plans/``) is a graph plan.
-"""
+"""Graph planning and execution entry points."""
 
 from __future__ import annotations
 
@@ -26,70 +11,33 @@ from . import config as cfgmod
 from . import graph_layout as G
 from .errors import MomoError
 
-ENGINES = ("graph", "yaml")
-
-
-def _yaml_bundles(cfg: cfgmod.Config) -> list[Path]:
-    root = cfg.plans_root
-    return sorted(p.parent for p in root.glob("*/plan.yaml")) if root.is_dir() else []
-
 
 def engine_for(cfg: cfgmod.Config) -> dict:
     """The engine of fresh plans in this project, and why."""
-    if cfg.provenance.get("engine", "builtin") != "builtin" and cfg.values.get("engine"):
-        return {"engine": cfg.values["engine"], "reason": f"config engine ({cfg.provenance['engine']})"}
-    if cfg.provenance.get("plans_root", "builtin") != "builtin":
-        return {"engine": "yaml", "reason": f"config pins plans_root ({cfg.provenance['plans_root']})"}
-    if _yaml_bundles(cfg):
-        return {"engine": "yaml", "reason": f"{cfg.plans_root} holds YAML bundles"}
-    return {"engine": "graph", "reason": "default"}
-
-
-def resolve_target(cfg: cfgmod.Config, target: str) -> tuple[str, Path]:
-    """(engine, directory) of a named plan: a YAML bundle or a graph plan directory."""
-    p = Path(target)
-    for cand in (p, cfg.plans_root / target):
-        if (cand / "plan.yaml").is_file():
-            return "yaml", cand
-    for cand in (p, G.plans_root(cfg.project_root) / target):
-        if (cand / G.PLAN_FILE).is_file():
-            return "graph", cand
-    raise MomoError(
-        "not-a-plan",
-        f"no plan at {target}: neither a YAML bundle ({cfg.plans_root}) nor a graph plan "
-        f"({G.plans_root(cfg.project_root)})",
-    )
+    source = cfg.provenance.get("engine", "builtin")
+    return {"engine": "graph", "reason": "default" if source == "builtin" else f"config engine ({source})"}
 
 
 def discover(cfg: cfgmod.Config) -> dict:
-    """Every plan of the project with the engine that owns it."""
-    plans: list[dict[str, Any]] = []
-    for b in _yaml_bundles(cfg):
-        state = b / "execution" / "state.json"
-        status = None
-        if state.is_file():
-            try:
-                runs = json.loads(state.read_text(encoding="utf-8")).get("runs") or {}
-                status = sorted(
-                    {str(r["status"]) for r in runs.values() if isinstance(r, dict) and r.get("status")}
-                )
-            except ValueError:
-                status = ["unreadable"]
-        plans.append({"plan": b.name, "engine": "yaml", "path": str(b), "legacy": True, "runs": status})
-    for g in G.discover(cfg.project_root):
-        plans.append({**g, "engine": "graph", "legacy": False})
+    root = str(G.plans_root(cfg.project_root))
     return {
         "default": engine_for(cfg),
-        "plans_root": str(cfg.plans_root),
-        "graph_root": str(G.plans_root(cfg.project_root)),
-        "plans": plans,
+        "plans_root": root,
+        "graph_root": root,
+        "plans": [{**plan, "engine": "graph"} for plan in G.discover(cfg.project_root)],
     }
 
 
 def controller_problem(run: G.Run) -> dict | None:
     """A run created before the controller role was pinned cannot be executed by the controller
     session; report it with the rerun hint instead of failing later."""
-    mf = json.loads((run.inputs_dir / "manifest.json").read_text(encoding="utf-8"))
+    path = run.inputs_dir / "manifest.json"
+    try:
+        mf = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise MomoError("manifest-invalid", f"cannot read {path}: {exc}") from None
+    if not isinstance(mf, dict) or not isinstance(mf.get("processes", {}), dict):
+        raise MomoError("manifest-invalid", f"invalid process manifest at {path}")
     if "plan-controller" in (mf.get("processes") or {}):
         return None
     return {
@@ -136,10 +84,12 @@ def graph_plan_start(cfg: cfgmod.Config, name: str, title: str | None, objective
     """The normal planning entry for a graph plan: create the plan if needed, start its first
     run (validated revision, store, pinned inputs) if needed, then hand out the next planning
     packet (``plan-next``)."""
-    root = G.plans_root(cfg.project_root)
-    if not ((root / name / G.PLAN_FILE).is_file() or (Path(name) / G.PLAN_FILE).is_file()):
-        graph_new(cfg, name, title, objective)
-    pd = G.locate(cfg.project_root, name)
+    try:
+        pd = G.locate(cfg.project_root, name)
+    except MomoError as e:
+        if e.code != "plan-not-found":
+            raise
+        pd = G.PlanDir(Path(graph_new(cfg, name, title, objective)["path"]))
     pim = _pim(cfg)
     started = None
     if pd.latest_run_id() is None:
@@ -194,9 +144,10 @@ def graph_run(cfg: cfgmod.Config, plan_dir: Path, workspace: Path | None, timeou
 
 
 def graph_render(cfg: cfgmod.Config, plan_dir: Path, out: Path | None) -> dict:
-    """A self-contained HTML view of a graph plan's current revision (nodes, edges, runs)."""
-    import html
+    """A self-contained review page of a graph plan's current revision."""
     import tempfile
+
+    from . import render as review
 
     pd = G.PlanDir(plan_dir)
     pim = _pim(cfg)
@@ -209,62 +160,40 @@ def graph_render(cfg: cfgmod.Config, plan_dir: Path, out: Path | None) -> dict:
             {**n, "props": pim.doc_show(str(inst), n["alias"])["node"].get("props") or {}}
             for n in shown["nodes"]
         ]
-    rows = "\n".join(
-        f"<tr><td>{html.escape(n['alias'])}</td><td>{html.escape(n['kind'])}</td>"
-        f"<td>{html.escape(str(n['props'].get('title', '')))}</td>"
-        f"<td>{html.escape(str(n['props'].get('acceptance', '')))}</td></tr>"
-        for n in nodes
-    )
+    details = {"plan": {"id": "plan", "title": pd.name, "kind": "Plan"}}
+    rows = []
+    for node in nodes:
+        alias, kind, props = node["alias"], node["kind"], node["props"]
+        title = str(props.get("title", ""))
+        acceptance = str(props.get("acceptance", ""))
+        target = f"node/{alias}" if alias == "plan" else alias
+        details[target] = {"id": target, "title": title or alias, "kind": kind, "description": acceptance}
+        rows.append(
+            f'<tr><td><button type="button" id="node-{review.e(target)}" '
+            f'data-node-id="{review.e(target)}">{review.e(alias)}</button></td><td>{review.e(kind)}</td>'
+            f"<td>{review.e(title)}</td><td>{review.e(acceptance)}</td></tr>"
+        )
     edges = "\n".join(
-        f"<li>{html.escape(str(e.get('type')))}: {html.escape(str(e.get('from')))} &rarr; {html.escape(str(e.get('to')))}</li>"
+        f"<li>{review.e(e.get('type'))}: {review.e(e.get('from'))} &rarr; {review.e(e.get('to'))}</li>"
         for e in shown.get("edges") or []
     )
-    runs = "\n".join(f"<li>{html.escape(r['run_id'])} ({html.escape(r['status'])})</li>" for r in pd.runs())
-    doc = (
-        "<!doctype html><html><head><meta charset='utf-8'>"
-        f"<title>{html.escape(pd.name)}</title></head><body>"
-        f"<h1>{html.escape(pd.name)}</h1><p>revision <code>{v.digest}</code> (graph engine)</p>"
-        "<table border='1'><tr><th>alias</th><th>kind</th><th>title</th><th>acceptance</th></tr>"
-        f"{rows}</table><h2>Edges</h2><ul>{edges}</ul><h2>Runs</h2><ul>{runs}</ul></body></html>\n"
-    )
-    dest = out or pd.path / "plan.html"
-    dest.write_text(doc, encoding="utf-8")
-    return {"result": "ok", "engine": "graph", "html": str(dest), "digest": v.digest, "nodes": len(nodes)}
-
-
-def convert(cfg: cfgmod.Config, bundle: Path, name: str | None = None) -> dict:
-    """Convert a YAML bundle's plan to a graph plan under ``.momotron/plans/<name>/`` with a loss
-    report (``conversion.json``: unsupported features as gaps, data-only fields as notes). The
-    original bundle is never changed."""
-    from . import pim_convert as C
-    from . import schema as SC
-    from .yamlio import load_yaml
-
-    src = Path(bundle) / "plan.yaml"
-    if not src.is_file():
-        raise MomoError("not-a-bundle", f"no plan.yaml in {bundle}")
-    before = G.sha256_file(src)
-    doc = SC.validate_plan(load_yaml(src), str(src))
-    text, gaps, notes = C.plan_to_edn(doc, namespace="work")
-    target = name or doc["id"]
-    root = G.plans_root(cfg.project_root)
-    if (root / target).exists():
-        raise MomoError("plan-exists", f"{root / target} already exists")
-    pd = G.create_plan(cfg.project_root, target)
-    pd.plan_file.write_text(text, encoding="utf-8")
-    report = {
-        "schema": "momotron-conversion/1",
-        "source": str(src.resolve()),
-        "source_sha256": before,
-        "plan_file": str(pd.plan_file),
-        "unsupported": gaps,
-        "notes": notes,
-    }
-    try:
-        report["validated"] = {"digest": pd.validate().digest}
-    except MomoError as e:
-        report["validated"] = {"error": e.code, "message": e.message}
-    (pd.path / "conversion.json").write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
-    if G.sha256_file(src) != before:  # pragma: no cover - conversion only reads the source
-        raise MomoError("conversion-changed-source", f"{src} changed during conversion")
-    return {"result": "ok" if "digest" in report["validated"] else "failed", **report}
+    runs = "\n".join(f"<li>{review.e(r['run_id'])} ({review.e(r['status'])})</li>" for r in pd.runs())
+    doc = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="momotron-revision" content="{review.e(v.digest)}">
+<title>{review.e(pd.name)}</title>{review.review_styles()}</head><body>
+<header><h1>{review.e(pd.name)}</h1><p>Revision <code>{review.e(v.digest)}</code> (graph engine)</p>
+{review.review_notice(pd.name)}</header>
+<main>
+<section id="summary" aria-label="Plan graph">
+<table><thead><tr><th>Alias</th><th>Kind</th><th>Title</th><th>Acceptance</th></tr></thead>
+<tbody>{"".join(rows)}</tbody></table><h2>Edges</h2><ul>{edges}</ul><h2>Runs</h2><ul>{runs}</ul>
+</section>
+{review.review_panel()}
+</main>
+{review.review_scripts({"nodes": details})}
+</body></html>
+"""
+    published = review.publish_page(out or pd.path / "plan.html", doc)
+    return {"result": "ok", "engine": "graph", **published, "digest": v.digest, "nodes": len(nodes)}

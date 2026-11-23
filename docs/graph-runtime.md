@@ -5,36 +5,25 @@ description: Graph runtime plan directories — issue-app plan EDN under .momotr
 ---
 # Graph runtime: plan directories and runs
 
-Status: the **default engine for fresh plans**. The normal verbs route a graph plan here; the
-`momotron graph …` verbs expose every operation. It needs an installed pim release that serves
-contract `pim-plan-contract` v1 (see
-[installed release](pim-backend.md#using-an-installed-pim-release-supported)).
+The **graph runtime** is the execution engine. The normal verbs route graph plans here, and
+`momotron graph …` exposes runtime operations directly. The installed PIM binding must advertise
+compatibility with `pim-plan-contract` v2 or v3 and meet the required capability versions. See
+[installed release](pim-backend.md#using-an-installed-pim-release-supported).
 
-## Default and legacy engines
+## Plan selection
 
-[`engine`](../skills/momotron/scripts/momotron_lib/engine.py) decides which engine owns a plan:
-
-- **Fresh projects.** `momotron init` writes `{"schema_version": 1, "engine": "graph"}` and creates
-  `.momotron/plans/`. `momotron new <plan>` creates `.momotron/plans/<plan>/plan.edn`;
-  `momotron plan start <plan> --actor A` creates the plan if needed, starts its first run and
-  returns the first planning packet (`plan-next`).
-- **Legacy projects.** A config `engine: yaml`, a project or user config that pins `plans_root`
-  (the old `init` wrote `"plans_root": "Momotron"`, as the pim checkout still has), or a plans root
-  that holds a YAML bundle makes fresh plans YAML bundles. `init --engine yaml` and
-  `new --engine yaml` choose it explicitly.
-- **Named plans.** `status`, `render`, `run` and `resume` resolve their argument on disk: a
-  directory or plan id with `plan.yaml` is a YAML bundle and keeps the YAML engine in place
-  (interrupted attempts, recovery, review and approval unchanged); one with `plan.edn` (or a plan
-  under `.momotron/plans/`) is a graph plan.
+`momotron init` creates `.momotron/plans/`. `momotron new <plan>` creates `plan.edn` there.
+`momotron plan start <plan> --actor A` creates the plan if needed, starts its first run and
+returns the first planning packet.
 
 | Verb | Graph plan |
 | :-- | :-- |
-| `momotron status` | every plan (YAML bundles and graph plans) with its engine and the project default |
+| `momotron status` | graph plans and their runs |
 | `momotron status <plan>` | revisions and runs (`graph show`), the observer view and the validated digest |
 | `momotron render <plan> [--out F]` | a self-contained `plan.html`: nodes, edges, runs of the current revision |
 | `momotron run <plan> [--workspace W]` | `graph execute --wait`: prompt the controller session and wait for its turn |
 | `momotron resume <plan>` | `graph resume`: reopen the same store |
-| `momotron convert <bundle> [--name N]` | a YAML bundle's plan → `.momotron/plans/<N>/plan.edn` with `conversion.json` (source sha256, unsupported features, data-only notes, validation); the bundle is unchanged |
+| `momotron feedback import <plan>` | snapshot comments and rendered provenance under `reviews/` |
 
 A run created before the controller role was pinned (`plan-controller`) is reported by `status`
 and `resume` as `problem: process-not-pinned` with the hint `momotron graph rerun <plan> --run
@@ -74,7 +63,7 @@ directory, and `run.json` records them relative, so the plan directory carries i
 
 ## Start
 
-1. **Capability gate.** Read `pim.capabilities()` and require contract `pim-plan-contract` v1
+1. **Capability gate.** Read `pim.capabilities()` and require compatibility with `pim-plan-contract` v2 or v3
    and `graph_mount@1`, `invoke@2`, `run_outcomes@1`, `attempt_identity@1`, `guarded_close@2`,
    `repeat_rounds@1`, `export_restore@1`, `offline_inspection@1` (a higher capability version
    satisfies a lower requirement). Otherwise fail with `pim-capabilities-unsupported`, listing
@@ -88,7 +77,7 @@ directory, and `run.json` records them relative, so the plan directory carries i
    invokes (`:process`) is copied with its roles and scripts into `inputs/processes/<id>/`,
    validated and mounted into the same store under its id. Guidance files given with
    `--guidance` are copied into `inputs/guidance/` with their source path, repository, Git
-   revision, sha256 and rationale. Policy resolution is a later item; the snapshot is its input.
+   revision, sha256 and rationale. Policy resolution reads this guidance snapshot.
 4. **Pin.** `inputs/manifest.json` records the plan digest and source sha256, mount digests,
    app hashes, per-file process and role digests, the bundled tool registry and script digests
    (`bundled_tools`), the guidance snapshot, and tool versions: the
@@ -138,7 +127,10 @@ PEP 723 script, version, mode (`read-only` or `write`), typed arguments (`path`,
 | Tool | Mode | Does |
 | :-- | :-- | :-- |
 | `adr-index-check` | read-only | every `NNNN-*.md` ADR is titled and linked from the index; every relative index link resolves |
-| `index-entry` | write | ensures one `- <key>: <text> <!-- op:<operation-key> -->` line in an index file; `--check` is its postcondition |
+| `index-entry` | write | ensures one `- <key>: <text> <!-- op:<operation-key> -->` line in an index file. `--check` is its postcondition |
+| `findings-check` | read-only | validates review findings and dispositions |
+| `text-metrics` | read-only | measures text in an experiment fixture |
+| `md-link-check` | read-only | checks local links in a Markdown index |
 
 **Before anything runs.** An unknown tool id (`tool-unknown`), an undeclared, missing or
 mistyped argument, or a path outside the workspace (`tool-args-invalid`), and a registry entry,
@@ -162,7 +154,8 @@ file once and submits the same result digest.
 sha256 and text (verified against the run inputs) or the inline instructions and their sha256,
 the parameters and the accepted output shape. The returned
 `{"status", "summary", "outputs"}` is validated against `:accepts`; a malformed result fails the
-attempt. Dispatching to a real agent session is a later item.
+attempt. The controller dispatches execution packets to the run's worker session. The calling
+session handles foreground planning packets.
 
 **Submission.** Every outcome goes to pim with its attempt and `result_sha256`
 (`pim.result_digest`): `run complete` with the outputs and a deterministic result (tool,
@@ -185,8 +178,8 @@ The calling session drives planning one packet at a time
 ([`graph_planning`](../skills/momotron/scripts/momotron_lib/graph_planning.py)). Every run store
 also holds the bundled planning definitions from
 [`skills/momotron/graph/`](../skills/momotron/graph/), pinned in `inputs/` at run start: the
-`planning` issue namespace and the `plan-validation`, `plan-research` and `plan-experiment`
-processes. These process ids are reserved.
+`planning` issue namespace and the reserved processes `plan-validation`, `plan-research`,
+`plan-experiment`, `plan-adr-sync`, `plan-docs-sync`, `plan-task` and `plan-controller`.
 
 | Command | Effect |
 | :-- | :-- |
@@ -351,11 +344,11 @@ write applies once. Repeating an identical worker reply is acknowledged as repla
 `ack.json` `replays`). A different reply for an accepted attempt is refused
 (`pim-result-conflict`) and the persisted result is left untouched.
 
-**Lease and heartbeat.** `runs/<id>/controller.json` holds the controller lease, using the same
-fencing-token model as `supervisor`: owner, token, pid, host and expiry. It also holds the
-heartbeat, phase, current owner, restart count and session names. A second live controller is
-refused with `controller-busy`. A controller whose token was superseded stops with
-`controller-fenced`. A lease held by a dead process is taken over with a higher token.
+**Lease and heartbeat.** `runs/<id>/controller.json` records the owner, fencing token, PID,
+host, expiry, heartbeat and prompt metadata. A shared lock serializes updates. A second live
+controller receives `controller-busy`. A controller with an expired or superseded token receives
+`controller-fenced`. Long worker dispatches renew the lease and check it again before accepting
+a reply. A takeover advances the fencing token.
 
 **Sessions.** A plan run has two named, persistent acpx sessions,
 `momo-<plan>-<run-id>-controller-<hash>` and `momo-<plan>-<run-id>-worker-<hash>`. The hash
@@ -370,11 +363,15 @@ appended to `runs/<id>/sessions/prompts.jsonl`.
 (`momotron-intervention`, as in planning) before anything waits on it, so an observer that was
 not running can list and answer it later. Answers must name the request id and its generation
 (`stale-generation` otherwise).
-- **Decision gates.** A policy file `gates` entry,
+- **Plan decision tasks.** Add `:decision-gate {:question "Proceed?"}` to a task without a
+  process. The default choices are `approve` and `reject`. Approval lets the task close and
+  releases its dependents. Rejection is recorded in the run store. The task stays open and its
+  dependents remain blocked across resume. Independent branches can continue.
+- **Policy decision gates.** A policy file `gates` entry,
   `{"id", "select", "at": "start"|"close", "question", "options"}`, is resolved per owner into
-  the policy resolution. A gated owner pauses before it starts (or before it closes) until the
-  operator answers with the first option (`approve` by default); any other answer leaves it
-  paused. Generation = the owner's hook generation.
+  the policy resolution. The approving choice is `approve` when present, or the first choice
+  otherwise. A start gate on a container also applies to its descendants. Generation = the
+  owner's hook generation.
 - **Exhausted work or hooks.** A work or hook run that ends `exhausted` or `exception` pauses its
   owner (options `retry`, `stop`; generation = invocation attempt). `retry` starts the next
   invocation attempt with a fresh rework budget.
@@ -452,8 +449,7 @@ memory in the owner.
 
 ## Not yet
 
-The switch of defaults (cutover) is the last item of the graph runtime plan. Credentials that
-reach the pim journal itself (for example inside worker outputs) cannot be redacted from the
+Credentials that reach the pim journal itself (for example inside worker outputs) cannot be redacted from the
 export without breaking its digests; keep secrets out of result outputs. A real-acpx smoke of the controller path is
 `tests/smoke/real_acpx_execute.py` (marker `real_acpx`, run explicitly with
 `MOMOTRON_REAL_ACPX=1`). `start` has no lock against two

@@ -2,7 +2,7 @@
 """Foreground planning and validation of a graph plan (momotron-graph-runtime: ``planning``).
 
 The calling (foreground) session owns authoring and discussion; Momotron hands it one packet at a
-time and records what comes back, like the YAML path's ``current`` adapter. Everything durable is
+time and records what comes back. Everything durable is
 in the run store, so a new process (or a restarted controller) continues where the last stopped.
 
 Graph model (all in the run's single store; definitions pinned in ``inputs/`` at run start):
@@ -32,6 +32,7 @@ persisted in the graph before anything waits on it; ``answer`` must name the cur
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 from pathlib import Path
@@ -707,8 +708,12 @@ class Planner:
     def answer(
         self, request_id: str, generation: int, action: str, actor: str, note: str | None = None
     ) -> dict:
-        """Record a human answer against the request id and its generation; ``extend`` starts the
-        next validation attempt with a fresh round budget, ``stop`` ends planning validation."""
+        """Record the first human answer for a request and generation."""
+        with (self.run.path / ".intervention-answer.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return self._answer(request_id, generation, action, actor, note)
+
+    def _answer(self, request_id: str, generation: int, action: str, actor: str, note: str | None) -> dict:
         iv = next((i for i in self.interventions() if i["request_id"] == request_id), None)
         if iv is None:
             raise MomoError("unknown-intervention", f"no intervention request {request_id}")

@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ from momotron_lib.errors import MomoError
 from test_graph_layout import ENTRY, _env, no_leaked_owners  # noqa: F401 - owner hygiene
 from test_graph_policy import policy, rule
 
-pytestmark = pytest.mark.pim
+pytestmark = [pytest.mark.pim, pytest.mark.req("REQ-MOMO-005"), pytest.mark.req("REQ-MOMO-006"), pytest.mark.req("REQ-MOMO-007"), pytest.mark.req("REQ-MOMO-008"), pytest.mark.req("REQ-MOMO-015"), pytest.mark.req("REQ-MOMO-017")]
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -146,6 +147,79 @@ def test_a_configured_decision_gate_pauses_only_its_branch(setup, workspace):
     assert done["result"] == "completed" and done["interventions"] == []
     assert ("t2", "work") in {(o, h) for o, h, _ in w.seen}
     one_result_per_attempt(X.Controller(pl, workspace, w))
+
+
+@pytest.mark.parametrize("choice", ["approve", "reject"])
+def test_plan_gate_blocks_dependent_work_across_resume(setup, workspace, tmp_path, fake_acpx, choice):
+    text = """(pim {:format :pim/document :version 1 :role :definition :id "exec-plan"}
+      (namespace work {:app issue}
+        (issue decision {:title "Authorize release"
+                         :decision-gate {:question "Release now?" :options ["reject" "approve"]}})
+        (epic release {:title "Release"})
+        (issue publish {:title "Publish"})
+        (issue announce {:title "Announce"})
+        (issue independent {:title "Unrelated work"})
+        (contains c1 release publish)
+        (depends-on d1 release decision)
+        (depends-on d2 announce release)))
+    """
+    pl = setup(text=text, pol=policy())
+    ws = ("--workspace", workspace)
+    code, waiting = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--wait")
+    assert code == 11 and waiting["result"] == "blocked-human", waiting
+    (iv,) = waiting["observe"]["interventions"]
+    assert iv["owner"] == "decision" and iv["reason"] == "Release now?"
+    assert [a["owner"] for a in X.Controller(pl, workspace, Worker()).attempts()] == ["independent"]
+
+    answer = ("--request", iv["request_id"], "--generation", iv["generation"], "--actor", "operator")
+    if choice == "reject":
+
+        def reject():
+            return _x(tmp_path, pl, fake_acpx, "answer", *answer, "--choice", "reject")
+
+        with ThreadPoolExecutor(max_workers=2) as threads:
+            answers = [threads.submit(reject), threads.submit(reject)]
+            results = sorted((future.result() for future in answers), key=lambda pair: pair[0])
+        assert results[0][0] == 0, results
+        assert results[1][0] == 2 and results[1][1]["error"]["code"] == "intervention-answered", results
+    else:
+        code, accepted = _x(tmp_path, pl, fake_acpx, "answer", *answer, "--choice", choice)
+        assert code == 0, accepted
+    code, resumed = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--wait")
+    if choice == "approve":
+        assert code == 0 and resumed["result"] == "completed", resumed
+        assert {a["owner"] for a in X.Controller(pl, workspace, Worker()).attempts()} == {
+            "independent",
+            "publish",
+            "announce",
+        }
+        return
+
+    assert code == 11 and resumed["reason"] == "gate-rejected", resumed
+    assert resumed["observe"]["interventions"] == []
+    assert [g["request_id"] for g in resumed["rejected_gates"]] == [iv["request_id"]]
+    code, replay = _x(tmp_path, pl, fake_acpx, "answer", *answer, "--choice", "approve")
+    assert code == 2 and replay["error"]["code"] == "intervention-answered", replay
+    code, refusal = _x(tmp_path, pl, fake_acpx, "close", *ws, "--owner", "decision")
+    assert code == 2 and refusal["error"]["code"] == "decision-pending", refusal
+    code, seen = _x(tmp_path, pl, fake_acpx, "observe")
+    assert code == 11 and seen["rejected_gates"] == resumed["rejected_gates"], seen
+    assert len([i for i in pl.interventions() if i["hook"] == X.GATE_HOOK]) == 1
+    assert {a["owner"] for a in X.Controller(pl, workspace, Worker()).attempts()} == {"independent"}
+
+
+def test_start_gate_on_container_prevents_early_child_dispatch(setup, workspace):
+    start = {**GATE, "select": {"alias": "e1"}}
+    pl = setup(pol={**policy(DOCS_MAY), "gates": [start]})
+    w = Worker()
+    waiting = X.Controller(pl, workspace, w).run_loop()
+    (iv,) = waiting["interventions"]
+    assert iv["owner"] == "e1"
+    assert {o for o, _, _ in w.seen} == {"t2"}
+    pl.answer(iv["request_id"], iv["generation"], "reject", "operator")
+    resumed = X.Controller(pl, workspace, w).run_loop()
+    assert resumed["reason"] == "gate-rejected" and resumed["closed"] == ["e2", "t2"]
+    assert {o for o, _, _ in w.seen} == {"t2"}
 
 
 def test_exhausted_work_pauses_its_owner_and_retry_resumes(setup, workspace):

@@ -8,9 +8,8 @@ Ownership split
   the native Python binding's document API (``pim.doc_*``), never through the low-level
   ``Store`` facade (#47) and never through a subprocess.
 * **Momotron is the executor**: it builds packets, hands work to a worker (the current session,
-  a test worker or a script executor), runs acceptance checks with its existing
-  ``runner.run_checks`` / ``runner.expand_argv`` machinery, binds process parameters
-  (``schema.check_params``, ``{param:…}``), and reports the outcome back through PIM
+  a test worker or a script executor), runs acceptance checks with ``pim_worker``,
+  binds process parameters (``schema.check_params``, ``{param:…}``), and reports the outcome back through PIM
   (``run-complete`` / ``run-fail`` for process work; ``set`` / ``close`` for plan tasks).
 
 Coordination between workers
@@ -27,10 +26,9 @@ Coordination between workers
 
 There is no second implementation of readiness, activation or routing here. The only state this
 module writes outside PIM is the static workspace layout (``pim-workspace.json``) and
-execution artifacts (packets, result files, check output), as Momotron's YAML path does.
+execution artifacts (packets, result files, check output).
 
-The backend is optional: the binding is imported lazily, and nothing in the default YAML path
-imports this module. See ``docs/pim-backend.md`` for building the binding.
+The workspace CLI is optional and the PIM binding is imported lazily.
 """
 
 from __future__ import annotations
@@ -51,12 +49,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import graph as gmod
 from . import ledger as L
-from . import runner as R
+from . import pim_worker as R
 from . import skill_root
+from .edn import edn
 from .errors import MomoError
-from .pim_convert import edn
 from .schema import check_params
 
 PACKET_SCHEMA = "momotron-pim-packet/1"
@@ -324,20 +321,14 @@ def _process_source(pid: str, process_dirs: dict | None, cfg) -> Path:
     if process_dirs and pid in process_dirs:
         d = Path(process_dirs[pid])
     elif cfg is not None and pid in cfg.processes:
-        entry = cfg.processes[pid]
-        if entry.kind == "inline":
-            raise MomoError(
-                "pim-gap",
-                f"process {pid!r} is an inline config definition; the PIM backend needs a process.edn",
-            )
-        d = Path(entry.ref)
+        d = cfg.processes[pid].ref
         d = d.parent if d.is_file() else d
     else:
         raise MomoError("pim-process-missing", f"no process {pid!r} in config or --process-dir")
     if not (d / "process.edn").is_file():
         raise MomoError(
             "pim-process-missing",
-            f"process {pid!r} at {d} has no process.edn; convert it with `momotron pim convert`",
+            f"process {pid!r} at {d} has no process.edn",
         )
     return d
 
@@ -350,7 +341,7 @@ def _executor_gaps(where: str, ex: dict | None) -> list[dict]:
             {
                 "path": f"{where}.executor.adapter",
                 "field": "adapter",
-                "reason": f"adapter {ex['adapter']!r} is YAML-path only; the PIM backend hands agent "
+                "reason": f"adapter {ex['adapter']!r} is unsupported in EDN workspaces, which hand agent "
                 "work to the current session or a supplied worker",
             }
         )
@@ -383,9 +374,12 @@ class Workspace:
         f = self.path / WS_FILE
         if not f.is_file():
             raise MomoError("not-a-pim-workspace", f"no {WS_FILE} in {self.path}")
-        self.meta = json.loads(f.read_text())
-        if self.meta.get("schema") != WORKSPACE_SCHEMA:
-            raise MomoError("not-a-pim-workspace", f"{f}: unknown schema {self.meta.get('schema')!r}")
+        try:
+            self.meta = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise MomoError("not-a-pim-workspace", f"cannot read {f}: {exc}") from None
+        if not isinstance(self.meta, dict) or self.meta.get("schema") != WORKSPACE_SCHEMA:
+            raise MomoError("not-a-pim-workspace", f"{f}: expected {WORKSPACE_SCHEMA!r}")
         # The default claimant of this handle; pass an explicit claimant to resume as another.
         self.claimant = default_claimant()
 
@@ -583,7 +577,7 @@ class Workspace:
         return doc("show", f, alias, frozen=fz)["node"]
 
     def plan_epic(self) -> dict:
-        """Props of the plan-level epic (alias = plan id, as `pim convert` writes it), if any."""
+        """Props of the plan-level epic (alias = plan id), if any."""
         for n in self.plan_nodes():
             if n["alias"] == self.meta["plan_id"] and n["kind"] == "epic":
                 return self.plan_node(n["alias"])["props"]
@@ -938,7 +932,7 @@ class Workspace:
 
     def _occ_spec(
         self, step: str, step_props: dict, inv: dict, element: str, n: int
-    ) -> tuple[gmod.Node, str, Path]:
+    ) -> tuple[R.Node, str, Path]:
         """The Momotron node, attempt id and canonical attempt directory of a process occurrence,
         from PIM-owned state only: the step's recorded invocation and params, the process
         element's props and the process parameters. Read-only."""
@@ -977,7 +971,7 @@ class Workspace:
 
     # -- plan task steps ----------------------------------------------------------------
 
-    def _plan_spec(self, alias: str, props: dict, n: int) -> tuple[gmod.Node, str, Path]:
+    def _plan_spec(self, alias: str, props: dict, n: int) -> tuple[R.Node, str, Path]:
         """The Momotron node, attempt id and canonical attempt directory of plan-task attempt
         ``n``, from the plan node's PIM props only. Read-only."""
         g = _node(alias, props, params=props.get("params") or {})
@@ -992,7 +986,7 @@ class Workspace:
 
     # -- packets ------------------------------------------------------------------------
 
-    def _contract(self, node: gmod.Node, adir: Path) -> dict:
+    def _contract(self, node: R.Node, adir: Path) -> dict:
         """The runner-owned fields of an attempt: where checks run, which checks, and where the
         result and artifacts live. Built from a node derived from PIM state and the canonical
         attempt directory. The handoff packet copies these fields for the worker; ``submit``
@@ -1007,7 +1001,7 @@ class Workspace:
         }
 
     def _handoff(
-        self, node: gmod.Node, akey: str, n: int, adir: Path, deps: dict, extra: dict, resumed: bool
+        self, node: R.Node, akey: str, n: int, adir: Path, deps: dict, extra: dict, resumed: bool
     ) -> dict:
         (adir / "artifacts").mkdir(parents=True, exist_ok=True)
         ctx = self._ctx()
@@ -1015,7 +1009,7 @@ class Workspace:
         role = self._role_path(node)
         epic = self.plan_epic()
         desc = node.description
-        if node.description_asset:  # as runner.build_packet: the asset replaces the inline text
+        if node.description_asset:
             asset = (self.path / node.description_asset).resolve()
             if not asset.is_relative_to(self.path) or not asset.is_file():
                 raise MomoError(
@@ -1052,7 +1046,8 @@ class Workspace:
             "dependency_outputs": deps,
             "working_dir": c["working_dir"],
             "checks": c["checks"],
-            "allowed_operations": R.allowed_operations({"kind": "product"}, node),
+            "allowed_operations": ex.get("allowed_operations")
+            or ["read-bundle", "write-artifacts", "edit-working-dir"],
             "session": ex.get("session"),
             "independent": bool(ex.get("independent")),
             "result_path": c["result_path"],
@@ -1065,17 +1060,21 @@ class Workspace:
                 "Set outputs.route to choose a downstream gateway outcome."
             ),
         }
-        scope = R.write_scope(packet)
         b = str(self.path)
-        scope["protected"] += [
-            f"{b}/{WS_FILE}",
-            f"{b}/plan.edn",
-            f"{b}/plan.inst.edn",
-            f"{b}/plan.db",
-            f"{b}/attempts/ (every other attempt, and this attempt's packet.json)",
-        ]
+        scope = {
+            "allowed": R.allowed_writes(packet),
+            "protected": [
+                f"{b}/{WS_FILE}",
+                f"{b}/plan.edn",
+                f"{b}/plan.inst.edn",
+                f"{b}/plan.db",
+                f"{b}/plan-assets/",
+                f"{b}/processes/",
+                f"{b}/attempts/ (every other attempt, and this attempt's packet.json)",
+            ],
+        }
         packet["write_scope"] = scope
-        packet["permissions"] = R.permission_text(packet)
+        packet["permissions"] = R.permission_text(scope)
         L.atomic_write(adir / "packet.json", (json.dumps(packet, indent=1) + "\n").encode())
         return {
             "result": "work-ready",
@@ -1087,7 +1086,7 @@ class Workspace:
             "packet": packet,
         }
 
-    def _role_path(self, node: gmod.Node) -> Path | None:
+    def _role_path(self, node: R.Node) -> Path | None:
         ex = node.executor or {}
         if ex.get("kind") != "agent" or not ex.get("role"):
             return None
@@ -1100,7 +1099,7 @@ class Workspace:
     def _completed_outputs(self, exclude: str, run: tuple[str, str, str] | None = None) -> dict:
         """Outputs of completed work, keyed by Momotron node id: closed plan tasks, every
         succeeded task occurrence of completed process steps, and the current run's succeeded
-        occurrences. (A superset of the YAML packet's graph ancestors; no graph walk here.)"""
+        occurrences."""
         out: dict[str, Any] = {}
         for n in self.plan_nodes():
             if n["kind"] != "task" or n["alias"] == exclude or n["status"] != "closed":
@@ -1192,7 +1191,7 @@ class Workspace:
             raise MomoError("unknown-attempt", f"attempt {step}/{local}#{n} is outside the workspace")
         return adir
 
-    def _checks(self, node: gmod.Node, contract: dict) -> list[dict]:
+    def _checks(self, node: R.Node, contract: dict) -> list[dict]:
         """Run ``node``'s checks (a node derived from PIM state) in the trusted ``contract``."""
         return R.run_checks(self._ctx(), node, contract) if node.checks else []
 
@@ -1595,12 +1594,10 @@ class Workspace:
     def _run_script(self, packet: dict) -> None:
         ex = packet["node"]["executor"]
         nd = packet["node"]
-        node = gmod.Node(
+        node = R.Node(
             id=nd["id"],
             kind="task",
             title=nd["title"],
-            order=0,
-            phase="pim",
             executor=ex,
             params=nd.get("params") or {},
             process=nd.get("process"),
@@ -1682,18 +1679,15 @@ class Workspace:
         }
 
 
-def _node(nid: str, props: dict, process: str | None = None, params: dict | None = None) -> gmod.Node:
-    return gmod.Node(
+def _node(nid: str, props: dict, process: str | None = None, params: dict | None = None) -> R.Node:
+    return R.Node(
         id=nid,
         kind="task",
         title=props.get("title", nid),
-        order=0,
-        phase="pim",
         description=props.get("description", ""),
         description_asset=props.get("description_asset"),
         executor=props.get("executor"),
         outcomes=props.get("outcomes") or [],
-        default=props.get("default"),
         checks=props.get("checks") or [],
         outputs=props.get("outputs") or [],
         inputs=props.get("inputs") or [],

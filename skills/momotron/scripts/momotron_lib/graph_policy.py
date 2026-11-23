@@ -100,7 +100,12 @@ class Policy:
                 "sha256": None,
                 "revision": None,
             }
-        doc = json.loads(f.read_text(encoding="utf-8"))
+        try:
+            doc = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise MomoError("policy-invalid", f"cannot read policy {f}: {exc}") from exc
+        if not isinstance(doc, dict):
+            raise MomoError("policy-invalid", f"{f}: expected a JSON object")
         if doc.get("schema") != POLICY_SCHEMA:
             raise MomoError("policy-invalid", f"{f}: unknown schema {doc.get('schema')!r}")
         problems = []
@@ -250,6 +255,8 @@ class Policy:
                     continue  # nothing applies: not a decision
                 decisions.append(d)
         gates = [
+            self._plan_gate(node, rev["digest"]) for node in nodes if "decision-gate" in node["props"]
+        ] + [
             {
                 "gate": g["id"],
                 "owner": node["alias"],
@@ -325,6 +332,35 @@ class Policy:
             for c in record["conflicts"]
         ]
         return {"result": "blocked-human" if ivs else "ok", "resolution": record, "interventions": ivs}
+
+    @staticmethod
+    def _plan_gate(node: dict, digest: str) -> dict:
+        props = node["props"]
+        gate = props["decision-gate"]
+        options = gate.get("options", ["approve", "reject"]) if isinstance(gate, dict) else None
+        if (
+            node["kind"] != "task"
+            or not isinstance(options, list)
+            or any(not isinstance(choice, str) or not choice for choice in options)
+            or len(set(options)) != len(options)
+            or "approve" not in options
+            or "reject" not in options
+            or ("question" in gate and not isinstance(gate["question"], str))
+            or props.get("process")
+        ):
+            raise MomoError(
+                "plan-gate-invalid",
+                f"{node['alias']}: decision-gate requires a task without a process, "
+                "a text question (if provided), and distinct options including approve and reject",
+            )
+        return {
+            "gate": node["alias"],
+            "owner": node["alias"],
+            "at": "plan",
+            "question": gate.get("question") or props["title"],
+            "options": options,
+            "source": {"revision": digest},
+        }
 
     def _required_params(self, pid: str) -> list[str]:
         """The required parameters a pinned hook process declares."""
@@ -647,7 +683,12 @@ class Policy:
             if loc in ("update", "verify", "check") and o.get("attempts"):
                 f = self.run.path / "attempts" / o["attempts"][-1]["attempt"] / "attempt.json"
                 if f.is_file():
-                    ev = json.loads(f.read_text())
+                    try:
+                        ev = json.loads(f.read_text(encoding="utf-8"))
+                    except (OSError, ValueError) as exc:
+                        raise MomoError(
+                            "hook-evidence-invalid", f"cannot read hook evidence {f}: {exc}"
+                        ) from exc
                     tools[loc] = {
                         "tool": ev["result"]["tool"],
                         "outputs": ev["outputs"],

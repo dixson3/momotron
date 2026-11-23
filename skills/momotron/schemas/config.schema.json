@@ -2,22 +2,26 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "schema_version": {},
-    "plans_root": {},
-    "review_process": {},
-    "default_adapter": {},
-    "controller": {},
-    "command_adapter": {},
-    "advisor": {},
-    "acpx": {},
-    "processes": {},
-    "max_review_cycles": {},
-    "planning_process": {},
-    "revision_process": {},
-    "max_revision_rounds": {},
-    "backend": {},
-    "engine": {},
-    "pim": {}
-  },
-  "required": []
+    "schema_version": {"const": 1},
+    "engine": {"const": "graph"},
+    "backend": {"const": "pim"},
+    "acpx": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"agent": {"type": "string"}}
+    },
+    "pim": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "site": {"type": "string"},
+        "checkout": {"type": "string"}
+      }
+    },
+    "processes": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"},
+      "additionalProperties": {"type": "string", "not": {"pattern": "://"}}
+    }
+  }
 }

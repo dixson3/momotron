@@ -1,4 +1,5 @@
 """Distribution basics (REQ-MOMO-002)."""
+
 import re
 import subprocess
 from pathlib import Path
@@ -26,7 +27,56 @@ def test_entry_script_runs_from_foreign_cwd(tmp_path):
 @pytest.mark.req("REQ-MOMO-002")
 def test_entry_script_declares_pep723_dependencies():
     text = (SKILL / "scripts" / "momotron.py").read_text()
-    assert "# /// script" in text and "pyyaml" in text
+    assert "# /// script" in text and "dependencies = []" in text
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["convert"],
+        ["pim", "convert"],
+        ["ready"],
+        ["next"],
+        ["claim"],
+        ["submit"],
+        ["freeze"],
+        ["review"],
+        ["approve"],
+        ["progress"],
+        ["supervise"],
+        ["advise"],
+        ["trial"],
+        ["adapter"],
+        ["diagrams"],
+        ["successor"],
+        ["gate"],
+        ["decide"],
+        ["recover"],
+        ["plan", "cancel", "demo"],
+        ["new", "demo", "--engine", "yaml"],
+    ],
+)
+def test_yaml_commands_are_absent_from_parser(argv):
+    from momotron_lib.cli import build_parser
+
+    with pytest.raises(SystemExit) as exc:
+        build_parser().parse_args(argv)
+    assert exc.value.code == 2
+
+
+def test_archived_bundle_is_untouched_and_excluded_from_graph_commands(tmp_path, run_cli):
+    archive = tmp_path / "Momotron" / "demo"
+    archive.mkdir(parents=True)
+    evidence = archive / "plan.yaml"
+    evidence.write_bytes(b"schema_version: 1\nid: demo\n")
+    evidence_before = evidence.read_bytes()
+    assert run_cli("status", "--project", tmp_path)[1]["plans"] == []
+    for command in ("status", "validate", "resume", "run", "render", "serve"):
+        code, out = run_cli(command, archive, "--project", tmp_path)
+        assert code == 2 and out["error"]["code"] == "plan-not-found"
+    code, reply = run_cli("new", "demo", "--project", tmp_path)
+    assert code == 0 and Path(reply["plan_file"]).is_file()
+    assert evidence.read_bytes() == evidence_before
 
 
 @pytest.mark.req("REQ-MOMO-002")
