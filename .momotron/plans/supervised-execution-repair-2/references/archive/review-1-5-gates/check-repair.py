@@ -76,7 +76,9 @@ def sections(text, name):
 
 def defect_reproduced(outputs, name):
     allowed = {m.group(1) for p in CONFLICT_PROBES for m in ALLOWED.finditer(outputs[p])}
-    require(allowed == F1_LABELS, f"{name}: F1 not reproduced for all of adopt/cancel/revise: {sorted(allowed)}")
+    require(
+        allowed == F1_LABELS, f"{name}: F1 not reproduced for all of adopt/cancel/revise: {sorted(allowed)}"
+    )
     victims = VICTIM.findall(outputs[CANCEL_PROBE])
     require(victims and all(v.startswith("KILLED rc=") for v in victims), f"{name}: F2 not reproduced")
 
@@ -87,9 +89,14 @@ def repaired(outputs, name):
     refused = {m.group(1) for p in CONFLICT_PROBES for m in REFUSED.finditer(outputs[p])}
     require(refused >= F1_LABELS, f"{name}: no refusal shown for {sorted(F1_LABELS - refused)}")
     victims = VICTIM.findall(outputs[CANCEL_PROBE])
-    require(victims and all(v.strip() == "alive" for v in victims), f"{name}: unrelated process not shown alive")
+    require(
+        victims and all(v.strip() == "alive" for v in victims), f"{name}: unrelated process not shown alive"
+    )
     results = CANCEL_RESULT.findall(outputs[CANCEL_PROBE])
-    require(results and all("'signalled': False" in r for r in results), f"{name}: cancel did not report signalled False")
+    require(
+        results and all("'signalled': False" in r for r in results),
+        f"{name}: cancel did not report signalled False",
+    )
 
 
 def hashed_paths(text):
@@ -107,13 +114,20 @@ def repair(artifacts, bundle):
     require(not missing, f"tree-baseline.txt lacks reviewed files: {missing[:5]}")
     m = ATTEMPT.search(artifacts.parent.name)
     if m and int(m.group(1)) > 1:  # a retry reuses attempt 1's baseline unchanged
-        first = artifacts.parent.with_name(ATTEMPT.sub("@safety-repair#1", artifacts.parent.name)) / "artifacts"
+        first = (
+            artifacts.parent.with_name(ATTEMPT.sub("@safety-repair#1", artifacts.parent.name)) / "artifacts"
+        )
         tree = read(artifacts / "tree-baseline.txt")
         head, _, rest = tree.partition("\n")
-        require(head.strip() == "# copied from product:safety-repair#1", "retry baseline lacks its copied-from line")
+        require(
+            head.strip() == "# copied from product:safety-repair#1",
+            "retry baseline lacks its copied-from line",
+        )
         require(rest == read(first / "tree-baseline.txt"), "retry tree-baseline.txt differs from attempt 1")
-        require(read(artifacts / "baseline-probes.log") == read(first / "baseline-probes.log"),
-                "retry baseline-probes.log differs from attempt 1")
+        require(
+            read(artifacts / "baseline-probes.log") == read(first / "baseline-probes.log"),
+            "retry baseline-probes.log differs from attempt 1",
+        )
     defect_reproduced(sections(read(artifacts / "baseline-probes.log"), "baseline-probes.log"), "baseline")
     repaired(sections(read(artifacts / "post-probes.log"), "post-probes.log"), "post-probes.log")
 
@@ -128,16 +142,24 @@ def acceptance(path):
         require(len(hits) == 1, f"need exactly one finding recording predecessor {fid}")
         f = hits[0]
         require(str(f.get("disposition", "")).startswith("resolved"), f"{fid} is not resolved")
-        require(f.get("severity") == "info", f"{fid}: a resolved predecessor finding has residual severity info")
+        require(
+            f.get("severity") == "info", f"{fid}: a resolved predecessor finding has residual severity info"
+        )
         require(f.get("predecessor_severity") == sev, f"{fid}: predecessor_severity must be {sev}")
         require(str(f.get("evidence", "")).strip(), f"{fid}: empty evidence")
     coverage = doc.get("coverage")
     require(isinstance(coverage, dict), "missing coverage")
     for section in SECTIONS:
-        require(isinstance(coverage.get(section), str) and coverage[section].strip(), f"coverage lacks {section}")
+        require(
+            isinstance(coverage.get(section), str) and coverage[section].strip(), f"coverage lacks {section}"
+        )
     outputs, logs = {}, set()
     for probe in PROBES:
-        runs = [c for c in doc.get("checks") or [] if isinstance(c, dict) and any(probe in str(a) for a in c.get("argv") or [])]
+        runs = [
+            c
+            for c in doc.get("checks") or []
+            if isinstance(c, dict) and any(probe in str(a) for a in c.get("argv") or [])
+        ]
         require(len(runs) == 1, f"need exactly one check running {probe}")
         named = {q for q in PROBES if any(q in str(a) for a in runs[0].get("argv") or [])}
         require(named == {probe}, f"the check running {probe} also names {sorted(named - {probe})}")
@@ -161,7 +183,9 @@ def probes(artifacts, bundle):
         script = src / probe
         require(script.is_file(), f"missing predecessor probe {probe}")
         try:
-            p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=120, env=env)
+            p = subprocess.run(
+                [sys.executable, str(script)], capture_output=True, text=True, timeout=120, env=env
+            )
         except subprocess.TimeoutExpired:
             raise ValueError(f"{probe} timed out") from None
         log.append(f"### {probe}\n{p.stdout.rstrip()}\n{p.stderr.rstrip()}\nexit_code: {p.returncode}\n")

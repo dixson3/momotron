@@ -1,5 +1,6 @@
 """Fresh page per view key: does clicking its Download button produce a file?
 Usage: uv run python download_single.py <html> <key> [<key> ...]"""
+
 import json
 import sys
 from pathlib import Path
@@ -16,7 +17,10 @@ with sync_playwright() as pw:
         page = br.new_context(accept_downloads=True).new_page()
         page.goto(Path(sys.argv[1]).resolve().as_uri())
         page.evaluate("() => document.querySelectorAll('details').forEach(d => d.open = true)")
-        embedded = page.evaluate("(k) => { const d = JSON.parse(document.getElementById('momotron-graph').textContent); const s = (d.diagram_sources || {})[k]; return s ? [s.kind, s.source.length] : null; }", key)
+        embedded = page.evaluate(
+            "(k) => { const d = JSON.parse(document.getElementById('momotron-graph').textContent); const s = (d.diagram_sources || {})[k]; return s ? [s.kind, s.source.length] : null; }",
+            key,
+        )
         try:
             with page.expect_download(timeout=5000) as dl:
                 page.click(f'[data-diagram-source="{key}"]')

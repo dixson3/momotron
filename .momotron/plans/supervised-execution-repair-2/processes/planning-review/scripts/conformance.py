@@ -3,6 +3,7 @@
 Usage: python conformance.py <bundle>. Writes a review pass to <bundle>/reviews/ and the
 result JSON to $MOMOTRON_RESULT. Never edits the definition.
 """
+
 import datetime
 import json
 import os
@@ -30,7 +31,11 @@ def concerns_for(bundle: Path) -> list[dict]:
     for s in steps:
         if s.get("type") == "task":
             if not s.get("checks"):
-                add(f"C-checks-{s['id']}", "medium", f"steps.{s['id']}: no acceptance checks; success rests on worker claims")
+                add(
+                    f"C-checks-{s['id']}",
+                    "medium",
+                    f"steps.{s['id']}: no acceptance checks; success rests on worker claims",
+                )
             if not (s.get("description") or s.get("description_asset")):
                 add(f"C-desc-{s['id']}", "medium", f"steps.{s['id']}: no description")
     ids = {s.get("id") for s in steps}
@@ -54,13 +59,21 @@ def main() -> int:
     concerns = concerns_for(bundle)
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S%fZ")
     rel = f"reviews/conformance-{stamp}.md"
-    rows = "\n".join(f"| {c['id']} | {c['severity']} | {c['evidence']} |" for c in concerns) or "| — | — | no concerns |"
+    rows = (
+        "\n".join(f"| {c['id']} | {c['severity']} | {c['evidence']} |" for c in concerns)
+        or "| — | — | no concerns |"
+    )
     verdict = "revise" if any(c["severity"] == "high" for c in concerns) else "pass"
     (bundle / rel).write_text(
         "---\ntype: Review\nokf_spec: MOMOTRON-PLAN\ndescription: Mechanical conformance pass.\n---\n"
-        f"# Conformance pass\n\nVerdict: **{verdict}**\n\n| Concern | Severity | Evidence |\n| :-- | :-- | :-- |\n{rows}\n")
-    result = {"status": "succeeded", "summary": f"{len(concerns)} concern(s); verdict {verdict}",
-              "outputs": {"route": verdict, "concerns": concerns, "review": rel}, "artifacts": [rel]}
+        f"# Conformance pass\n\nVerdict: **{verdict}**\n\n| Concern | Severity | Evidence |\n| :-- | :-- | :-- |\n{rows}\n"
+    )
+    result = {
+        "status": "succeeded",
+        "summary": f"{len(concerns)} concern(s); verdict {verdict}",
+        "outputs": {"route": verdict, "concerns": concerns, "review": rel},
+        "artifacts": [rel],
+    }
     Path(os.environ["MOMOTRON_RESULT"]).write_text(json.dumps(result))
     return 0
 
