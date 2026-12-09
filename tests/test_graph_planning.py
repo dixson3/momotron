@@ -72,8 +72,23 @@ def red_team(packet):
 
 
 def always_revise(packet):
-    f = {"subject": "plan", "text": "not convinced", "disposition": "open"}
+    f = {"subject": "plan", "severity": "blocking", "text": "not convinced", "disposition": "open"}
     return {"status": "succeeded", "outputs": {"verdict": "revise", "findings": [f]}}
+
+
+def accepting(*severities: str):
+    """A review that accepts while raising one open finding per given severity (None: omitted)."""
+
+    def review(packet):
+        fs = []
+        for i, sev in enumerate(severities, 1):
+            f = {"subject": "api", "text": f"worry {i}", "disposition": "open"}
+            if sev is not None:
+                f["severity"] = sev
+            fs.append(f)
+        return {"status": "succeeded", "outputs": {"verdict": "accept", "findings": fs}}
+
+    return review
 
 
 AGENTS = {"validation:review": reviewer, "validation:red-team": red_team}
@@ -202,6 +217,58 @@ def test_a_finding_without_subject_or_disposition_cannot_route_accept(planner):
     assert pl.status()["validation"][0]["status"] == "exhausted"
     check = json.loads(_check_evidence(pl.run.path))
     assert check["kind"] == "fail" and "missing subject" in check["tool"]["runs"][0]["stdout"]
+
+
+def test_an_accepted_round_with_only_nonblocking_findings_is_validated_with_notes(planner):
+    pl = planner(plan_text(FAST, FAST))
+    digest = pl.latest()["digest"]
+    agents = {
+        "validation:review": accepting("nonblocking", "nonblocking"),
+        "validation:red-team": accepting("nonblocking"),
+    }
+    done = drive(pl, agents)
+    # accepted in round 1: no revision packet, no plan edit
+    assert done["result"] == "completed" and done["state"] == "validated" and done["subject"] == digest
+    assert sorted(n["text"] for n in done["notes"]) == ["worry 1", "worry 1", "worry 2"]
+    assert all(n["severity"] == "nonblocking" for n in done["notes"])
+    notes_file = pl.run.plan.revisions_dir / f"{digest}.notes.json"
+    assert done["notes_file"] == str(notes_file)
+    assert json.loads(notes_file.read_text())["notes"] == done["notes"]
+    assert pl.next()["result"] == "completed"  # idempotent, still no revision packet
+
+    st = pl.status()
+    rounds = st["validation"][0]["rounds"]
+    assert [(r["iteration"], r["verdict"]) for r in rounds] == [(1, "accept")]
+    assert st["validation"][0]["status"] == "accepted"
+    assert len(st["findings"]) == 3
+    assert all(f["disposition"] == "deferred" and f["noted"] for f in st["findings"])
+    assert st["notes"]["notes"] == done["notes"]
+    assert pl.revision_notes() == done["notes"]  # what execution packets carry as plan_notes
+
+
+def test_an_accepted_round_with_a_blocking_finding_still_routes_revise(planner):
+    pl = planner(plan_text(FAST, FAST))
+    agents = {
+        "validation:review": accepting("nonblocking", "blocking"),
+        "validation:red-team": accepting(),
+    }
+    out = drive(pl, agents)
+    assert out["result"] == "work-ready" and out["kind"] == "revision"
+    assert sorted(f["severity"] for f in out["findings"]) == ["blocking", "nonblocking"]
+    assert all(f["disposition"] == "open" and not f["noted"] for f in out["findings"])
+    assert pl.status()["validation"][0]["rounds"][0]["verdict"] == "revise"
+    assert pl.status()["notes"] is None
+
+
+@pytest.mark.parametrize("severity", [None, "minor"])
+def test_a_finding_without_a_known_severity_cannot_route(planner, severity):
+    pl = planner(plan_text(FAST, FAST))
+    out = drive(pl, {"validation:review": accepting(severity), "validation:red-team": accepting()})
+    assert out["result"] == "blocked-human"
+    rounds = pl.status()["validation"][0]["rounds"]
+    assert all(r["outcome"] != "succeeded" and r["verdict"] is None for r in rounds)
+    check = json.loads(_check_evidence(pl.run.path))
+    assert check["kind"] == "fail" and "severity must be one of" in check["tool"]["runs"][0]["stdout"]
 
 
 def _check_evidence(run_dir: Path) -> str:

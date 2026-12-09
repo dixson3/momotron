@@ -15,14 +15,18 @@ Graph model (all in the run's single store; definitions pinned in ``inputs/`` at
   its ``rounds`` occurrence owns a bounded series of ``round`` runs (``Pim.repeat``, ADR 0018; the
   bound is ``:repeat {:max_rounds N :independent true}`` in the EDN). Each round binds one plan
   digest: an independent reviewer and red-team (separate packets; the red-team never sees the
-  reviewer's output), the bundled ``findings-check`` tool (every finding has a subject and a
-  disposition) and a gateway (accept | revise | exception).
+  reviewer's output), the bundled ``findings-check`` tool (every finding has a subject, a
+  severity and a disposition) and a gateway (accept | revise | exception).
 * ``plan-research`` / ``plan-experiment``: invoked with a revision node as owner (hook
   ``research[:name]`` / ``experiment[:name]``); their published outputs become files under
   ``runs/<id>/artifacts/`` with sha256 digests, referenced from the revision node (``ref add``).
 
-Rules: a revise verdict needs a new revision (``revise``), which must give every open finding a
-disposition (fixed, rejected, deferred); the next round runs both reviews on the new digest. A
+Rules: a round routes accept when both reviews accept and no open finding is ``blocking``. The
+open ``nonblocking`` findings of an accepted round are notes: they read as ``deferred`` and are
+written beside the accepted revision (``revisions/<digest>.notes.json``) for the executor, with
+no plan edit or further round. A revise verdict needs a new revision (``revise``), which must give
+every open finding a disposition (fixed, rejected, deferred); the next round runs both reviews on
+the new digest. A
 result for an older digest is refused (``stale-subject``). When the series exhausts, an
 intervention request (request id, generation = validation attempt, reason, subject digest) is
 persisted in the graph before anything waits on it; ``answer`` must name the current generation
@@ -50,6 +54,7 @@ OBSERVER, MOMOTRON = "observer", "momotron"
 ROLE_ACTORS = {"review": "reviewer", "red-team": "red-team"}
 REVISION_LABEL, INTERVENTION_LABEL = "momotron-revision", "momotron-intervention"
 RESOLVED = ("fixed", "rejected", "deferred")
+NOTE_TEXT = "nonblocking finding of an accepted round, kept as a note with the accepted revision"
 EXEC_HOOKS = ("decision", "exhausted")  # intervention hooks owned by graph_execute
 MAX_STEPS = 200
 
@@ -309,10 +314,13 @@ class Planner:
                     # revised after acceptance: validate the new revision in a new generation
                     self._invoke_validation(generation=self._next_generation())
                     continue
+                notes = self.notes(subject)
                 return {
                     "result": "completed",
                     "state": "validated",
                     "subject": outcome["outputs"]["subject"]["value"],
+                    "notes": notes["notes"],
+                    "notes_file": notes["file"],
                     "latest": subject,
                     "validation_run": vrun,
                     "generation": gen,
@@ -557,6 +565,13 @@ class Planner:
                         f = f if isinstance(f, dict) else {"text": str(f)}
                         fid = f"g{s['generation']}-r{rnd['iteration']}-{role}-{i}"
                         disp, rev = resolved.get(fid, ({"disposition": f.get("disposition")}, None))
+                        if (
+                            rev is None
+                            and disp.get("disposition") == "open"
+                            and f.get("severity") == "nonblocking"
+                            and rnd.get("verdict") == "accept"
+                        ):
+                            disp = {"disposition": "deferred", "note": NOTE_TEXT, "noted": True}
                         out.append(
                             {
                                 "id": fid,
@@ -570,12 +585,47 @@ class Planner:
                                 "text": f.get("text"),
                                 "disposition": disp.get("disposition"),
                                 "note": disp.get("note"),
+                                "noted": bool(disp.get("noted")),
                                 "resolved_in": None
                                 if rev is None
                                 else {"revision": rev["n"], "digest": rev["digest"]},
                             }
                         )
         return out
+
+    def notes(
+        self, digest: str | None = None, findings: list[dict] | None = None, *, write: bool = True
+    ) -> dict:
+        """The nonblocking findings kept as notes with an accepted revision (the validated one by
+        default), written to ``revisions/<digest>.notes.json`` beside the revision snapshot
+        unless ``write`` is false."""
+        digest = digest or self.validated_subject()
+        if digest is None:
+            return {"subject": None, "file": None, "notes": []}
+        rows = [
+            {k: f.get(k) for k in ("id", "role", "round", "subject", "severity", "text")}
+            for f in (self.findings() if findings is None else findings)
+            if f.get("noted") and f["subject_digest"] == digest
+        ]
+        path = self.run.plan.revisions_dir / f"{digest}.notes.json"
+        body = (json.dumps({"subject": digest, "notes": rows}, indent=1, sort_keys=True) + "\n").encode()
+        if write and (not path.is_file() or path.read_bytes() != body):
+            L.atomic_write(path, body)
+        return {"subject": digest, "file": str(path) if path.is_file() else None, "notes": rows}
+
+    def revision_notes(self) -> list[dict]:
+        """Notes of the latest revision for an execution packet: read from the notes file, or
+        derived (and written) once when the revision is validated but the file is missing."""
+        digest = self.latest()["digest"]
+        path = self.run.plan.revisions_dir / f"{digest}.notes.json"
+        if path.is_file():
+            try:
+                return json.loads(path.read_text(encoding="utf-8")).get("notes") or []
+            except (OSError, ValueError, AttributeError):
+                pass  # unreadable: derive it again below
+        if self.validated_subject() == digest:
+            return self.notes(digest)["notes"]
+        return []
 
     def _write_findings(self, pr: T.ProcRun, show: dict) -> str:
         reviews = []
@@ -593,6 +643,8 @@ class Planner:
 
     def status(self) -> dict:
         revs = self.revisions() or [self.latest()]
+        findings = self.findings()
+        validated = self.validated_subject()
         return {
             "result": "ok",
             "run_id": self.run.run_id,
@@ -619,7 +671,8 @@ class Planner:
                 }
                 for s in self._series()
             ],
-            "findings": self.findings(),
+            "findings": findings,
+            "notes": self.notes(validated, findings, write=False) if validated else None,
             "interventions": self.interventions(),
         }
 

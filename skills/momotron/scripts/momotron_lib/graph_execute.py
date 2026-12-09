@@ -393,6 +393,7 @@ class Driver:
                 for o in ad.show(pr)["occurrences"]
                 if o.get("kind") == "task" and P._accepted_outputs(o) is not None
             },
+            plan_notes=self.pl.revision_notes(),  # nonblocking findings kept at plan acceptance
             **(extra or {}),
         )
         T._write_json(ad.attempt_dir(attempt) / "packet.json", packet)

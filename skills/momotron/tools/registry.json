@@ -103,10 +103,10 @@
    }
   },
   "findings-check": {
-   "version": "1.0.0",
+   "version": "1.1.0",
    "script": "scripts/findings_check.py",
    "mode": "read-only",
-   "description": "Every validation finding carries a subject and a disposition; routes accept or revise.",
+   "description": "Every validation finding carries a subject, a severity and a disposition; routes accept (no open blocking finding) or revise.",
    "args": {
     "findings": {
      "type": "path",
@@ -136,6 +136,14 @@
      "required": true
     },
     "open": {
+     "type": "integer",
+     "required": true
+    },
+    "blocking": {
+     "type": "integer",
+     "required": true
+    },
+    "notes": {
      "type": "integer",
      "required": true
     },

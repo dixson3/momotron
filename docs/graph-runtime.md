@@ -130,7 +130,7 @@ PEP 723 script, version, mode (`read-only` or `write`), typed arguments (`path`,
 | :-- | :-- | :-- |
 | `adr-index-check` | read-only | every `NNNN-*.md` ADR is titled and linked from the index; every relative index link resolves |
 | `index-entry` | write | ensures one `- <key>: <text> <!-- op:<operation-key> -->` line in an index file. `--check` is its postcondition |
-| `findings-check` | read-only | validates review findings and dispositions |
+| `findings-check` | read-only | validates review findings (subject, severity, disposition); routes accept when no open finding is blocking |
 | `text-metrics` | read-only | measures text in an experiment fixture |
 | `md-link-check` | read-only | checks local links in a Markdown index |
 
@@ -185,10 +185,10 @@ also holds the bundled planning definitions from
 
 | Command | Effect |
 | :-- | :-- |
-| `momotron graph plan-next <plan>` | the next packet (`work-ready`, exit 10), an intervention (`blocked-human`, 11) or `completed` (`state: validated`) |
+| `momotron graph plan-next <plan>` | the next packet (`work-ready`, exit 10), an intervention (`blocked-human`, 11) or `completed` (`state: validated`, with the accepted revision's `notes` and `notes_file`) |
 | `momotron graph plan-submit <plan> --attempt A [--result FILE]` | validate and submit the foreground's result for a packet |
 | `momotron graph plan-revise <plan> --dispositions FILE` | snapshot the edited `plan.edn` as the next revision; every open finding needs `fixed`, `rejected` or `deferred` |
-| `momotron graph plan-status <plan>` | revisions, validation attempts with their round history, findings with dispositions, interventions |
+| `momotron graph plan-status <plan>` | revisions, validation attempts with their round history, findings with dispositions, notes of the validated revision, interventions |
 | `momotron graph interventions <plan>` / `answer <plan> --request R --generation G --choice extend\|stop --actor NAME` | open requests; a human answer |
 | `momotron graph research <plan> --question Q` / `experiment <plan> --question Q --input FILE` | invoke research or an experiment for the latest revision |
 | `momotron graph provenance <plan>` | each revision's research/experiment runs and artifacts, with each file re-hashed |
@@ -198,7 +198,13 @@ epic `planning#planning`. Its `rounds` task declares `:repeat {:max_rounds 3 :in
 so each round is a separate run (`Pim.repeat`) bound to one plan digest. A round has a reviewer
 packet, then a red-team packet that does not include the reviewer's output, then the bundled
 `findings-check` tool and a gateway (accept, revise or exception). The check fails, so the round
-cannot route, when a finding has no subject or disposition. After a revise verdict the
+cannot route, when a finding has no subject, no disposition, or a severity other than `blocking`
+or `nonblocking`. The round routes accept when both reviews accept and no open finding is
+`blocking`; it routes revise when either review says `revise` or a blocking finding is open.
+The open nonblocking findings of an accepted round are notes: `plan-status` shows them as
+`deferred` (`noted: true`), they are written beside the accepted revision as
+`revisions/<digest>.notes.json`, and every execution agent packet carries them as `plan_notes`.
+They need no plan edit and no further round. After a revise verdict the
 foreground gets a `revision` request listing the open findings. `plan-revise` records the new
 revision and the dispositions, and the next round runs both reviews on the new digest. A result
 for an older digest is refused with `stale-subject`, and pim cancels the old round.

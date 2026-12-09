@@ -31,7 +31,7 @@
          :accepts {:verdict {:type :string :required true}
                    :findings {:type :array :required true}}})
       (task check
-        {:title "Every finding carries a subject and a disposition"
+        {:title "Every finding carries a subject, a severity and a disposition"
          :executor {:kind :tool :tool "findings-check" :args {:findings "{param:findings}"}}
          :rework {:max_cycles 0}})
       (exclusive-gateway decide {:title "Accept, revise or exception?" :outcomes [:accept :revise :exception] :default :exception})
