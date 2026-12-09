@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.12"
-# dependencies = []
+# dependencies = ["pydantic>=2,<3"]  # required by the native PIM binding
 # ///
 """momotron entry script — run with `uv run <skill>/scripts/momotron.py`."""
 import sys

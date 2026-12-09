@@ -27,7 +27,7 @@ def test_entry_script_runs_from_foreign_cwd(tmp_path):
 @pytest.mark.req("REQ-MOMO-002")
 def test_entry_script_declares_pep723_dependencies():
     text = (SKILL / "scripts" / "momotron.py").read_text()
-    assert "# /// script" in text and "dependencies = []" in text
+    assert "# /// script" in text and 'dependencies = ["pydantic>=2,<3"]' in text
 
 
 @pytest.mark.parametrize(
