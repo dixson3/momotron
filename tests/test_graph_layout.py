@@ -360,3 +360,50 @@ def test_graph_binding_reports_the_installed_release_from_config_pim_site(site, 
     assert out.get("supported") is None  # only `graph binding` judges runtime support
     code, out = cli(tmp_path, None, "graph", "binding", "--project", tmp_path)
     assert out["supported"] is True
+
+
+def _mark_schema_v1(store: Path, run_dir: Path) -> None:
+    """Make a run look as if an older pim created it: an older native store schema, and another
+    pim build recorded in run.json."""
+    marker = store / "native" / "pim-store.json"
+    doc = json.loads(marker.read_text())
+    doc["schema_version"] -= 1
+    marker.write_text(json.dumps(doc))
+    meta = json.loads((run_dir / G.RUN_FILE).read_text())
+    meta["pim"].update(manifest_sha256="0" * 64, source_revision="1" * 40)
+    (run_dir / G.RUN_FILE).write_text(json.dumps(meta))
+
+
+def test_a_store_of_an_older_schema_is_refused_with_the_rebuild_command_then_rebuilt(pim_binding, project):
+    pd = G.create_plan(project, "old-schema")
+    out = G.start(pd, pim_binding)
+    run_dir = pd.runs_dir / out["run_id"]
+    store = run_dir / "store"
+    _mark_schema_v1(store, run_dir)
+    with pytest.raises(MomoError) as ei:
+        G.resume(pd, pim_binding)
+    err = ei.value
+    assert err.code == "store-rebuild-required"
+    assert err.detail["remedy"] == f"momotron graph rebuild old-schema --run {out['run_id']}"
+    assert err.detail["store"] == str(store) and err.detail["pim"]["code"] == "rebuild_required"
+    drift = err.detail["binding_drift"]
+    assert drift["recorded"]["source_revision"] == "1" * 40
+    assert drift["current"]["manifest_sha256"] == pim_binding.capabilities()["sha256"]
+    assert G.owner_status(pim_binding, store)["state"] != "running"
+
+    rep = G.rebuild_store(pd, pim_binding)
+    assert rep["run_id"] == out["run_id"] and rep["rebuild"]["journal_modified"] is False
+    assert Path(rep["rebuild"]["preserved"]).is_dir()  # pim keeps the previous native files
+    again = G.resume(pd, pim_binding)
+    assert again["store"]["store_uuid"] == out["store"]["store_uuid"]
+    assert [r["alias"] for r in again["ready"]] == [r["alias"] for r in out["ready"]]
+
+
+def test_rebuild_refuses_a_store_whose_owner_is_running(pim_binding, project):
+    pd = G.create_plan(project, "busy")
+    out = G.start(pd, pim_binding)
+    store = pd.runs_dir / out["run_id"] / "store"
+    with G.open_store(pim_binding, pd, store), pytest.raises(MomoError) as ei:
+        G.rebuild_store(pd, pim_binding)
+    assert ei.value.code == "store-owner-running"
+    assert G.binding_drift(pim_binding, store) is None  # same build as recorded

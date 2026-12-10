@@ -58,6 +58,7 @@ directory, and `run.json` records them relative, so the plan directory carries i
 | `momotron graph start <plan> [--revision current\|DIGEST] [--guidance FILE --rationale TEXT] [--process-dir ID=DIR]` | create the plan's first run and store |
 | `momotron graph resume <plan> [--run ID]` | reopen the latest (or named) run's same store; report ready nodes |
 | `momotron graph rerun <plan> [--run ID] [--revision source\|current\|DIGEST]` | explicit rerun: a fresh run id and store |
+| `momotron graph rebuild <plan> [--run ID]` | rebuild the run store's native graph from its journal, after a PIM store schema change |
 | `momotron graph show <plan>` | revisions and runs, offline |
 | `momotron graph binding` | the binding in use, its contract, manifest digest, source revision and whether it is supported |
 
@@ -101,6 +102,22 @@ It never creates a store. Restarting a controller or continuing a conversation i
 pinned plan revision; `--revision current` uses the edited `plan.edn` and a digest selects any
 validated revision. `run.json` records `rerun_of` (`run_id`, `plan_digest`, `store_uuid` of the
 source). Earlier runs and stores are left untouched.
+
+## Stores after a PIM upgrade
+
+PIM does not migrate a store when its store schema version changes. A binding refuses a run
+store created under another schema version, and every verb that opens the store then fails with
+`store-rebuild-required`. The error names the store, the command to run, and under
+`binding_drift` the PIM build recorded in `run.json` next to the build now in use.
+
+`graph rebuild` rebuilds the store's native graph from its journal with the binding's bundled
+`pim-owner` (`maintenance --action rebuild`). No owner may be serving the store, so stop the
+run's controller first; a running owner is refused with `store-owner-running`. The journal is
+not modified, the run keeps its `store_uuid`, and PIM keeps the previous native files under
+`store/native-evidence/`. `resume` then works as before.
+
+The rebuild is one-way: an older PIM cannot read the rebuilt store. Rebuild only the runs to be
+continued under the new PIM. `run.json` keeps the build that created the run.
 
 ## Steps: bundled tools and agents
 

@@ -37,7 +37,7 @@ $MOMO resume <plan>
 
 `graph execute` prompts the named acpx controller session and returns a receipt. `run` waits for its turn to finish. The controller uses `graph controller-step` followed by `graph dispatch` or `graph close` as directed by its packet. Only `graph dispatch` prompts the worker session. As the observer, use `graph observe` for heartbeat, owner state and requests. Follow the recorded packet when acting as a worker or controller.
 
-Resume reopens the same run and store. `graph rerun` creates a fresh run and requires an operator decision. A run pins its inputs, processes and tools. A worker's result must satisfy the packet's `accepts` contract. Follow the packet's workspace and write constraints.
+Resume reopens the same run and store. After a PIM upgrade a verb can fail with `store-rebuild-required`. Relay it to the operator; `graph rebuild <plan>` is one-way and requires an operator decision. `graph rerun` creates a fresh run and requires an operator decision. A run pins its inputs, processes and tools. A worker's result must satisfy the packet's `accepts` contract. Follow the packet's workspace and write constraints.
 
 Completion hooks come from `.momotron/policy.json` and the plan's `:hooks` selections. `graph policy-why` explains the resolution. Relay a conflict or failed guarded close to the operator with its evidence.
 

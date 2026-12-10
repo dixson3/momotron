@@ -240,12 +240,12 @@ def _owner_exe(pim: Any) -> Path:
     return Path(owner["path"])
 
 
-def _owner(pim: Any, action: str, store_dir: Path, *extra: str) -> dict:
+def _owner(pim: Any, action: str, store_dir: Path, *extra: str, timeout: int = 60) -> dict:
     p = subprocess.run(
         [str(_owner_exe(pim)), action, "--store-dir", str(store_dir), *extra],
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=timeout,
     )
     try:
         env = json.loads(p.stdout)
@@ -266,6 +266,56 @@ def owner_status(pim: Any, store_dir: Path) -> dict:
 
 def owner_stop(pim: Any, store_dir: Path) -> dict:
     return _owner(pim, "stop", store_dir, "--wait-ms", "20000")
+
+
+def binding_drift(pim: Any, store_dir: Path) -> dict | None:
+    """The pim build ``run.json`` recorded when the run owning ``store_dir`` was created and the
+    build of the binding in use, when they differ (None when they match or neither is known).
+    The record is looked up next to the store (``runs/<id>/run.json``, the default layout)."""
+    try:
+        meta = json.loads((store_dir.parent / RUN_FILE).read_text(encoding="utf-8"))
+        manifest = pim.capabilities()
+    except Exception:  # noqa: BLE001 - drift is a diagnostic; never mask the original failure
+        return None
+    current = {
+        "manifest_sha256": manifest.get("sha256"),
+        "source_revision": (manifest.get("build") or {}).get("source_revision"),
+    }
+    recorded = {k: (meta.get("pim") or {}).get(k) for k in current}
+    if not recorded["manifest_sha256"] or recorded == current:
+        return None
+    return {"recorded": recorded, "current": current}
+
+
+def _store_error(pim: Any, plan: PlanDir, store_dir: Path, e: Exception) -> MomoError:
+    """A pim refusal while a run store is open. A store whose native graph the binding cannot
+    read (pim ``rebuild_required``, e.g. after a store schema change) becomes
+    ``store-rebuild-required`` naming the store and the rebuild command; that and an internal
+    error (an older binding on a newer store) carry the recorded and current pim builds."""
+    err = PB.pim_error(e, "store")
+    code = getattr(e, "code", None)
+    if code not in ("rebuild_required", "internal_error"):
+        return err
+    drift = binding_drift(pim, store_dir)
+    if drift:
+        err.detail["binding_drift"] = drift
+    if code != "rebuild_required":
+        return err
+    remedy = f"momotron graph rebuild {plan.name} --run {store_dir.parent.name}"
+    built = (
+        f" (created by pim {str(drift['recorded']['source_revision'])[:12]}, "
+        f"now pim {str(drift['current']['source_revision'])[:12]})"
+        if drift
+        else ""
+    )
+    return MomoError(
+        "store-rebuild-required",
+        f"the run store {store_dir} cannot be read by this pim binding{built}; rebuild its native "
+        f"graph from the journal with `{remedy}`. An older pim cannot read the store afterwards.",
+        store=str(store_dir),
+        remedy=remedy,
+        **err.detail,
+    )
 
 
 # ------------------------------------------------------------------- plan dirs
@@ -527,7 +577,7 @@ def open_store(pim: Any, plan: PlanDir, store_dir: Path, *, create: bool = False
         handle = pim.Pim(f"ladybug:{store_dir}", None, actor=ACTOR, cwd=str(plan.path))
         yield handle
     except pim.PimError as e:
-        raise PB.pim_error(e, "store") from None
+        raise _store_error(pim, plan, store_dir, e) from None
     finally:
         del handle
         if not was_running and store_dir.is_dir():
@@ -834,6 +884,33 @@ def resume(plan: PlanDir, pim: Any, run_id: str | None = None) -> dict:
         "mounts": mounts,
         "ready": ready,
         "capabilities": {k: caps[k] for k in ("contract", "manifest_sha256", "source_revision")},
+    }
+
+
+def rebuild_store(plan: PlanDir, pim: Any, run_id: str | None = None) -> dict:
+    """Rebuild a run store's native graph from its journal with the binding's bundled
+    ``pim-owner`` (``maintenance --action rebuild``; offline, so no owner may be running). Needed
+    when pim's store schema changes: pim does not migrate a store, and refuses it until rebuilt.
+    The journal is not modified and pim keeps the previous native files in the store. One-way:
+    an older pim cannot read the rebuilt store."""
+    require_capabilities(pim)
+    run = plan.run(run_id)
+    store_dir = run.store_dir
+    if not store_dir.is_dir():
+        raise MomoError("store-missing", f"the run store {store_dir} does not exist")
+    if owner_status(pim, store_dir).get("state") == "running":
+        raise MomoError(
+            "store-owner-running",
+            f"an owner is serving {store_dir}; stop the run's controller before rebuilding",
+            store=str(store_dir),
+        )
+    report = _owner(pim, "maintenance", store_dir, "--action", "rebuild", timeout=1800)
+    return {
+        "action": "rebuild",
+        "run_id": run.run_id,
+        "store": str(store_dir),
+        "rebuild": report,
+        "binding_drift": binding_drift(pim, store_dir),
     }
 
 

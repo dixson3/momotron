@@ -50,15 +50,16 @@ EXECUTION = (
     "dispatch",
     "close",
 )
-ACTIONS = ("binding", "list", "new", "validate", "start", "resume", "rerun", "show", *PLANNING, *ARCHIVE)
-NEEDS_PLAN = ("new", "validate", "start", "resume", "rerun", "show", *PLANNING, *ARCHIVE)
+LAYOUT = ("new", "validate", "start", "resume", "rerun", "rebuild", "show")
+ACTIONS = ("binding", "list", *LAYOUT, *PLANNING, *ARCHIVE)
+NEEDS_PLAN = (*LAYOUT, *PLANNING, *ARCHIVE)
 
 
 def _args(p):
     common(p)
     p.add_argument("action", choices=ACTIONS)
     p.add_argument("plan", nargs="?", help="plan name under .momotron/plans/, or a plan directory")
-    p.add_argument("--run", help="resume/rerun: the run to reopen or rerun (default: the latest)")
+    p.add_argument("--run", help="resume/rerun/rebuild: the run to act on (default: the latest)")
     p.add_argument(
         "--revision",
         help="start: `current` (default) or a validated plan digest; rerun: `source` (default, the "
@@ -129,7 +130,8 @@ def _pairs(items: list[str]) -> dict[str, str]:
 
 @command(
     "graph",
-    "graph runtime plans in .momotron/plans/: binding, list, new, validate, start, resume, rerun, show",
+    "graph runtime plans in .momotron/plans/: binding, list, new, validate, start, resume, rerun, "
+    "rebuild, show",
     _args,
 )
 def cmd_graph(args):
@@ -173,6 +175,8 @@ def cmd_graph(args):
         )
     elif args.action == "resume":
         out = G.resume(pd, pim, args.run)
+    elif args.action == "rebuild":
+        out = G.rebuild_store(pd, pim, args.run)
     else:
         out = G.rerun(
             pd,

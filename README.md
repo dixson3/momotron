@@ -4,7 +4,7 @@ Momotron plans, reviews and executes work as an EDN graph. Each run has a PIM st
 
 ## Install
 
-Use uv-managed Python 3.12 or newer. Install the native PIM binding separately. Momotron accepts `pim-plan-contract` v2 or v3 when the binding meets the required capability versions. `momotron graph binding` reports which binding was loaded and whether it is supported. See the [PIM installation guide](docs/pim-backend.md#using-an-installed-pim-release-supported).
+Use uv-managed Python 3.12 or newer. Install the native PIM binding separately. Momotron accepts `pim-plan-contract` v2 or v3 when the binding meets the required capability versions. `momotron graph binding` reports which binding was loaded and whether it is supported. See the [PIM installation guide](docs/pim-backend.md#using-an-installed-pim-release-supported). Keep the `pim` CLI and the binding on the same build, and see [upgrading PIM](docs/pim-backend.md#upgrading-pim) for stores created by an earlier release.
 
 Install the skill from a checkout with `npx --yes --package=skills@1.8.1 skills add /path/to/momotron --skill momotron --agent claude-code --copy -y`. Add `--global` for user scope. Use the installed skill's `scripts/momotron.py` with `uv run`, or install a standalone CLI with `uv tool install --from /path/to/momotron momotron`.
 
