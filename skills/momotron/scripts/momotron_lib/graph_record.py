@@ -413,9 +413,14 @@ class Recorder:
                     "store_id": export["store_id"],
                     "journal_id": export["journal_id"],
                     "commands": export["commands"],
+                    # whether the archive holds every command from genesis: an EDN store that
+                    # was compressed exports its snapshot and only the commands after it
+                    "snapshot_seq": export.get("snapshot_seq"),
+                    "from_genesis": export.get("snapshot_seq") is None,
                 },
                 "store": {
-                    "dsn": "file:store",
+                    "dsn": f"file:{G.STORE_DIRNAME}",  # relative to the run directory
+                    "backend": self.run.backend,
                     "store_uuid": self.run.meta["store"]["store_uuid"],
                     "retained": True,
                 },
@@ -443,11 +448,22 @@ class Recorder:
             raise
 
     def _export(self) -> dict:
-        """Export the journal to graph.edn at the recorded terminal head (resumable)."""
+        """Export the journal to graph.edn at the recorded terminal head (resumable). The
+        terminal head is the head the first export captures; a later export of the same publish
+        that finds another head is refused."""
         exe = pim_cli(self.pl.pim)
         partial = self.run.path / "graph.partial.edn"
         partial.unlink(missing_ok=True)
-        out = _cli(exe, "--store", f"ladybug:{self.run.store_dir}", "graph", "export", file_dsn(partial))
+        out = _cli(
+            exe,
+            "--store",
+            G.BACKENDS[self.run.backend].uri(self.run.store_dir),
+            "graph",
+            "export",
+            file_dsn(partial),
+            edn_store=_edn_store(self.run.backend, self.run.store_dir),
+            plan=self.run.plan.name,
+        )
         state_f = self.run.path / ARCHIVE_FILE
         state = X._read(state_f)
         if state and state["head"] != out["head"]:
@@ -475,14 +491,44 @@ def _resolve(base: Path, dsn: str) -> Path:
     return (base / dsn[len("file:") :].split("#", 1)[0]).resolve()
 
 
+def _edn_store(backend: str, store_dir: Path) -> Path | None:
+    """The store file the pim CLI works on, for an EDN store (None for Ladybug)."""
+    return store_dir / G.EDN_STORE_FILE if backend == "edn" else None
+
+
+def archive_backend(run_dir: Path, res: dict | None, pim: Any = None) -> str:
+    """The store backend of a published run: ``store.backend`` of its result.edn (a result
+    without the field was published before EDN run stores existed and reads as ``ladybug``).
+    It must agree with the store DSN in ``run.json`` (``archive-invalid`` otherwise). With
+    ``pim`` the binding must serve that backend (``pim-capabilities-unsupported``), checked by
+    :func:`graph_layout.run_backend` before the archive is read or a store created. Before
+    result.edn exists (during publish) the backend is the run's."""
+    if pim is not None:
+        recorded = G.run_backend(pim, run_dir)
+    else:
+        recorded = G.Run(G.PlanDir(run_dir.parents[1]), run_dir.name).backend
+    if res is None:
+        return recorded
+    named = (res.get("store") or {}).get("backend") or "ladybug"
+    if named != recorded:
+        raise MomoError(
+            "archive-invalid",
+            f"result.edn names a {named} store, but run.json records a {recorded} store",
+            problems=[{"dsn": f"file:{RESULT_FILE}", "problem": "backend-mismatch"}],
+        )
+    return named
+
+
 def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = True) -> dict:
     """Offline verification of a published run directory: every artifact digest, the export,
     and every evidence ref in the graph (read through ``offline:graph.edn``, no owner)."""
     run_dir = Path(run_dir).resolve()
     problems: list[dict] = []
     rf = run_dir / RESULT_FILE
-    if rf.is_file():
-        res = read_edn(rf.read_text(encoding="utf-8"))
+    res = read_edn(rf.read_text(encoding="utf-8")) if rf.is_file() else None
+    if offline_pim is not None:
+        archive_backend(run_dir, res, offline_pim)  # the gate, before the archive is read
+    if res is not None:
         entries = [
             *res["artifacts"],
             res["index"],
@@ -491,9 +537,14 @@ def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = Tru
     elif require_result:
         raise MomoError("archive-unpublished", f"{rf} does not exist (the run was not published)")
     else:
-        res = None
-        idx = json.loads((run_dir / INDEX_REL).read_text(encoding="utf-8"))
-        entries = idx["files"]
+        try:
+            entries = json.loads((run_dir / INDEX_REL).read_text(encoding="utf-8"))["files"]
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            raise MomoError(
+                "archive-invalid",
+                f"the artifact index {run_dir / INDEX_REL} cannot be read: {e}",
+                problems=[{"dsn": f"file:{INDEX_REL}", "problem": "unreadable"}],
+            ) from None
     for e in entries:
         f = _resolve(run_dir, e["dsn"])
         if not f.is_file():
@@ -636,24 +687,37 @@ def inspect(run_dir: Path, pim: Any) -> dict:
 
 
 def restore(run_dir: Path, dest: Path, pim: Any) -> dict:
-    """Import the export into a fresh store under a fresh owner (``graph import --fork``) and
-    answer the provenance queries from it; the restored owner is stopped afterwards."""
+    """Import the export into a fresh store of the archive's backend as a fork (``graph import
+    --fork``: a separate writable identity) and answer the provenance queries from it. A
+    restored Ladybug store gets a fresh owner, stopped again afterwards."""
     run_dir, dest = Path(run_dir).resolve(), Path(dest).resolve()
     rep = verify(run_dir)  # never restore an archive that does not verify
     if rep["problems"]:
         raise MomoError("archive-invalid", "the archive does not verify", problems=rep["problems"])
+    backend = archive_backend(run_dir, rep["result_doc"], pim)  # the gate, before a store is created
+    b = G.BACKENDS[backend]
     exe = pim_cli(pim)
-    store = dest / "store"
+    store = dest / G.STORE_DIRNAME
     if store.exists():
         raise MomoError("store-exists", f"{store} already exists")
     dest.mkdir(parents=True, exist_ok=True)
-    imp = _cli(
-        exe, "--store", f"ladybug:{store}", "graph", "import", file_dsn(run_dir / GRAPH_FILE), "--fork"
-    )
+    if backend == "edn":
+        store.mkdir()  # pim creates the store file, not its directory
     plan = G.PlanDir(run_dir.parents[1])
-    with G.open_store(pim, plan, store):
-        traced = trace(pim, f"ladybug:{store}", run_dir)
-    return {"result": "ok", "store": str(store), "import": imp, "provenance": traced}
+    imp = _cli(
+        exe,
+        "--store",
+        b.uri(store),
+        "graph",
+        "import",
+        file_dsn(run_dir / GRAPH_FILE),
+        "--fork",
+        edn_store=_edn_store(backend, store),
+        plan=plan.name,
+    )
+    with G.open_store(pim, plan, store, backend=backend):
+        traced = trace(pim, b.uri(store), run_dir)
+    return {"result": "ok", "store": str(store), "backend": backend, "import": imp, "provenance": traced}
 
 
 def scratch_dir() -> Path:

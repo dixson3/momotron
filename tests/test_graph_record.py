@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 from momotron_lib import graph_execute as X
+from momotron_lib import graph_layout as G
 from momotron_lib import graph_record as R
 from momotron_lib.errors import MomoError
 from test_graph_execute import DOCS_MAY, EPIC_ADR, Worker
@@ -70,8 +71,13 @@ def _strip(trace: dict) -> list:
     return trace["epics"]
 
 
-def test_a_published_run_moves_verifies_traces_and_restores(setup, workspace, tmp_path, fake_acpx):
-    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
+BACKENDS = pytest.mark.parametrize("backend", ["edn", "ladybug"])
+
+
+@BACKENDS
+def test_a_published_run_moves_verifies_traces_and_restores(setup, workspace, tmp_path, fake_acpx, backend):
+    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY), backend=backend)
+    assert pl.run.backend == backend
     assert X.Controller(pl, workspace, LeakyWorker()).run_loop()["result"] == "completed"
     run_dir = pl.run.path
     ws = ("--workspace", workspace)
@@ -89,6 +95,21 @@ def test_a_published_run_moves_verifies_traces_and_restores(setup, workspace, tm
     assert len(pl._nodes(R.RESULT_LABEL)) == 1  # one terminal record
     res = R.read_edn((run_dir / R.RESULT_FILE).read_text())
     assert res["graph"]["head"] == head and res["outcome"] == "completed"
+    # the store is named relative to the run directory, with its backend; the archive holds
+    # every command from genesis (Momotron never compresses a run store)
+    assert res["store"] == {
+        "dsn": "file:store",
+        "backend": backend,
+        "store_uuid": pl.run.meta["store"]["store_uuid"],
+        "retained": True,
+    }
+    assert res["graph"]["from_genesis"] is True and res["graph"]["snapshot_seq"] is None
+    assert res["graph"]["store_id"] and res["graph"]["journal_id"] and res["graph"]["commands"] > 0
+    # the artifact index leaves out the store: its file, lock and any sidecar live in store/
+    listed = [f["dsn"] for f in json.loads((run_dir / R.INDEX_REL).read_text())["files"]]
+    assert listed and not any(d.startswith("file:store") for d in listed)
+    if backend == "edn":
+        assert sorted(p.name for p in (run_dir / "store").iterdir()) == ["store.edn", "store.edn.lock"]
     # result.edn is published last
     newest = max(
         (p.stat().st_mtime_ns for p in run_dir.rglob("*") if p.is_file() and "store" not in p.relative_to(run_dir).parts and p.name not in (R.RESULT_FILE, X.CONTROLLER_FILE)),
@@ -132,12 +153,48 @@ def test_a_published_run_moves_verifies_traces_and_restores(setup, workspace, tm
     assert len(attempts) == sum(len(h["attempts"]) for h in adr.values())  # distinct attempts
     assert seen["sessions"]["prompts"]["dsn"] in (None, "file:sessions/prompts.jsonl")
 
-    # restore under a fresh owner (fork): the same provenance answers
+    # restore as a fork into a fresh store of the archive's backend: the same provenance answers
     code, restored = _archive_cli(tmp_path, pl, "restore", moved, "--dest", tmp_path / "restored here")
     assert code == 0, restored
     assert _strip(restored["provenance"]) == _strip(prov)
-    assert restored["import"]["forked"] is True
-    assert _owners(scope) == before  # the restored owner was stopped again
+    assert restored["import"]["forked"] is True and restored["backend"] == backend
+    assert G.backend_at(Path(restored["store"])) == backend
+    assert G.store_identity(pl.pim, Path(restored["store"])) != pl.run.meta["store"]["store_uuid"]
+    assert _owners(scope) == before  # a restored Ladybug owner was stopped again; EDN has none
+
+    # an archive published before EDN run stores existed has no backend in result.edn: Ladybug
+    doc = R.read_edn((moved / R.RESULT_FILE).read_text())
+    if backend == "ladybug":
+        del doc["store"]["backend"], doc["graph"]["from_genesis"], doc["graph"]["snapshot_seq"]
+        (moved / R.RESULT_FILE).write_text(R.edn(doc) + "\n")
+        code, old = _archive_cli(tmp_path, pl, "inspect", moved)
+        assert code == 0 and old["result"] == "ok" and _strip(old["provenance"]) == _strip(prov), old
+        code, old = _archive_cli(tmp_path, pl, "restore", moved, "--dest", tmp_path / "restored old")
+        assert code == 0 and old["backend"] == "ladybug", old
+    else:
+        # an EDN archive needs a binding that offers the backend: gated before anything is read
+        real = pl.pim.capabilities()
+        older = {**real, "backends": {k: v for k, v in real["backends"].items() if k != "edn"}}
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(pl.pim, "capabilities", lambda **kw: older)
+            mp.setattr(R, "trace", lambda *a, **kw: pytest.fail("the archive was read"))
+            for verb in (
+                lambda: R.verify(moved, offline_pim=pl.pim),
+                lambda: R.inspect(moved, pl.pim),
+                lambda: R.restore(moved, tmp_path / "never", pl.pim),
+            ):
+                with pytest.raises(MomoError) as ei:
+                    verb()
+                assert ei.value.code == "pim-capabilities-unsupported"
+                assert ei.value.detail["missing"][0]["backend"] == "edn"
+            assert not (tmp_path / "never").exists()
+    # result.edn and run.json must name the same backend
+    doc["store"]["backend"] = "ladybug" if backend == "edn" else "edn"
+    (moved / R.RESULT_FILE).write_text(R.edn(doc) + "\n")
+    code, bad = _archive_cli(tmp_path, pl, "inspect", moved)
+    assert code == 2 and bad["error"]["code"] == "archive-invalid" and "run.json" in bad["error"]["message"]
+    doc["store"]["backend"] = backend
+    (moved / R.RESULT_FILE).write_text(R.edn(doc) + "\n")
 
     # a missing (or altered) artifact in the copy fails verification, naming it
     ev = moved.parents[1] / adr["e2"]["evidence"]["path"]
@@ -153,10 +210,11 @@ def test_a_published_run_moves_verifies_traces_and_restores(setup, workspace, tm
     assert rel_ev in bad["error"]["message"]
 
 
+@BACKENDS
 def test_publish_refuses_unfinished_runs_live_controllers_and_a_moved_head(
-    setup, workspace, tmp_path, fake_acpx
+    setup, workspace, tmp_path, fake_acpx, backend
 ):
-    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
+    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY), backend=backend)
     w = Worker(fail={"t2"})
     assert X.Controller(pl, workspace, w).run_loop()["result"] == "blocked-human"
     rec = R.Recorder(pl, workspace)
