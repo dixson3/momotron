@@ -40,13 +40,75 @@ and `resume` as `problem: process-not-pinned` with the hint `momotron graph reru
   runs/<run-id>/             <run-id> is <UTC date>-<NN>, e.g. 20261122-01
     run.json                 run record, written last (a run without it is never reopened)
     inputs/                  plan.edn, processes/<id>/ (roles, scripts), tools/, guidance/, manifest.json
-    store/                   the run's single Ladybug store, ladybug:runs/<run-id>/store
+    store/                   the run's single store: store.edn and its lock (edn:runs/<run-id>/store/store.edn),
+                             or a Ladybug store directory (ladybug:runs/<run-id>/store)
     attempts/<attempt-id>/   packet.json, attempt.json, stdout/stderr, ack.json (see Steps)
     artifacts/               reserved for execution
 ```
 
-Relative `file:` and `ladybug:` DSNs resolve against the plan directory, never the current
-directory, and `run.json` records them relative, so the plan directory carries its own paths.
+Relative `file:`, `edn:` and `ladybug:` DSNs resolve against the plan directory, never the
+current directory, and `run.json` records them relative, so the plan directory carries its own
+paths.
+
+## Run store backends
+
+A run keeps its graph in one PIM store under `runs/<run-id>/store/`. There are two backends.
+
+| | EDN (default) | Ladybug |
+| :-- | :-- | :-- |
+| Store DSN in `run.json` | `edn:runs/<run-id>/store/store.edn` | `ladybug:runs/<run-id>/store` |
+| Files in `store/` | `store.edn` (a header, then one line per command) and `store.edn.lock` | the journal, the native graph and owner state |
+| Process | none: each PIM call opens the file under an advisory lock | a per-store `pim-owner` ([Store owners](#store-owners-ladybug)) |
+| Needed from the binding | `backends.edn` writable, with `runs` and `graph_export` (`pim-plan-contract` 3) | the runtime contract and capabilities |
+| `graph rebuild` | refused (`rebuild-not-applicable`) | rebuilds the native graph |
+
+`start` and `rerun` take the backend from config `pim.store`, in `.momotron/config.json` or the
+user config. The value is `"edn"` or `"ladybug"`, and `"edn"` when it is not set.
+
+```json
+{"schema_version": 1, "pim": {"store": "ladybug"}}
+```
+
+Every other verb takes the backend from the store DSN in `run.json`, so a run keeps its backend.
+A Ladybug run created before EDN was the default resumes, publishes, restores and rebuilds as
+before. `rerun` creates its new run on the configured backend. Momotron does not convert a run
+from one backend to the other.
+
+Momotron creates an EDN store with an inline log and never compresses it. `pim compress` discards
+the individual events, and a published run exports every command from genesis. `result.edn`
+records whether the export does (`graph.from_genesis`).
+
+**Gate.** `start` on an EDN backend, and every verb that opens an EDN run store, first require
+`backends.edn` as in the table. A binding without it is refused with
+`pim-capabilities-unsupported` before a store is created or opened; for a new run the message
+names `pim.store` `"ladybug"` as the alternative. A `pim-plan-contract` 2 binding still starts
+and opens Ladybug runs. `graph binding` reports the backends the binding supports under `stores`.
+
+**EDN store errors.** Three PIM errors describe the store, not the request. Momotron reports
+them under its own codes, for EDN runs only, from every verb.
+
+| Error | When | What to do |
+| :-- | :-- | :-- |
+| `store-busy` | another process held the store lock for the whole wait: at most 30 seconds per call, PIM's own wait included (`MOMOTRON_STORE_BUSY_BUDGET_MS` changes it) | nothing was written; run the verb again |
+| `store-defective` | PIM refuses to read the store file: a damaged line, a wrong digest, a broken chain (`wal_error`) | Momotron does not repair a store; `graph rerun` creates a new run |
+| `store-write-unknown` | PIM reported an I/O error from a call that writes | whether the command was written is unknown; run the verb again, which reads the store before it repeats anything |
+
+Only `store-busy` is retried. A repeated verb is safe after `store-write-unknown`: a submission
+replays by its attempt id, publish looks for its terminal result node before creating one, and a
+claim is found in the run before another is made. `settle` records a refusal only when PIM
+refused the submission; after any other error the submission stays pending.
+
+**Limits of EDN run stores.**
+
+- Advisory file locks are unreliable on network filesystems. Keep the plan directory on a local
+  disk.
+- `store.edn.lock` stays in the store directory and is never deleted. The repository's
+  `.gitignore` excludes it.
+- A copied store keeps its identity, the `:id` in the header of `store.edn`. `graph restore`
+  creates a fork with a new identity.
+- Every PIM call reads the whole file. See [step cost](#step-cost-by-store-backend).
+- Momotron `108364d` and earlier cannot open an EDN run (`dsn-unsupported`) and refuse a config
+  that sets `pim.store`.
 
 ## Verbs
 
@@ -58,9 +120,9 @@ directory, and `run.json` records them relative, so the plan directory carries i
 | `momotron graph start <plan> [--revision current\|DIGEST] [--guidance FILE --rationale TEXT] [--process-dir ID=DIR]` | create the plan's first run and store |
 | `momotron graph resume <plan> [--run ID]` | reopen the latest (or named) run's same store; report ready nodes |
 | `momotron graph rerun <plan> [--run ID] [--revision source\|current\|DIGEST]` | explicit rerun: a fresh run id and store |
-| `momotron graph rebuild <plan> [--run ID]` | rebuild the run store's native graph from its journal, after a PIM store schema change |
+| `momotron graph rebuild <plan> [--run ID]` | Ladybug runs only: rebuild the run store's native graph from its journal, after a PIM store schema change |
 | `momotron graph show <plan>` | revisions and runs, offline |
-| `momotron graph binding` | the binding in use, its contract, manifest digest, source revision and whether it is supported |
+| `momotron graph binding` | the binding in use, its contract, manifest digest, source revision, whether it is supported and which run store backends it supports (`stores`) |
 
 `<plan>` is a plan name or a plan directory path.
 
@@ -71,7 +133,8 @@ directory, and `run.json` records them relative, so the plan directory carries i
    `repeat_rounds@1`, `export_restore@1`, `offline_inspection@1` (a higher capability version
    satisfies a lower requirement). Otherwise fail with `pim-capabilities-unsupported`, listing
    each missing or too-old capability, the required and observed versions and the observed
-   `manifest_sha256`. Nothing is created.
+   `manifest_sha256`. A run on the EDN backend also requires `backends.edn` (see
+   [Run store backends](#run-store-backends)). Nothing is created.
 2. **Validate.** `doc validate` must report an issue-app definition. Pim's diagnostics are
    returned (`pim-*` errors with `detail.pim.diagnostics`) and nothing is created otherwise. The
    revision is snapshotted in `revisions/`.
@@ -87,15 +150,15 @@ directory, and `run.json` records them relative, so the plan directory carries i
    pim contract, manifest sha256, source revision, binding file, native library and owner
    sha256, the Momotron version and Git revision, and Python. `run.json` records the store DSN
    and its `store_uuid`, the plan digest and the manifest's own sha256, and is published last.
-   Any failure stops the store owner and removes the run directory.
+   Any failure stops a Ladybug store owner and removes the run directory.
 
 `start` refuses with `run-exists` when the plan already has a run: reopen it with `resume`, or
 ask for a new one with `rerun`.
 
 ## Resume and rerun
 
-`resume` passes the same gate, reopens the recorded store, checks that its `store_uuid` matches
-`run.json` and that the pinned plan mount is present, then reports the issue-app ready nodes.
+`resume` passes the same gate for the backend in `run.json`, reopens the recorded store, checks
+that its `store_uuid` matches `run.json` and that the pinned plan mount is present, then reports the issue-app ready nodes.
 It never creates a store. Restarting a controller or continuing a conversation is a `resume`.
 
 `rerun` allocates a new run id and a new store. By default it re-executes the source run's
@@ -105,8 +168,11 @@ source). Earlier runs and stores are left untouched.
 
 ## Stores after a PIM upgrade
 
-PIM does not migrate a store when its store schema version changes. A binding refuses a run
-store created under another schema version, and every verb that opens the store then fails with
+This section applies to Ladybug run stores. An EDN run store has no native graph and no store
+schema version, and `graph rebuild` refuses it.
+
+PIM does not migrate a Ladybug store when its store schema version changes. A binding refuses a
+run store created under another schema version, and every verb that opens the store then fails with
 `store-rebuild-required`. The error names the store, the command to run, and under
 `binding_drift` the PIM build recorded in `run.json` next to the build now in use.
 
@@ -419,7 +485,7 @@ run and verifies it anywhere.
 | `momotron graph publish <plan> [--workspace DIR] [--terminal exception --reason TEXT]` | record the terminal outcome, export the journal, verify, write `result.edn` last |
 | `momotron graph verify <run-dir \| plan>` | offline: every artifact digest, the export, every evidence ref in the graph; `archive-invalid` names each missing or altered file |
 | `momotron graph inspect <run-dir \| plan>` | offline verification plus provenance: each epic's close → seal → hook run → accepted attempts → evidence file and digest; sessions and prompt references |
-| `momotron graph restore <run-dir \| plan> [--dest DIR]` | import the export into a fresh store (`graph import --fork`, a new identity), answer the same provenance queries from it, stop its owner |
+| `momotron graph restore <run-dir \| plan> [--dest DIR]` | import the export into a fresh store of the archive's backend (`graph import --fork`, a new identity), answer the same provenance queries from it, stop the owner of a restored Ladybug store |
 
 **Publish**, in order:
 1. Refused while a controller prompt is running (`controller-busy`). The publisher holds the
@@ -439,13 +505,15 @@ run and verifies it anywhere.
 5. The full journal is exported to `graph.edn` through the installed `pim` CLI (the binding has
    no export verb; the CLI must serve the binding's manifest, `pim-cli-mismatch` otherwise). The
    head is recorded in `archive.json`. An interrupted publish exports again and must reach that
-   head (`head-moved` if anything was written since).
+   head (`head-moved` if anything was written since). The terminal head is the head the first
+   export captures. On an EDN run the export is PIM's EDN store archive.
 6. The index, the export and the graph's evidence refs are verified (through
    `offline:graph.edn`), then `result.edn` is written atomically, last. The live store is kept.
 
 **`result.edn`** (EDN, string keys): format and version, plan, run id, outcome and reason;
 `graph` (`file:graph.edn`, sha256, head id and sequence, store and journal ids, command count);
-`store` (`file:store`, uuid, retained); `index` (DSN, sha256); `artifacts` (DSN and sha256 of every
+`graph.snapshot_seq` and `graph.from_genesis` (whether the export holds every command from
+genesis); `store` (`file:store`, backend, uuid, retained); `index` (DSN, sha256); `artifacts` (DSN and sha256 of every
 indexed file); `redactions`; `sessions` (controller and worker names with acpx record, ACP and
 agent session ids, receipt DSNs, the prompt event log and controller prompt receipts); the
 terminal node id; the pim build. Its `file:` DSNs resolve against its own directory (the run
@@ -454,10 +522,16 @@ are plan-relative (`file:runs/<id>/…`) and resolve against the plan directory.
 
 **Offline and restore.** `verify` and `inspect` open `offline:graph.edn` (read-only, no owner),
 so they work on another checkout while the original store is registered elsewhere. `restore`
-creates a fresh store from the export's events with a new identity (ADR 0020 fork) under a
-Momotron-started owner and answers the same queries.
+creates a fresh store from the export's events with a new identity (ADR 0020 fork) and answers
+the same queries. The store has the backend `result.edn` names; a result without
+`store.backend` was published before EDN run stores and is a Ladybug archive. PIM does not
+import an archive into the other backend. `result.edn` and `run.json` must name the same
+backend (`archive-invalid` otherwise), and the three verbs apply the backend gate before the
+archive is read or a store is created.
 
-## Store owners
+## Store owners (Ladybug)
+
+An EDN run store has no owner, and the owner operations refuse one (`owner-not-applicable`).
 
 A Ladybug store is served by a per-store pim owner process. The verbs stop an owner they started
 before returning, so a CLI call leaves no process behind; an owner that was already running (for

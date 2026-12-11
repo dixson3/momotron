@@ -23,7 +23,7 @@ from test_graph_execute import _x as _xcli
 from test_graph_layout import _owners, no_leaked_owners  # noqa: F401 - owner hygiene
 from test_graph_policy import policy
 
-pytestmark = pytest.mark.pim
+pytestmark = [pytest.mark.pim, pytest.mark.req("REQ-MOMO-019")]
 
 TOKEN = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
 

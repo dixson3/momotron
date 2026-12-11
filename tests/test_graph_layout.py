@@ -20,7 +20,7 @@ from momotron_lib import pim_backend as PB
 from momotron_lib.errors import MomoError
 from pim_helpers import PLAN_EDN, RESEARCH
 
-pytestmark = [pytest.mark.pim, pytest.mark.req("REQ-MOMO-004")]
+pytestmark = [pytest.mark.pim, pytest.mark.req("REQ-MOMO-004"), pytest.mark.req("REQ-MOMO-019")]
 
 ENTRY = SKILL / "scripts" / "momotron.py"
 BAD_PLAN = '(pim {:format :pim/document :version 1 :role :definition :id "bad"}\n  (namespace work {:app issue}\n    (issue a {:title "A"})\n    (depends-on d1 a missing)))\n'

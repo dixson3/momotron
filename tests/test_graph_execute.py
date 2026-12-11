@@ -21,7 +21,7 @@ from momotron_lib.errors import MomoError
 from test_graph_layout import ENTRY, _env, no_leaked_owners  # noqa: F401 - owner hygiene
 from test_graph_policy import policy, rule
 
-pytestmark = [pytest.mark.pim, pytest.mark.req("REQ-MOMO-005"), pytest.mark.req("REQ-MOMO-006"), pytest.mark.req("REQ-MOMO-007"), pytest.mark.req("REQ-MOMO-008"), pytest.mark.req("REQ-MOMO-015"), pytest.mark.req("REQ-MOMO-017")]
+pytestmark = [pytest.mark.pim, pytest.mark.req("REQ-MOMO-005"), pytest.mark.req("REQ-MOMO-006"), pytest.mark.req("REQ-MOMO-007"), pytest.mark.req("REQ-MOMO-008"), pytest.mark.req("REQ-MOMO-015"), pytest.mark.req("REQ-MOMO-017"), pytest.mark.req("REQ-MOMO-019")]
 
 FIX = Path(__file__).parent / "fixtures"
 

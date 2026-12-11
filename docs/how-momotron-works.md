@@ -12,7 +12,7 @@ status: ready
 ---
 # How Momotron works
 
-Momotron records what a team plans to do, what its workers have attempted, and which results the system has accepted. A plan lives in a text file written in Extensible Data Notation (EDN) under `.momotron/plans/`. Each run has its own PIM store, a database that records the state needed to resume work after a session ends.[^layout]
+Momotron records what a team plans to do, what its workers have attempted, and which results the system has accepted. A plan lives in a text file written in Extensible Data Notation (EDN) under `.momotron/plans/`. Each run has its own PIM store, which records the state needed to resume work after a session ends. By default the store is a single EDN file in the run directory.[^layout]
 
 Suppose a team wants to prepare a release. Its plan might include building the package, checking the release notes, and asking a person whether to publish. Momotron can schedule the first two independently and keep publication waiting on the decision. The same dependency applies when a different session resumes the run.
 
@@ -53,7 +53,7 @@ The quick-start guide covers skill installation, planning, execution, and review
 
 ## Notes {-}
 
-[^layout]: [Run layout and pinned inputs](graph-runtime.md#layout) · [Implementation](../skills/momotron/scripts/momotron_lib/graph_layout.py)
+[^layout]: [Run layout and pinned inputs](graph-runtime.md#layout) · [Run store backends](graph-runtime.md#run-store-backends) · [Implementation](../skills/momotron/scripts/momotron_lib/graph_layout.py)
 [^planning]: [Foreground planning and validation](graph-runtime.md#planning-and-validation-foreground) · [Planning tests](../tests/test_graph_planning.py)
 [^execution]: [Execution, leases and interventions](graph-runtime.md#execution-controller-worker-and-observer) · [Execution tests](../tests/test_graph_execute.py) · [Lease tests](../tests/test_graph_lease.py)
 [^review]: [Graph renderer](../skills/momotron/scripts/momotron_lib/engine.py) · [Feedback tests](../tests/test_graph_feedback.py)

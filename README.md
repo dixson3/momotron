@@ -1,6 +1,6 @@
 # Momotron
 
-Momotron plans, reviews and executes work as an EDN graph. Each run has a PIM store with pinned inputs, durable attempts and recorded human decisions. For an overview of the lifecycle, see [How Momotron works](docs/how-momotron-works.md) or the [standalone HTML edition](docs/how-momotron-works.html).
+Momotron plans, reviews and executes work as an EDN graph. Each run has a PIM store with pinned inputs, durable attempts and recorded human decisions. By default the store is one EDN file in the run directory; set `pim.store` to `"ladybug"` for a Ladybug store ([run store backends](docs/graph-runtime.md#run-store-backends)). For an overview of the lifecycle, see [How Momotron works](docs/how-momotron-works.md) or the [standalone HTML edition](docs/how-momotron-works.html).
 
 ## Install
 
