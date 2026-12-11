@@ -834,7 +834,11 @@ class Controller:
 
     def settle(self) -> list[dict]:
         """Re-send every persisted result that has no acknowledgement (lost before or after pim
-        accepted it); pim replays an accepted one without a second write."""
+        accepted it); pim replays an accepted one without a second write. A refusal is recorded
+        only when pim answered and refused the submission: under its attempt contract
+        (``PIM_ATTEMPT_CODES``), or with a ``conflict`` (a run or occurrence that is no longer
+        running, an output contract violation). Any other error, such as a locked or defective
+        store, is raised and leaves the submission pending for the next settle."""
         out = []
         for pf in sorted((self.run.path / "attempts").glob("*/pending.json")):
             with self._lease_guard():
@@ -843,7 +847,11 @@ class Controller:
                 pending = json.loads(pf.read_text(encoding="utf-8"))
                 try:
                     out.append(_send(self.pl, pending))
-                except MomoError as e:  # superseded meanwhile: record the refusal, keep going
+                except MomoError as e:
+                    answer = e.detail.get("pim") or {}
+                    if not (answer.get("contract_code") or answer.get("code") == "conflict"):
+                        raise
+                    # superseded meanwhile: record the refusal, keep going
                     T._write_json(pf.parent / "ack.json", {"refused": e.code, "message": e.message})
                     out.append({"attempt": pending["attempt"], "refused": e.code})
         return out

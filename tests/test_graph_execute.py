@@ -499,3 +499,86 @@ def test_a_reply_without_a_known_attempt_is_refused_and_changes_nothing(
     assert (
         sorted(p.relative_to(pl.run.path).as_posix() for p in (pl.run.path / "attempts").rglob("*")) == files
     )
+
+
+# ------------------------------------------------- EDN run stores: lock contention and I/O errors
+
+
+def _hold_store_lock(pl):
+    """Hold the EDN store's advisory lock exclusively, as another process writing it would."""
+    import fcntl
+
+    fh = (pl.run.store_dir / "store.edn.lock").open("rb")
+    fcntl.flock(fh, fcntl.LOCK_EX)
+    return fh
+
+
+def test_a_locked_edn_store_is_reported_busy_and_records_no_refusal(setup, workspace, monkeypatch):
+    pl = setup(backend="edn")
+    ctl = X.Controller(pl, workspace, Worker())
+    assert ctl.run_loop()["result"] == "completed"
+    acks = sorted((pl.run.path / "attempts").glob("*/ack.json"))
+    lost, conflicting = acks[0], acks[1]
+    lost.unlink()  # a result pim accepted whose acknowledgement was lost
+
+    monkeypatch.setenv("MOMOTRON_STORE_BUSY_BUDGET_MS", "300")
+    ctl = X.Controller(pl, workspace, Worker())
+    ctl.acquire()
+    lock = _hold_store_lock(pl)
+    try:
+        with pytest.raises(MomoError) as ei:
+            ctl.settle()
+        assert ei.value.code == "store-busy" and ei.value.detail["waited_ms"] >= 300
+        assert ei.value.detail["store"] == str(pl.run.store_dir / "store.edn")
+        assert not lost.is_file()  # still pending: not recorded as a refusal
+        with pytest.raises(MomoError) as ei:
+            pl.status()  # plan-status reads the round series; a locked store is not "not started"
+        assert ei.value.code == "store-busy"
+    finally:
+        lock.close()
+    settled = ctl.settle()
+    assert [s["replayed"] for s in settled] == [True] and lost.is_file()
+
+    # a submission pim itself refuses is still recorded as a refusal
+    pending = json.loads((conflicting.parent / "pending.json").read_text())
+    pending["result_sha256"] = "0" * 64
+    (conflicting.parent / "pending.json").write_text(json.dumps(pending))
+    conflicting.unlink()
+    refused = ctl.settle()
+    assert [r["attempt"] for r in refused] == [pending["attempt"]] and refused[0]["refused"].startswith("pim-")
+    assert json.loads(conflicting.read_text())["refused"] == refused[0]["refused"]
+    ctl.release("test")
+
+
+@pytest.mark.parametrize("call", ["submission", "claim"])
+def test_an_unknown_write_outcome_on_edn_is_reported_and_settled_by_the_next_run(
+    setup, workspace, monkeypatch, pim_binding, call
+):
+    """pim commits the command and then reports an I/O error: the caller cannot know it landed."""
+    pl = setup(backend="edn")
+    name = "run_complete" if call == "submission" else "run"
+    real = getattr(pim_binding.Pim, name)
+    failed = []
+
+    def commit_then_fail(self, *args, **kwargs):
+        out = real(self, *args, **kwargs)
+        target = call == "submission" or (len(args) > 1 and args[1].get("op") == "claim")
+        if target and self.namespace == pl._ns("plan-task") and not failed:
+            failed.append(out)
+            raise pim_binding.PimError("io_error", "append failed: the outcome is unknown")
+        return out
+
+    monkeypatch.setattr(pim_binding.Pim, name, commit_then_fail)
+    with pytest.raises(MomoError) as ei:
+        X.Controller(pl, workspace, Worker()).run_loop()
+    assert ei.value.code == "store-write-unknown" and "unknown" in ei.value.message
+    assert ei.value.detail["pim"]["code"] == "io_error" and len(failed) == 1
+
+    monkeypatch.undo()
+    ctl = X.Controller(pl, workspace, Worker())
+    assert ctl.run_loop()["result"] == "completed"
+    atts = one_result_per_attempt(ctl)  # nothing claimed or submitted twice
+    by_occurrence: dict = {}
+    for a in atts:
+        by_occurrence.setdefault((a["run"], a["element"]), []).append(a["attempt"])
+    assert all(len(v) == 1 for v in by_occurrence.values()), by_occurrence

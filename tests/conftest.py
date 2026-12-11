@@ -169,8 +169,9 @@ def workspace(tmp_path) -> Path:
 
 @pytest.fixture
 def setup(pim_binding, tmp_path):
-    """``make(text=PLAN, pol=None)``: a validated graph run of the execute test plan (policy file
-    written first) with an open store and its planner; stores are closed at teardown."""
+    """``make(text=PLAN, pol=None, backend=None)``: a validated graph run of the execute test plan
+    (policy file written first) on the named store backend (default: the runtime's) with an open
+    store and its planner; stores are closed at teardown."""
     from momotron_lib import graph_layout as G
     from momotron_lib import graph_planning as P
     from test_graph_execute import DOCS_MAY, EPIC_ADR, PLAN
@@ -179,14 +180,14 @@ def setup(pim_binding, tmp_path):
 
     made = []
 
-    def make(text=PLAN, pol=None):
+    def make(text=PLAN, pol=None, backend=None):
         project = tmp_path / "exec project"
         (project / ".momotron").mkdir(parents=True, exist_ok=True)
         (project / ".momotron" / "policy.json").write_text(json.dumps(pol or policy(EPIC_ADR, DOCS_MAY)))
         pd = G.create_plan(project, "exec")
         pd.plan_file.write_text(text)
-        run = pd.run(G.start(pd, pim_binding)["run_id"])
-        cm = G.open_store(pim_binding, run.plan, run.store_dir)
+        run = pd.run(G.start(pd, pim_binding, backend=backend)["run_id"])
+        cm = G.open_run_store(pim_binding, run)
         made.append(cm)
         pl = P.Planner(run, pim_binding, cm.__enter__())
         assert drive(pl, AGENTS)["state"] == "validated"

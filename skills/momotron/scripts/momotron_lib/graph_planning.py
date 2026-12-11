@@ -45,6 +45,7 @@ from typing import Any
 from . import graph_layout as G
 from . import graph_tools as T
 from . import ledger as L
+from . import pim_backend as PB
 from .errors import MomoError
 
 VALIDATION, RESEARCH, EXPERIMENT = "plan-validation", "plan-research", "plan-experiment"
@@ -105,11 +106,12 @@ class Planner:
         if namespace not in self._handles:
             self._handles[namespace] = self._call(
                 "open",
-                self.pim.Pim,
+                PB.store_handle,
+                self.pim,
                 self.store.store_uri,
                 namespace,
                 actor=MOMOTRON,
-                cwd=str(self.run.plan.path),
+                cwd=self.run.plan.path,
             )
         return self._handles[namespace]
 
@@ -536,7 +538,9 @@ class Planner:
             owner = f"{vrun}:{VALIDATION}#validate/rounds"
             try:
                 series = self._call("rounds", h.rounds, owner, hook="round")
-            except MomoError:
+            except MomoError as e:  # only a series pim does not have yet; a store error propagates
+                if (e.detail.get("pim") or {}).get("code") != "not_found":
+                    raise
                 series = {"status": "not-started", "rounds": []}
             # after **series: pim's rounds reply has its own `generation` (the owner's)
             out.append(

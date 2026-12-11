@@ -44,6 +44,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -274,6 +275,199 @@ def pim_error(e: Exception, op: str) -> MomoError:
         info["summary"] = [_diag_line(d) for d in diags]
     first = message.splitlines()[0] if message else code
     return MomoError("pim-" + code.replace("_", "-"), f"pim doc {op}: {first}", pim=info)
+
+
+# ------------------------------------------------------------ EDN run store errors
+#
+# A pim EDN file store (pim ADR 0021) is opened per call under an advisory file lock. Three pim
+# error codes then describe the store rather than the request, and Momotron reports them under
+# its own codes, for EDN run stores only.
+
+#: Elapsed time one call may wait for the store lock, pim's own wait included, before
+#: ``store-busy`` (override: MOMOTRON_STORE_BUSY_BUDGET_MS). Below the controller lease (60 s).
+STORE_BUSY_BUDGET_MS = 30_000
+#: pim's default wait for the lock of an EDN store (PIM_EDN_LOCK_TIMEOUT_MS).
+PIM_LOCK_WAIT_MS = 10_000
+_PIM_LOCK_ENV = "PIM_EDN_LOCK_TIMEOUT_MS"
+EDN_STORE_ERRORS = {
+    "db_busy": "store-busy",
+    "wal_error": "store-defective",
+    "io_error": "store-write-unknown",
+}
+#: Handle methods that only read; anything else may write, so its ``io_error`` leaves the
+#: outcome unknown. ``run`` and ``builtin`` are classified by their arguments.
+_READ_METHODS = frozenset(
+    {
+        "node_list",
+        "node_show",
+        "ref_list",
+        "graph_mounts",
+        "guard_show",
+        "rounds",
+        "invocations",
+        "invocation_caller",
+        "run_outcome",
+    }
+)
+_READ_RUN_OPS = frozenset({"show", "ready", "invocations", "caller", "rounds"})
+
+
+def store_busy_budget_ms() -> int:
+    v = os.environ.get("MOMOTRON_STORE_BUSY_BUDGET_MS")
+    if not v:
+        return STORE_BUSY_BUDGET_MS
+    if not v.isdigit():
+        raise MomoError("usage", f"MOMOTRON_STORE_BUSY_BUDGET_MS must be milliseconds, got {v!r}")
+    return int(v)
+
+
+def lock_wait_ms(remaining_ms: float) -> int:
+    """pim's lock wait for the next attempt: half of what is left of the budget, because a
+    writing command can wait twice (once to read, once to write); never above pim's default or
+    a shorter wait the operator set."""
+    set_by_operator = os.environ.get(_PIM_LOCK_ENV, "")
+    cap = min(PIM_LOCK_WAIT_MS, int(set_by_operator)) if set_by_operator.isdigit() else PIM_LOCK_WAIT_MS
+    return max(1, min(cap, int(remaining_ms // 2)))
+
+
+def _writes(method: str, args: tuple) -> bool:
+    if method in _READ_METHODS:
+        return False
+    if method == "run":
+        op = args[1].get("op") if len(args) > 1 and isinstance(args[1], dict) else None
+        return op not in _READ_RUN_OPS
+    if method == "builtin":
+        return not (args and args[0] == "readiness")
+    return True
+
+
+def edn_store_error(
+    code: str | None,
+    message: str,
+    store_file: Path | str,
+    op: str,
+    *,
+    plan: str | None = None,
+    writes: bool = True,
+    waited_ms: int | None = None,
+) -> MomoError | None:
+    """The Momotron error for a pim error code that describes an EDN run store (None for any
+    other code, and for an ``io_error`` of a call that only reads)."""
+    first = message.splitlines()[0] if message else str(code)
+    detail: dict[str, Any] = {"store": str(store_file), "pim": {"op": op, "code": code, "message": message}}
+    if code == "db_busy":
+        if waited_ms is not None:
+            detail["waited_ms"] = waited_ms
+        return MomoError(
+            "store-busy",
+            f"the run store {store_file} stayed locked by another process ({op}); nothing was "
+            "written. Run the verb again.",
+            **detail,
+        )
+    if code == "wal_error":
+        remedy = f"momotron graph rerun {plan}" if plan else "momotron graph rerun <plan>"
+        return MomoError(
+            "store-defective",
+            f"the run store file {store_file} is defective and pim will not read it ({op}): {first}. "
+            f"Momotron does not repair a store; `{remedy}` creates a new run.",
+            remedy=remedy,
+            **detail,
+        )
+    if code == "io_error" and writes:
+        return MomoError(
+            "store-write-unknown",
+            f"pim reported an I/O error during {op} on {store_file}: {first}. Whether the command was "
+            "written is unknown. Run the verb again: it reads the store before it repeats anything.",
+            **detail,
+        )
+    return None
+
+
+def edn_call(
+    pim: Any,
+    store_file: Path | str,
+    op: str,
+    fn: Callable[[], Any],
+    *,
+    writes: bool = True,
+    plan: str | None = None,
+) -> Any:
+    """Run one pim call on an EDN run store. Only a lock timeout (``db_busy``: the lock was
+    never taken, so nothing was written) is retried, until the budget has elapsed; it and the
+    other store errors are raised as :func:`edn_store_error`. Other pim errors pass through."""
+    budget = store_busy_budget_ms()
+    began = time.monotonic()
+    prior = os.environ.get(_PIM_LOCK_ENV)
+    try:
+        while True:
+            elapsed = (time.monotonic() - began) * 1000
+            os.environ[_PIM_LOCK_ENV] = str(lock_wait_ms(budget - elapsed))
+            try:
+                return fn()
+            except pim.PimError as e:
+                code = getattr(e, "code", None)
+                message = getattr(e, "message", None) or str(e)
+                elapsed = (time.monotonic() - began) * 1000
+                if code == "db_busy" and elapsed < budget:
+                    time.sleep(0.02)
+                    continue
+                err = edn_store_error(
+                    code, message, store_file, op, plan=plan, writes=writes, waited_ms=int(elapsed)
+                )
+                if err is None:
+                    raise
+                raise err from None
+    finally:
+        if prior is None:
+            os.environ.pop(_PIM_LOCK_ENV, None)
+        else:
+            os.environ[_PIM_LOCK_ENV] = prior
+
+
+class EdnHandle:
+    """A ``pim.Pim`` handle on an EDN run store: every call goes through :func:`edn_call`."""
+
+    def __init__(self, pim: Any, inner: Any, store_file: Path, plan: str | None):
+        self._pim, self._inner, self._file, self._plan = pim, inner, store_file, plan
+
+    def __getattr__(self, name: str) -> Any:
+        attr = getattr(self._inner, name)
+        if not callable(attr):
+            return attr
+
+        def call(*args: Any, **kwargs: Any) -> Any:
+            return edn_call(
+                self._pim,
+                self._file,
+                name.replace("_", "-"),
+                lambda: attr(*args, **kwargs),
+                writes=_writes(name, args),
+                plan=self._plan,
+            )
+
+        return call
+
+
+def store_handle(
+    pim: Any,
+    uri: str,
+    namespace: str | None,
+    *,
+    cwd: Path | str,
+    actor: str = ACTOR,
+    create: bool = False,
+) -> Any:
+    """A ``pim.Pim`` handle on a run store. On an ``edn:`` store it is an :class:`EdnHandle`,
+    so lock contention and store defects are reported the same way from every caller."""
+    opts = {"create": True} if create else {}
+
+    def open_() -> Any:
+        return pim.Pim(uri, namespace, actor=actor, cwd=str(cwd), **opts)
+
+    if not uri.startswith("edn:"):
+        return open_()
+    store_file, plan = Path(uri[len("edn:") :]), Path(cwd).name
+    return EdnHandle(pim, edn_call(pim, store_file, "open", open_, writes=False, plan=plan), store_file, plan)
 
 
 def doc(op: str, *args: Any, **kwargs: Any) -> dict:

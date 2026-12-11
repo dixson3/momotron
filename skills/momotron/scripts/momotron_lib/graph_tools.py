@@ -272,11 +272,12 @@ class Dispatcher:
         if namespace not in self._handles:
             self._handles[namespace] = self._call(
                 "open",
-                self.pim.Pim,
+                PB.store_handle,
+                self.pim,
                 self.store.store_uri,
                 namespace,
                 actor="momotron",
-                cwd=str(self.run.plan.path),
+                cwd=self.run.plan.path,
             )
         return self._handles[namespace]
 

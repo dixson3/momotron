@@ -10,11 +10,13 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 from conftest import SKILL
 from momotron_lib import graph_layout as G
+from momotron_lib import pim_backend as PB
 from momotron_lib.errors import MomoError
 from pim_helpers import PLAN_EDN, RESEARCH
 
@@ -515,3 +517,173 @@ def test_a_store_error_while_constructing_a_handle_is_reported_like_one_from_a_c
         with G.open_run_store(pim_binding, run):
             pass
     assert ei.value.code == "pim-not-found"
+
+
+# ---------------------------------------------- clause: EDN store defects and lock contention
+
+
+def _refusing(pim, *errors):
+    """A call that raises each pim error in turn, then answers."""
+    queue = [pim.PimError(code, f"{code}: simulated") for code in errors]
+
+    def call():
+        if queue:
+            raise queue.pop(0)
+        return "answered"
+
+    return call
+
+
+def test_only_a_lock_timeout_is_retried_and_store_errors_have_their_own_codes(pim_binding, monkeypatch):
+    f = Path("/runs/1/store/store.edn")
+    monkeypatch.setenv("MOMOTRON_STORE_BUSY_BUDGET_MS", "400")
+    assert PB.edn_call(pim_binding, f, "node-list", _refusing(pim_binding, "db_busy", "db_busy")) == "answered"
+
+    began = time.monotonic()
+    always_busy = _refusing(pim_binding, *["db_busy"] * 10_000)
+    with pytest.raises(MomoError) as ei:
+        PB.edn_call(pim_binding, f, "node-create", always_busy)
+    assert ei.value.code == "store-busy" and ei.value.detail["store"] == str(f)
+    assert 0.4 <= time.monotonic() - began < 5 and ei.value.detail["waited_ms"] >= 400
+    assert os.environ.get("PIM_EDN_LOCK_TIMEOUT_MS") is None  # pim's wait is restored afterwards
+
+    with pytest.raises(MomoError) as ei:
+        PB.edn_call(pim_binding, f, "node-list", _refusing(pim_binding, "wal_error"), plan="demo")
+    assert ei.value.code == "store-defective" and str(f) in ei.value.message
+    assert ei.value.detail["remedy"] == "momotron graph rerun demo"
+
+    unknown = _refusing(pim_binding, "io_error", "db_busy")
+    with pytest.raises(MomoError) as ei:
+        PB.edn_call(pim_binding, f, "run-claim", unknown)
+    assert ei.value.code == "store-write-unknown"
+    with pytest.raises(pim_binding.PimError):  # not retried: the next refusal is still queued
+        unknown()
+    with pytest.raises(pim_binding.PimError) as raw:  # a read that fails wrote nothing
+        PB.edn_call(pim_binding, f, "node-list", _refusing(pim_binding, "io_error"), writes=False)
+    assert raw.value.code == "io_error"
+    with pytest.raises(pim_binding.PimError):  # any other refusal is the caller's to report
+        PB.edn_call(pim_binding, f, "node-show", _refusing(pim_binding, "not_found"))
+
+    # the lock wait pim is given: half the remaining budget, never above its default
+    assert PB.lock_wait_ms(30_000) == 10_000 and PB.lock_wait_ms(4_000) == 2_000 and PB.lock_wait_ms(0) == 1
+    assert PB._writes("run", ("run", {"op": "claim"})) and not PB._writes("run", ("run", {"op": "show"}))
+    assert not PB._writes("builtin", ("readiness", {})) and PB._writes("node_close", ())
+
+
+def test_the_pim_cli_reports_the_same_store_errors_for_an_edn_store(monkeypatch, tmp_path):
+    from momotron_lib import graph_record as R
+
+    replies = []
+
+    def fake_run(argv, **kw):
+        replies.append(kw.get("env", {}).get("PIM_EDN_LOCK_TIMEOUT_MS") if kw.get("env") else None)
+        error = script.pop(0)
+        body = {"ok": True, "data": {"head": "h"}} if error is None else {"ok": False, "error": error}
+        return subprocess.CompletedProcess(argv, 0 if error is None else 2, json.dumps(body), "")
+
+    monkeypatch.setattr(R.subprocess, "run", fake_run)
+    monkeypatch.setenv("MOMOTRON_STORE_BUSY_BUDGET_MS", "300")
+    store = tmp_path / "store.edn"
+    busy = {"code": "db_busy", "message": "db_busy: locked"}
+
+    script = [busy, None]
+    assert R._cli("pim", "graph", "export", "file:x.edn", edn_store=store) == {"head": "h"}
+    assert len(replies) == 2 and all(r and int(r) <= 150 for r in replies)  # pim's wait is bounded
+    script = [busy] * 10_000
+    with pytest.raises(MomoError) as ei:
+        R._cli("pim", "graph", "export", "file:x.edn", edn_store=store)
+    assert ei.value.code == "store-busy" and ei.value.detail["pim"]["op"] == "pim graph export"
+    script = [{"code": "wal_error", "message": "wal_error: bad digest"}]
+    with pytest.raises(MomoError) as ei:
+        R._cli("pim", "graph", "export", "file:x.edn", edn_store=store, plan="demo")
+    assert ei.value.code == "store-defective" and ei.value.detail["store"] == str(store)
+    script = [{"code": "io_error", "message": "io_error: write failed"}]
+    with pytest.raises(MomoError) as ei:
+        R._cli("pim", "graph", "import", "file:x.edn", edn_store=store)
+    assert ei.value.code == "store-write-unknown"
+    # a Ladybug store, or any other refusal, keeps the generic CLI error
+    script, n = [busy], len(replies)
+    with pytest.raises(MomoError) as ei:
+        R._cli("pim", "graph", "export", "file:x.edn")
+    assert ei.value.code == "pim-cli-failed" and replies[n] is None
+    script = [{"code": "not_found", "message": "no store"}]
+    with pytest.raises(MomoError) as ei:
+        R._cli("pim", "graph", "export", "file:x.edn", edn_store=store)
+    assert ei.value.code == "pim-cli-failed"
+
+
+def test_a_defective_edn_store_is_reported_with_its_file_and_is_not_repaired(pim_binding, project):
+    pd = G.create_plan(project, "broken")
+    out = G.start(pd, pim_binding, backend="edn")
+    f = pd.runs_dir / out["run_id"] / "store" / "store.edn"
+    good = f.read_bytes()
+    f.write_bytes(good + b"(this line is not a pim form\n")
+    damaged = f.read_bytes()
+    with pytest.raises(MomoError) as ei:
+        G.resume(pd, pim_binding)
+    err = ei.value
+    assert err.code == "store-defective" and err.detail["store"] == str(f)
+    assert err.detail["pim"]["code"] == "wal_error" and err.detail["remedy"] == "momotron graph rerun broken"
+    assert f.read_bytes() == damaged  # nothing was dropped or repaired
+    f.write_bytes(b"not a store header\n" + good)
+    with pytest.raises(MomoError) as ei:
+        G.resume(pd, pim_binding)
+    assert ei.value.code == "store-defective"
+    f.write_bytes(good)
+    assert G.resume(pd, pim_binding)["store"]["store_uuid"] == out["store"]["store_uuid"]
+
+    with pytest.raises(MomoError) as ei:  # rebuild is a Ladybug operation
+        G.rebuild_store(pd, pim_binding)
+    assert ei.value.code == "rebuild-not-applicable" and ei.value.detail["backend"] == "edn"
+
+
+WRITER = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from momotron_lib import graph_layout as G
+from momotron_lib.errors import MomoError
+pd, name, n = G.PlanDir(Path(sys.argv[2])), sys.argv[3], int(sys.argv[4])
+pim, run, done, busy = G.binding(None), None, 0, 0
+run = pd.run()
+with G.open_run_store(pim, run) as store:
+    h = G.ns_handle(pim, store, pd, run.meta["plan"]["namespace"])
+    for i in range(n):
+        try:
+            h.node_create({"kind": "task", "label": ["writer:" + name], "prop": ['title="%s-%d"' % (name, i)]})
+            done += 1
+        except MomoError as e:
+            if e.code != "store-busy":
+                raise
+            busy += 1
+print(json.dumps({"done": done, "busy": busy}))
+"""
+
+
+def test_two_writers_and_a_reader_share_one_edn_run_store(pim_binding, site, project, tmp_path):
+    pd = G.create_plan(project, "shared")
+    out = G.start(pd, pim_binding, backend="edn")
+    run = pd.run(out["run_id"])
+    argv = [sys.executable, "-c", WRITER, str(SKILL / "scripts"), str(pd.path)]
+    writers = [
+        subprocess.Popen([*argv, name, "25"], stdout=subprocess.PIPE, text=True, env=_env(tmp_path, site))
+        for name in ("a", "b")
+    ]
+    counts = []
+    with G.open_run_store(pim_binding, run) as store:
+        h = G.ns_handle(pim_binding, store, pd, run.meta["plan"]["namespace"])
+
+        def written() -> int:
+            nodes = [n for n in h.node_list()["nodes"] if any(lb.startswith("writer:") for lb in n["labels"])]
+            assert all(n["props"]["title"] for n in nodes)  # a committed view: no half-written node
+            return len(nodes)
+
+        while any(w.poll() is None for w in writers):
+            counts.append(written())
+        reports = [json.loads(w.communicate(timeout=120)[0]) for w in writers]
+        assert [w.returncode for w in writers] == [0, 0]
+        assert counts == sorted(counts)  # a reader never sees a command disappear
+        # every writer finished each write or was told the store was busy; nothing committed is lost
+        assert all(r["done"] + r["busy"] == 25 for r in reports), reports
+        assert written() == sum(r["done"] for r in reports) and written() > 0
+    assert _owners(str(tmp_path.resolve())) == []

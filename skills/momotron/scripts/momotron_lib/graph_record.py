@@ -39,6 +39,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import urllib.parse
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,7 @@ from . import graph_planning as P
 from . import graph_policy as Y
 from . import graph_tools as T
 from . import ledger as L
+from . import pim_backend as PB
 from .errors import MomoError
 
 RESULT_FILE, GRAPH_FILE, ARCHIVE_FILE = "result.edn", "graph.edn", "archive.json"
@@ -179,15 +181,50 @@ def file_dsn(path: Path) -> str:
     return "file:" + urllib.parse.quote(str(Path(path).resolve()), safe="/")
 
 
-def _cli(exe: str, *args: str, cwd: Path | None = None) -> dict:
-    p = subprocess.run([exe, "--json", *args], capture_output=True, text=True, timeout=600, cwd=cwd)
-    try:
-        env = json.loads(p.stdout)
-    except ValueError:
-        raise MomoError("pim-cli-failed", f"pim {' '.join(args)}: {p.stderr[-400:]}") from None
-    if not env.get("ok"):
-        raise MomoError("pim-cli-failed", f"pim {' '.join(args)}: {env.get('error')}", pim=env.get("error"))
-    return env["data"]
+def _cli(
+    exe: str,
+    *args: str,
+    cwd: Path | None = None,
+    edn_store: Path | None = None,
+    plan: str | None = None,
+) -> dict:
+    """One ``pim`` CLI command. With ``edn_store`` (the file of the EDN run store the command
+    reads or creates) the store errors are reported as from a binding call: a lock timeout is
+    retried within the same budget, then ``store-busy``; ``store-defective``;
+    ``store-write-unknown``."""
+    op = " ".join(a for a in args if not a.startswith("--") and ":" not in a)
+    budget, began = PB.store_busy_budget_ms(), time.monotonic()
+    while True:
+        elapsed = (time.monotonic() - began) * 1000
+        env = None
+        if edn_store is not None:
+            env = {**os.environ, "PIM_EDN_LOCK_TIMEOUT_MS": str(PB.lock_wait_ms(budget - elapsed))}
+        p = subprocess.run(
+            [exe, "--json", *args], capture_output=True, text=True, timeout=600, cwd=cwd, env=env
+        )
+        try:
+            reply = json.loads(p.stdout)
+        except ValueError:
+            raise MomoError("pim-cli-failed", f"pim {' '.join(args)}: {p.stderr[-400:]}") from None
+        if reply.get("ok"):
+            return reply["data"]
+        error = reply.get("error") or {}
+        if edn_store is not None:
+            elapsed = (time.monotonic() - began) * 1000
+            if error.get("code") == "db_busy" and elapsed < budget:
+                time.sleep(0.02)
+                continue
+            err = PB.edn_store_error(
+                error.get("code"),
+                str(error.get("message") or ""),
+                edn_store,
+                f"pim {op}",
+                plan=plan,
+                waited_ms=int(elapsed),
+            )
+            if err is not None:
+                raise err
+        raise MomoError("pim-cli-failed", f"pim {' '.join(args)}: {error}", pim=error)
 
 
 # --------------------------------------------------------------------- redaction

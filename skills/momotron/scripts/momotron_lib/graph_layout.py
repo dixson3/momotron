@@ -737,7 +737,7 @@ def pim_handle(pim: Any, uri: str, namespace: str | None, cwd: Path, actor: str 
     """A ``pim.Pim`` handle; a store error raised while constructing it is reported like one
     raised by a call."""
     try:
-        return pim.Pim(uri, namespace, actor=actor, cwd=str(cwd))
+        return PB.store_handle(pim, uri, namespace, cwd=cwd, actor=actor)
     except pim.PimError as e:
         raise PB.pim_error(e, "open") from None
 
@@ -765,8 +765,9 @@ def open_store(
     with b.session(pim, store_dir, create):
         handle = None
         try:
-            opts = {"create": True} if create and b.creates_on_open else {}
-            handle = pim.Pim(b.uri(store_dir), None, actor=ACTOR, cwd=str(plan.path), **opts)
+            handle = PB.store_handle(
+                pim, b.uri(store_dir), None, cwd=plan.path, create=create and b.creates_on_open
+            )
             yield handle
         except pim.PimError as e:
             raise _store_error(pim, plan, store_dir, e, run_dir) from None
@@ -1085,6 +1086,14 @@ def rebuild_store(plan: PlanDir, pim: Any, run_id: str | None = None) -> dict:
     require_capabilities(pim)
     run = plan.run(run_id)
     store_dir = run.store_dir
+    if run.backend != "ladybug":
+        raise MomoError(
+            "rebuild-not-applicable",
+            f"run {run.run_id} keeps its store in an EDN file ({run.meta['store']['dsn']}), which has no "
+            "native graph to rebuild; `graph rebuild` applies to Ladybug run stores only",
+            store=str(store_dir),
+            backend=run.backend,
+        )
     if not store_dir.is_dir():
         raise MomoError("store-missing", f"the run store {store_dir} does not exist")
     if owner_status(pim, store_dir).get("state") == "running":
