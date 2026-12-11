@@ -687,3 +687,75 @@ def test_two_writers_and_a_reader_share_one_edn_run_store(pim_binding, site, pro
         assert all(r["done"] + r["busy"] == 25 for r in reports), reports
         assert written() == sum(r["done"] for r in reports) and written() > 0
     assert _owners(str(tmp_path.resolve())) == []
+
+
+# ------------------------------------------------- clause: the gate for each store backend
+
+
+def _contract2(manifest: dict, edn: dict | None) -> dict:
+    """The manifest of an older pim release: pim-plan-contract 2, with no EDN backend (7988e2b)
+    or one that cannot export its graph (07279d4)."""
+    m = json.loads(json.dumps(manifest))
+    m["contract"] = {"name": G.CONTRACT_NAME, "version": 2, "compatible": [2]}
+    if edn is None:
+        m["backends"].pop("edn", None)
+    else:
+        m["backends"]["edn"] = edn
+    return m
+
+
+@pytest.mark.parametrize(
+    "edn",
+    [None, {"uri": "edn:PATH", "writable": True, "owner": False, "runs": True, "graph_export": False}],
+    ids=["no-edn-backend", "edn-without-export"],
+)
+def test_edn_runs_need_the_edn_backend_and_ladybug_runs_do_not(pim_binding, project, monkeypatch, edn):
+    pd = G.create_plan(project, "gated-edn")
+    out = G.start(pd, pim_binding, backend="edn")
+    store_file = pd.runs_dir / out["run_id"] / "store" / "store.edn"
+    real = pim_binding.capabilities()
+    assert G.binding_report(None)["stores"] == {"edn": True, "ladybug": True}
+    assert G.run_backend(pim_binding, pd.runs_dir / out["run_id"]) == "edn"
+
+    old = _contract2(real, edn)
+    monkeypatch.setattr(pim_binding, "capabilities", lambda **kw: old)
+    report = G.binding_report(None)
+    assert report["supported"] is True and report["stores"] == {"edn": False, "ladybug": True}
+
+    # every verb that opens the EDN run store is refused before the store is opened
+    def opened(*a, **kw):
+        raise AssertionError("the store was opened")
+
+    monkeypatch.setattr(G.PB, "store_handle", opened)
+    before = (store_file.read_bytes(), sorted(p.name for p in store_file.parent.iterdir()))
+    for verb in (lambda: G.resume(pd, pim_binding), lambda: G.open_run_store(pim_binding, pd.run())):
+        with pytest.raises(MomoError) as ei:
+            verb()
+        assert ei.value.code == "pim-capabilities-unsupported"
+        (problem,) = ei.value.detail["missing"]
+        assert problem["backend"] == "edn" and problem["problem"] == "backend-unsupported"
+        assert problem["required"] == {"writable": True, "runs": True, "graph_export": True}
+        assert problem["observed"] == (None if edn is None else {"writable": True, "runs": True, "graph_export": False})
+        assert "pim.store" not in ei.value.message  # an existing run cannot change its backend
+    assert before == (store_file.read_bytes(), sorted(p.name for p in store_file.parent.iterdir()))
+
+    # a new EDN run is refused before anything is created, and the refusal names the alternative
+    fresh = G.create_plan(project, "gated-new")
+    with pytest.raises(MomoError) as ei:
+        G.start(fresh, pim_binding, backend="edn")
+    assert ei.value.code == "pim-capabilities-unsupported" and fresh.runs() == []
+    assert not fresh.runs_dir.exists() or list(fresh.runs_dir.iterdir()) == []
+    assert "backends.edn" in ei.value.message and 'pim.store to "ladybug"' in ei.value.message
+    assert ei.value.detail["required"]["backends"] == {"edn": {"writable": True, "runs": True, "graph_export": True}}
+
+    # the same binding still starts and opens Ladybug runs
+    monkeypatch.undo()
+    monkeypatch.setattr(pim_binding, "capabilities", lambda **kw: old)
+    started = G.start(fresh, pim_binding, backend="ladybug")
+    again = G.resume(fresh, pim_binding)
+    assert again["store"]["store_uuid"] == started["store"]["store_uuid"] and again["store"]["backend"] == "ladybug"
+
+
+def test_graph_binding_reports_the_store_backends_of_the_installed_release(site, tmp_path):
+    code, out = cli(tmp_path, site, "graph", "binding", "--project", tmp_path)
+    assert code == 0 and out["supported"] is True and out["stores"] == {"edn": True, "ladybug": True}

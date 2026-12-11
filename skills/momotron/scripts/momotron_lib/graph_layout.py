@@ -99,6 +99,8 @@ STORE_BACKENDS = ("edn", "ladybug")
 DEFAULT_STORE_BACKEND = "ladybug"
 STORE_DIRNAME = "store"
 EDN_STORE_FILE = "store.edn"
+#: What ``backends.edn`` of the capability manifest must offer for EDN run stores.
+EDN_BACKEND_REQUIRES = ("writable", "runs", "graph_export")
 #: The header form of a pim EDN store file (pim ADR 0021): its ``:id`` is the store identity.
 _EDN_HEADER = re.compile(r'^\(pim \{(?=[^}]*:format :pim/store[ }])[^}]*:id "([^"]+)"')
 BUNDLED_PROCESSES = (
@@ -178,9 +180,32 @@ def check_capabilities(manifest: dict) -> list[dict]:
     return problems
 
 
-def require_capabilities(pim: Any) -> dict:
+def backend_problems(manifest: dict, backend: str | None) -> list[dict]:
+    """What a pim capability manifest lacks for run stores on ``backend``. An EDN run store
+    needs ``backends.edn`` to be writable, to run processes and to export its graph (pim
+    ADR 0021; export arrived with pim-plan-contract 3). Ladybug needs nothing beyond the
+    runtime's contract and capabilities."""
+    if backend != "edn":
+        return []
+    entry = (manifest.get("backends") or {}).get("edn")
+    observed = {k: entry.get(k) for k in EDN_BACKEND_REQUIRES} if isinstance(entry, dict) else None
+    if observed is not None and all(v is True for v in observed.values()):
+        return []
+    return [
+        {
+            "backend": "edn",
+            "required": dict.fromkeys(EDN_BACKEND_REQUIRES, True),
+            "observed": observed,
+            "problem": "backend-unsupported",
+        }
+    ]
+
+
+def require_capabilities(pim: Any, backend: str | None = None, *, creating: bool = False) -> dict:
     """Read the binding's published manifest and refuse (``pim-capabilities-unsupported``) unless
-    it serves this runtime's contract and capabilities. Returns the pinned manifest summary."""
+    it serves this runtime's contract and capabilities and, when ``backend`` is given, run stores
+    on that backend (``creating``: for a new run, so the refusal names the alternative).
+    Returns the pinned manifest summary."""
     try:
         manifest = pim.capabilities()
     except AttributeError:
@@ -191,7 +216,7 @@ def require_capabilities(pim: Any) -> dict:
         ) from None
     except Exception as e:  # noqa: BLE001 - a binding that cannot describe itself is unsupported
         raise MomoError("pim-capabilities-unsupported", f"pim capabilities() failed: {e}") from None
-    problems = check_capabilities(manifest)
+    problems = check_capabilities(manifest) + backend_problems(manifest, backend)
     build = manifest.get("build") or {}
     summary = {
         "contract": manifest.get("contract"),
@@ -206,18 +231,30 @@ def require_capabilities(pim: Any) -> dict:
     }
     if problems:
         names = ", ".join(
-            f"{p.get('capability') or p.get('contract')} ({p['problem']}: need {p['required']}, "
+            f"{p.get('capability') or p.get('contract') or 'backends.' + p['backend']} "
+            f"({p['problem']}: need {p['required']}, "
             f"have {p['observed'] if p['observed'] is not None else 'none'})"
             for p in problems
         )
+        hint = ""
+        if any(p.get("backend") == "edn" for p in problems):
+            hint = (
+                "; an EDN run store needs a pim release whose backends.edn is writable with runs "
+                "and graph_export (pim-plan-contract 3)"
+            )
+            if creating:
+                hint += '. Set config pim.store to "ladybug" to create Ladybug runs with this binding'
+        required: dict[str, Any] = {
+            "contract": {CONTRACT_NAME: list(SUPPORTED_CONTRACT_VERSIONS)},
+            "capabilities": REQUIRED_CAPABILITIES,
+        }
+        if backend == "edn":
+            required["backends"] = {"edn": dict.fromkeys(EDN_BACKEND_REQUIRES, True)}
         raise MomoError(
             "pim-capabilities-unsupported",
-            f"the installed pim does not support this runtime: {names}",
+            f"the installed pim does not support this runtime: {names}{hint}",
             missing=problems,
-            required={
-                "contract": {CONTRACT_NAME: list(SUPPORTED_CONTRACT_VERSIONS)},
-                "capabilities": REQUIRED_CAPABILITIES,
-            },
+            required=required,
             manifest_sha256=summary["manifest_sha256"],
             source_revision=summary["source_revision"],
         )
@@ -240,7 +277,28 @@ def binding_report(cfg_values: dict | None) -> dict:
         out["supported"] = True
     except MomoError as e:
         out.update(supported=False, problems=e.detail.get("missing"))
+    out["stores"] = {}  # which run store backends this binding can create and open
+    for name in STORE_BACKENDS:
+        try:
+            require_capabilities(pim, name)
+            out["stores"][name] = True
+        except MomoError:
+            out["stores"][name] = False
     return out
+
+
+def run_backend(pim: Any, run_dir: Path) -> str:
+    """The store backend of the run in ``run_dir`` (the scheme of the store DSN its ``run.json``
+    records), after checking that the binding serves run stores on it. Every verb that opens a
+    run store goes through this before the store is opened."""
+    f = Path(run_dir) / RUN_FILE
+    try:
+        dsn = json.loads(f.read_text(encoding="utf-8"))["store"]["dsn"]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise MomoError("run-not-found", f"{f} records no store", run=Path(run_dir).name) from None
+    backend = dsn_backend(dsn)
+    require_capabilities(pim, backend)
+    return backend
 
 
 # ------------------------------------------------------------------------ owners
@@ -776,8 +834,10 @@ def open_store(
 
 
 def open_run_store(pim: Any, run: Run) -> contextlib.AbstractContextManager:
-    """:func:`open_store` on a run's store, on the backend its ``run.json`` records."""
-    return open_store(pim, run.plan, run.store_dir, backend=run.backend, run_dir=run.path)
+    """:func:`open_store` on a run's store, on the backend its ``run.json`` records. Refused
+    (``pim-capabilities-unsupported``) before the store is opened when the binding does not
+    serve run stores on that backend."""
+    return open_store(pim, run.plan, run.store_dir, backend=run_backend(pim, run.path), run_dir=run.path)
 
 
 def ns_handle(pim: Any, store: Any, plan: PlanDir, namespace: str) -> Any:
@@ -908,8 +968,8 @@ def start(
     """Create a run: capability gate, validated revision, one fresh store holding the mounted plan
     (and the processes it invokes), pinned inputs; ``run.json`` last. Nothing remains on failure.
     The store backend is ``backend``, else config ``pim.store``, else the default."""
-    caps = require_capabilities(pim)
     b = BACKENDS[backend or store_backend(cfg.values if cfg is not None else None)]
+    caps = require_capabilities(pim, b.name, creating=True)
     if rerun_of is None and plan.latest_run_id() is not None:
         raise MomoError(
             "run-exists",
