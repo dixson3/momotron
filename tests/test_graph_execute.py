@@ -21,7 +21,16 @@ from momotron_lib.errors import MomoError
 from test_graph_layout import ENTRY, _env, no_leaked_owners  # noqa: F401 - owner hygiene
 from test_graph_policy import policy, rule
 
-pytestmark = [pytest.mark.pim, pytest.mark.req("REQ-MOMO-005"), pytest.mark.req("REQ-MOMO-006"), pytest.mark.req("REQ-MOMO-007"), pytest.mark.req("REQ-MOMO-008"), pytest.mark.req("REQ-MOMO-015"), pytest.mark.req("REQ-MOMO-017"), pytest.mark.req("REQ-MOMO-019")]
+pytestmark = [
+    pytest.mark.pim,
+    pytest.mark.req("REQ-MOMO-005"),
+    pytest.mark.req("REQ-MOMO-006"),
+    pytest.mark.req("REQ-MOMO-007"),
+    pytest.mark.req("REQ-MOMO-008"),
+    pytest.mark.req("REQ-MOMO-015"),
+    pytest.mark.req("REQ-MOMO-017"),
+    pytest.mark.req("REQ-MOMO-019"),
+]
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -545,7 +554,9 @@ def test_a_locked_edn_store_is_reported_busy_and_records_no_refusal(setup, works
     (conflicting.parent / "pending.json").write_text(json.dumps(pending))
     conflicting.unlink()
     refused = ctl.settle()
-    assert [r["attempt"] for r in refused] == [pending["attempt"]] and refused[0]["refused"].startswith("pim-")
+    assert [r["attempt"] for r in refused] == [pending["attempt"]] and refused[0]["refused"].startswith(
+        "pim-"
+    )
     assert json.loads(conflicting.read_text())["refused"] == refused[0]["refused"]
     ctl.release("test")
 

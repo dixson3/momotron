@@ -144,9 +144,7 @@ def resolve_dsn(base: Path, dsn: str) -> Path:
     if sep and scheme in ("file", *STORE_BACKENDS):
         target = rest
     elif sep and len(scheme) > 1:  # not a Windows drive letter
-        raise MomoError(
-            "dsn-unsupported", f"{dsn!r}: only local file:, edn: and ladybug: DSNs resolve here"
-        )
+        raise MomoError("dsn-unsupported", f"{dsn!r}: only local file:, edn: and ladybug: DSNs resolve here")
     else:
         target = dsn
     p = Path(target).expanduser()
@@ -778,9 +776,7 @@ class EdnBackend(StoreBackend):
         except (OSError, UnicodeDecodeError) as e:
             raise MomoError("store-defective", f"cannot read the store file {f}: {e}", store=str(f)) from None
         if not m:
-            raise MomoError(
-                "store-defective", f"{f} does not begin with a pim store header", store=str(f)
-            )
+            raise MomoError("store-defective", f"{f} does not begin with a pim store header", store=str(f))
         return m.group(1)
 
 

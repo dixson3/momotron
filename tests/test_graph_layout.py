@@ -545,7 +545,9 @@ def _refusing(pim, *errors):
 def test_only_a_lock_timeout_is_retried_and_store_errors_have_their_own_codes(pim_binding, monkeypatch):
     f = Path("/runs/1/store/store.edn")
     monkeypatch.setenv("MOMOTRON_STORE_BUSY_BUDGET_MS", "400")
-    assert PB.edn_call(pim_binding, f, "node-list", _refusing(pim_binding, "db_busy", "db_busy")) == "answered"
+    assert (
+        PB.edn_call(pim_binding, f, "node-list", _refusing(pim_binding, "db_busy", "db_busy")) == "answered"
+    )
 
     began = time.monotonic()
     always_busy = _refusing(pim_binding, *["db_busy"] * 10_000)
@@ -743,7 +745,9 @@ def test_edn_runs_need_the_edn_backend_and_ladybug_runs_do_not(pim_binding, proj
         (problem,) = ei.value.detail["missing"]
         assert problem["backend"] == "edn" and problem["problem"] == "backend-unsupported"
         assert problem["required"] == {"writable": True, "runs": True, "graph_export": True}
-        assert problem["observed"] == (None if edn is None else {"writable": True, "runs": True, "graph_export": False})
+        assert problem["observed"] == (
+            None if edn is None else {"writable": True, "runs": True, "graph_export": False}
+        )
         assert "pim.store" not in ei.value.message  # an existing run cannot change its backend
     assert before == (store_file.read_bytes(), sorted(p.name for p in store_file.parent.iterdir()))
 
@@ -754,14 +758,19 @@ def test_edn_runs_need_the_edn_backend_and_ladybug_runs_do_not(pim_binding, proj
     assert ei.value.code == "pim-capabilities-unsupported" and fresh.runs() == []
     assert not fresh.runs_dir.exists() or list(fresh.runs_dir.iterdir()) == []
     assert "backends.edn" in ei.value.message and 'pim.store to "ladybug"' in ei.value.message
-    assert ei.value.detail["required"]["backends"] == {"edn": {"writable": True, "runs": True, "graph_export": True}}
+    assert ei.value.detail["required"]["backends"] == {
+        "edn": {"writable": True, "runs": True, "graph_export": True}
+    }
 
     # the same binding still starts and opens Ladybug runs
     monkeypatch.undo()
     monkeypatch.setattr(pim_binding, "capabilities", lambda **kw: old)
     started = G.start(fresh, pim_binding, backend="ladybug")
     again = G.resume(fresh, pim_binding)
-    assert again["store"]["store_uuid"] == started["store"]["store_uuid"] and again["store"]["backend"] == "ladybug"
+    assert (
+        again["store"]["store_uuid"] == started["store"]["store_uuid"]
+        and again["store"]["backend"] == "ladybug"
+    )
 
 
 def test_graph_binding_reports_the_store_backends_of_the_installed_release(site, tmp_path):
