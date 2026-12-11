@@ -1,0 +1,63 @@
+{
+  "momotron": "4774553a428ec6199377767acbe617f88af21419",
+  "binding": {
+    "contract": {
+      "compatible": [
+        3
+      ],
+      "name": "pim-plan-contract",
+      "version": 3
+    },
+    "manifest_sha256": "5fa28b0720623ad9595866581c5ee94f5b08b6b1032b09af8112e858e511363e",
+    "source_revision": "acdfbbdca29bc3a9a2ce8e3bb86a54b98b845bd9"
+  },
+  "edn": {
+    "run": "20261211-01",
+    "store_bytes": 225799,
+    "graph": {
+      "dsn": "file:graph.edn",
+      "sha256": "d94bcf649cf8679c49601e8c6c9fcf965854229e383b32d2ac195467a4de7cde",
+      "head": "74aad2b21f59dec0534327d8e3df2a24f99903db51395b0ac4a7c00bb6791753",
+      "store_id": "254b991e-a157-48c4-a1b9-554bf26763ef",
+      "journal_id": "a585f2d67e84e99c137912c1ce02def15077879bc0b76ce4d8819806cdb29af9",
+      "commands": 38,
+      "snapshot_seq": null,
+      "from_genesis": true
+    }
+  },
+  "ladybug": {
+    "run": "20261211-01",
+    "started_by": "108364d"
+  },
+  "passed": 27,
+  "failed": [],
+  "checks": [
+    "skill installed under the scratch HOME",
+    "CLI installed under the scratch HOME",
+    "the installed skill runs from its own tree",
+    "skill: binding supported with EDN and Ladybug stores",
+    "CLI: binding supported with EDN and Ladybug stores",
+    "the pim CLI on PATH serves the binding's manifest digest",
+    "EDN: plan start returns the first review packet",
+    "EDN: the plan validates",
+    "EDN: run.json records an edn: store",
+    "EDN: run completes with the fake worker",
+    "EDN: publish",
+    "EDN: the store directory holds only the store file and its lock",
+    "EDN: no pim-owner was started",
+    "EDN: verify (installed CLI)",
+    "EDN: inspect traces the closed epic offline",
+    "EDN: restore imports a fork into a fresh EDN store",
+    "EDN: the restored store answers the same provenance",
+    "EDN: result.edn names the backend and a full archive",
+    "Ladybug: Momotron 108364d starts a run",
+    "Ladybug: the new code resumes the same store",
+    "Ladybug: the plan validates under the new code",
+    "Ladybug: run completes with the fake worker",
+    "Ladybug: publish",
+    "Ladybug: run.json still records the ladybug: store",
+    "Ladybug: result.edn names the backend",
+    "Ladybug: verify",
+    "Ladybug: no owner left running"
+  ]
+}
