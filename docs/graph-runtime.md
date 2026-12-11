@@ -472,6 +472,29 @@ bundled planning and hook definitions exhausts. Momotron also keeps one `pim.Pim
 namespace and names the actor with `by=` on each write, because every open handle holds
 memory in the owner.
 
+## Step cost by store backend
+
+Every PIM call on an EDN store reads and folds the whole store file, so the cost of a step is the
+number of PIM calls times the cost of one call, and it grows with the store. A Ladybug owner
+keeps the graph loaded between calls.
+
+Measured on 2026-12-11 with PIM `acdfbbd` on the store of a completed run of the execute test
+plan (three epics, three issues, four hook runs), on a machine under load. The test
+`test_the_cost_of_a_step_on_a_completed_run_is_measured` repeats the measurement and writes it to
+`test-artifacts/step-cost-<backend>.json`.
+
+| | EDN | Ladybug |
+| :-- | --: | --: |
+| Store size | 346 KB (82 commands) | 10.2 MB |
+| `controller-step`, 47 PIM calls | 1.8 s | 0.8 s |
+| `observe`, 20 PIM calls | 0.75 s | 0.33 s |
+| One `node_list` call | 37 ms | 12 ms |
+
+An EDN `controller-step` on this small store already takes more than one second. Momotron does
+not compress run stores, so the remedy is fewer PIM calls per step. That work is not part of the
+EDN default and is described in the follow-up text in
+`.momotron/plans/edn-run-stores/runs/20261211-01/evidence/followup-step-cost.md`.
+
 ## Not yet
 
 Credentials that reach the pim journal itself (for example inside worker outputs) cannot be redacted from the

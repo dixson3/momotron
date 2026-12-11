@@ -87,7 +87,8 @@ def _plan_loop(momo: Momo, limit: int = 20) -> dict:
     raise AssertionError("planning did not settle")
 
 
-def test_fresh_plans_use_the_graph_runtime_end_to_end(pim_binding, tmp_path, fake_acpx):
+@pytest.mark.parametrize("backend", ["edn", "ladybug"])
+def test_fresh_plans_use_the_graph_runtime_end_to_end(pim_binding, tmp_path, fake_acpx, backend):
     project = tmp_path / "fresh project"
     project.mkdir()
     ws = tmp_path / "target repo"
@@ -102,6 +103,9 @@ def test_fresh_plans_use_the_graph_runtime_end_to_end(pim_binding, tmp_path, fak
     # fresh project: EDN plan under .momotron/plans/, no YAML bundle anywhere
     code, out = momo("init")
     assert code == 0 and out["engine"]["engine"] == "graph", out
+    if backend == "ladybug":  # EDN is the default; a project opts into Ladybug run stores
+        cfg_file = project / ".momotron" / "config.json"
+        cfg_file.write_text(json.dumps({**json.loads(cfg_file.read_text()), "pim": {"store": "ladybug"}}))
     code, out = momo("new", "svc", "--title", "Service", "--objective", "Ship it")
     assert code == 0 and out["engine"] == "graph", out
     plan_file = project / ".momotron" / "plans" / "svc" / "plan.edn"
@@ -113,6 +117,8 @@ def test_fresh_plans_use_the_graph_runtime_end_to_end(pim_binding, tmp_path, fak
     # normal planning entry: start the run and get the first review packet
     code, out = momo("plan", "start", "svc", "--actor", "alice")
     assert code == 10 and out["engine"] == "graph" and out["kind"] == "validation:review", out
+    run_meta = json.loads((plan_file.parent / "runs" / out["run_id"] / "run.json").read_text())
+    assert run_meta["store"]["dsn"].startswith(f"{backend}:")
     rev = _plan_loop(momo)
     assert rev["kind"] == "revision" and rev["findings"]  # the failed review round
     plan_file.write_text(PLAN % (FAST, FAST))

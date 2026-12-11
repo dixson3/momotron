@@ -33,13 +33,18 @@ def _owners(marker: str) -> list[str]:
 
 @pytest.fixture(autouse=True)
 def no_leaked_owners(tmp_path):
-    """Owner hygiene: no pim store owner serving a store under this test's tmp dir survives."""
+    """Owner hygiene: no pim store owner serving a store under this test's tmp dir survives, and
+    no EDN run store ever had one: its directory holds only the store file and its lock (an
+    owner would have left ``owner/`` and ``native/`` beside it)."""
     assert _owners(str(tmp_path.resolve())) == []
     yield
     left = _owners(str(tmp_path.resolve()))
     for line in left:  # do not leak into other tests even when failing
         subprocess.run(["kill", line.split()[0]], check=False)
     assert left == [], left
+    for f in tmp_path.rglob(G.EDN_STORE_FILE):
+        if f.parent.name == G.STORE_DIRNAME:
+            assert {p.name for p in f.parent.iterdir()} <= {"store.edn", "store.edn.lock"}, f.parent
 
 
 @pytest.fixture
@@ -86,14 +91,16 @@ def _manifest(run_dir: Path) -> dict:
 # ------------------------------------------------- clause: create and reopen with spaces
 
 
-def test_create_and_reopen_a_plan_in_a_path_containing_spaces(pim_binding, site, project, tmp_path):
+@pytest.mark.parametrize("backend", ["edn", "ladybug"])
+def test_create_and_reopen_a_plan_in_a_path_containing_spaces(pim_binding, site, project, tmp_path, backend):
+    _project_config(project, store=backend)  # the CLI below creates its rerun on the same backend
     pd = G.create_plan(project, "demo")
     assert " " in str(pd.path) and pd.path == (project / ".momotron/plans/demo").resolve()
-    out = G.start(pd, pim_binding)  # in-process; all handles are closed when it returns
+    out = G.start(pd, pim_binding, backend=backend)  # in-process; all handles are closed on return
     rid, uuid = out["run_id"], out["store"]["store_uuid"]
     run_dir = pd.runs_dir / rid
     assert (run_dir / "store").is_dir() and (run_dir / "run.json").is_file()
-    assert out["store"]["dsn"] == f"ladybug:runs/{rid}/store"
+    assert out["store"]["dsn"] == G.BACKENDS[backend].dsn(rid) and out["store"]["backend"] == backend
     assert [r["alias"] for r in out["ready"]] == ["delivery", "design"]
 
     # inputs pinned with digests: the plan bytes, its pim digest, the tools that ran it
@@ -128,7 +135,7 @@ def test_create_and_reopen_a_plan_in_a_path_containing_spaces(pim_binding, site,
     code, rr = cli(tmp_path, site, "graph", "rerun", "demo", "--project", project)
     assert code == 0, rr
     assert rr["run_id"] != rid and rr["store"]["store_uuid"] != uuid
-    assert rr["store"]["dsn"] == f"ladybug:runs/{rr['run_id']}/store"
+    assert rr["store"]["dsn"] == G.BACKENDS[backend].dsn(rr["run_id"])
     assert rr["rerun_of"] == {"run_id": rid, "plan_digest": m["plan"]["digest"], "store_uuid": uuid}
     assert rr["pinned_plan"]["digest"] == m["plan"]["digest"]
     # resume now defaults to the latest run; the first run's store is untouched
@@ -171,9 +178,10 @@ def test_relative_file_dsns_resolve_against_the_plan_directory(pim_binding, proj
     assert ei.value.code == "dsn-unsupported"
     out = G.start(pd, pim_binding)  # cwd is unrelated: the store and plan DSNs are plan-relative
     meta = json.loads((pd.runs_dir / out["run_id"] / "run.json").read_text())
-    assert meta["store"]["dsn"] == f"ladybug:runs/{out['run_id']}/store"
+    assert meta["store"]["dsn"] == f"edn:runs/{out['run_id']}/store/store.edn"  # the default backend
+    assert pd.resolve(meta["store"]["dsn"]) == pd.runs_dir / out["run_id"] / "store" / "store.edn"
+    assert pd.run(out["run_id"]).store_dir == pd.runs_dir / out["run_id"] / "store"
     assert meta["plan"]["inputs"] == f"file:runs/{out['run_id']}/inputs/plan.edn"
-    assert pd.resolve(meta["store"]["dsn"]) == pd.runs_dir / out["run_id"] / "store"
     assert pd.resolve(meta["plan"]["inputs"]).is_file()
     assert not list(elsewhere.iterdir())  # nothing was written relative to the cwd
 
@@ -289,7 +297,7 @@ def test_unsupported_capabilities_are_reported_before_any_run_starts(
 
 def test_resume_is_gated_before_the_store_is_opened(pim_binding, project, monkeypatch):
     pd = G.create_plan(project, "gated-resume")
-    out = G.start(pd, pim_binding)
+    out = G.start(pd, pim_binding, backend="ladybug")
     store = pd.runs_dir / out["run_id"] / "store"
     real = pim_binding.capabilities()
     monkeypatch.setattr(pim_binding, "capabilities", lambda **kw: _degraded(real, "missing"))
@@ -378,7 +386,7 @@ def _mark_schema_v1(store: Path, run_dir: Path) -> None:
 
 def test_a_store_of_an_older_schema_is_refused_with_the_rebuild_command_then_rebuilt(pim_binding, project):
     pd = G.create_plan(project, "old-schema")
-    out = G.start(pd, pim_binding)
+    out = G.start(pd, pim_binding, backend="ladybug")
     run_dir = pd.runs_dir / out["run_id"]
     store = run_dir / "store"
     _mark_schema_v1(store, run_dir)
@@ -403,7 +411,7 @@ def test_a_store_of_an_older_schema_is_refused_with_the_rebuild_command_then_reb
 
 def test_rebuild_refuses_a_store_whose_owner_is_running(pim_binding, project):
     pd = G.create_plan(project, "busy")
-    out = G.start(pd, pim_binding)
+    out = G.start(pd, pim_binding, backend="ladybug")
     store = pd.runs_dir / out["run_id"] / "store"
     with G.open_store(pim_binding, pd, store), pytest.raises(MomoError) as ei:
         G.rebuild_store(pd, pim_binding)
@@ -461,7 +469,7 @@ def test_an_edn_run_keeps_its_store_in_one_file_and_starts_no_owner(pim_binding,
 
 
 def test_the_backend_of_a_new_run_comes_from_config_and_defaults(pim_binding, project):
-    assert G.store_backend(None) == G.store_backend({"pim": {}}) == G.DEFAULT_STORE_BACKEND
+    assert G.store_backend(None) == G.store_backend({"pim": {}}) == G.DEFAULT_STORE_BACKEND == "edn"
     assert G.store_backend({"pim": {"store": "edn"}}) == "edn"
     with pytest.raises(MomoError) as ei:
         G.store_backend({"pim": {"store": "sqlite"}})
@@ -759,3 +767,37 @@ def test_edn_runs_need_the_edn_backend_and_ladybug_runs_do_not(pim_binding, proj
 def test_graph_binding_reports_the_store_backends_of_the_installed_release(site, tmp_path):
     code, out = cli(tmp_path, site, "graph", "binding", "--project", tmp_path)
     assert code == 0 and out["supported"] is True and out["stores"] == {"edn": True, "ladybug": True}
+
+
+# ------------------------------------------------------- clause: owners belong to Ladybug
+
+
+def test_a_ladybug_run_is_served_by_an_owner_only_while_it_is_open(pim_binding, project, tmp_path):
+    pd = G.create_plan(project, "owned")
+    out = G.start(pd, pim_binding, backend="ladybug")
+    run = pd.run(out["run_id"])
+    scope = str(tmp_path.resolve())
+    assert run.backend == "ladybug" and (run.store_dir / "native").is_dir() and _owners(scope) == []
+    with G.open_run_store(pim_binding, run):
+        assert G.owner_status(pim_binding, run.store_dir)["state"] == "running"
+        assert len(_owners(scope)) == 1
+        with G.open_run_store(pim_binding, run):  # a second opener leaves the running owner alone
+            pass
+        assert G.owner_status(pim_binding, run.store_dir)["state"] == "running"
+    assert G.owner_status(pim_binding, run.store_dir)["state"] != "running" and _owners(scope) == []
+    assert G.owner_status(pim_binding, run.store_dir)["store_uuid"] == out["store"]["store_uuid"]
+
+
+def test_the_owner_entry_points_refuse_an_edn_run(pim_binding, project, tmp_path):
+    pd = G.create_plan(project, "ownerless")
+    out = G.start(pd, pim_binding)  # the default backend
+    run = pd.run(out["run_id"])
+    assert run.backend == "edn"
+    for entry in (G.owner_status, G.owner_stop, G.serve_owner):
+        with pytest.raises(MomoError) as ei:
+            entry(pim_binding, run.store_dir)
+        assert ei.value.code == "owner-not-applicable" and ei.value.detail["store"] == str(run.store_dir)
+    with G.open_run_store(pim_binding, run) as store:
+        assert store.graph_mounts()["mounts"]
+        assert _owners(str(tmp_path.resolve())) == []  # nothing serves the store while it is open
+    assert sorted(p.name for p in run.store_dir.iterdir()) == ["store.edn", "store.edn.lock"]

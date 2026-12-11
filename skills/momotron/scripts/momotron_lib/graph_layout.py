@@ -96,7 +96,7 @@ OWNER_BUFFER_POOL_BYTES = 512 * 1024 * 1024
 #: Run store backends, by the scheme of the store DSN recorded in ``run.json``.
 STORE_BACKENDS = ("edn", "ladybug")
 #: The backend of a new run when config ``pim.store`` does not name one.
-DEFAULT_STORE_BACKEND = "ladybug"
+DEFAULT_STORE_BACKEND = "edn"
 STORE_DIRNAME = "store"
 EDN_STORE_FILE = "store.edn"
 #: What ``backends.edn`` of the capability manifest must offer for EDN run stores.
@@ -314,7 +314,18 @@ def _owner_exe(pim: Any) -> Path:
     return Path(owner["path"])
 
 
+def _no_owner_for_edn(store_dir: Path, action: str) -> None:
+    """The owner entry points refuse an EDN run store: it has no owner process."""
+    if (store_dir / EDN_STORE_FILE).is_file():
+        raise MomoError(
+            "owner-not-applicable",
+            f"{store_dir} is an EDN file store; there is no pim-owner to {action} for it",
+            store=str(store_dir),
+        )
+
+
 def _owner(pim: Any, action: str, store_dir: Path, *extra: str, timeout: int = 60) -> dict:
+    _no_owner_for_edn(store_dir, action)
     p = subprocess.run(
         [str(_owner_exe(pim)), action, "--store-dir", str(store_dir), *extra],
         capture_output=True,
@@ -529,9 +540,11 @@ class PlanDir:
                 f = d / RUN_FILE
                 meta = None
                 if f.is_file():
-                    with contextlib.suppress(ValueError, OSError):
+                    try:
                         meta = json.loads(f.read_text(encoding="utf-8"))
-                if meta and meta.get("schema") == RUN_SCHEMA:
+                    except (ValueError, OSError):
+                        meta = None  # listed below as unrecognized
+                if isinstance(meta, dict) and meta.get("schema") == RUN_SCHEMA:
                     out.append({"run_id": d.name, "status": "ready", **_run_summary(meta)})
                 else:  # interrupted start, or a directory that is not a graph run
                     out.append({"run_id": d.name, "status": "unrecognized"})
@@ -581,8 +594,11 @@ class Run:
         f = self.path / RUN_FILE
         if not f.is_file():
             raise MomoError("run-not-found", f"no {RUN_FILE} in {self.path}", run=run_id)
-        self.meta = json.loads(f.read_text(encoding="utf-8"))
-        if self.meta.get("schema") != RUN_SCHEMA:
+        try:
+            self.meta = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            raise MomoError("run-not-found", f"{f} cannot be read: {e}", run=run_id) from None
+        if not isinstance(self.meta, dict) or self.meta.get("schema") != RUN_SCHEMA:
             raise MomoError("run-not-found", f"{f}: unknown schema {self.meta.get('schema')!r}")
 
     @property
@@ -622,6 +638,7 @@ def serve_owner(pim: Any, store_dir: Path) -> subprocess.Popen | None:
     """Start the store's owner ourselves, with a larger native buffer pool than an auto-started
     owner gets (pim's default 64 MiB is exhausted by a run store holding the plan and the bundled
     planning and hook definitions). Returns the process, or None if another owner won the race."""
+    _no_owner_for_edn(store_dir, "serve")
     exe = _owner_exe(pim)
     proc = subprocess.Popen(
         [str(exe), "serve", "--store-dir", str(store_dir), "--buffer-pool-bytes", str(_buffer_pool_bytes())],

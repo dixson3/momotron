@@ -582,3 +582,72 @@ def test_an_unknown_write_outcome_on_edn_is_reported_and_settled_by_the_next_run
     for a in atts:
         by_occurrence.setdefault((a["run"], a["element"]), []).append(a["attempt"])
     assert all(len(v) == 1 for v in by_occurrence.values()), by_occurrence
+
+
+# ------------------------------------------------------------- the cost of a step, per backend
+
+
+def _count_pim_calls(monkeypatch, pim) -> list[str]:
+    """Record every call Momotron makes on a pim handle (calls a pim method makes on itself are
+    part of that call)."""
+    calls: list[str] = []
+    depth = [0]
+
+    def counted(name, fn):
+        def call(self, *args, **kwargs):
+            if depth[0] == 0:
+                calls.append(name)
+            depth[0] += 1
+            try:
+                return fn(self, *args, **kwargs)
+            finally:
+                depth[0] -= 1
+
+        return call
+
+    for name, fn in vars(pim.Pim).items():
+        if callable(fn) and not name.startswith("_"):
+            monkeypatch.setattr(pim.Pim, name, counted(name, fn))
+    return calls
+
+
+@pytest.mark.parametrize("backend", ["edn", "ladybug"])
+def test_the_cost_of_a_step_on_a_completed_run_is_measured(setup, workspace, monkeypatch, backend):
+    """Every call on an EDN store reads and folds the whole file, so the cost of a step is the
+    number of pim calls times the cost of one. Recorded as evidence; docs/graph-runtime.md
+    quotes it."""
+    import time
+
+    from conftest import record_evidence
+
+    pl = setup(backend=backend)
+    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
+    store = pl.run.store_dir
+    calls = _count_pim_calls(monkeypatch, pl.pim)
+
+    def timed(fn) -> tuple[float, int, Any]:
+        n, began = len(calls), time.perf_counter()
+        out = fn()
+        return round(time.perf_counter() - began, 4), len(calls) - n, out
+
+    step_s, step_calls, out = timed(lambda: X.Controller(pl, workspace, Worker()).controller_step())
+    assert out["result"] == "completed", out
+    observe_s, observe_calls, seen = timed(lambda: X.observe(pl))
+    assert all(o["closed"] for o in seen["owners"].values()) if isinstance(seen.get("owners"), dict) else seen
+    call_s, _, _ = timed(lambda: pl._h(pl.run.meta["plan"]["namespace"]).node_list())
+    evidence = {
+        "backend": backend,
+        "store_bytes": sum(f.stat().st_size for f in store.rglob("*") if f.is_file()),
+        "commands": None,
+        "controller_step_s": step_s,
+        "controller_step_pim_calls": step_calls,
+        "observe_s": observe_s,
+        "observe_pim_calls": observe_calls,
+        "one_node_list_s": call_s,
+    }
+    if backend == "edn":
+        text = (store / "store.edn").read_text()
+        evidence["commands"] = sum(1 for line in text.splitlines() if line.startswith("(command "))
+        assert evidence["commands"] > 0
+    record_evidence(f"step-cost-{backend}", evidence)
+    assert step_calls > 0 and observe_calls > 0
