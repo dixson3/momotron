@@ -50,6 +50,15 @@ def _const(value) -> Validator:
     return check
 
 
+def _one_of(*values) -> Validator:
+    def check(ctx, path, v):
+        if v not in values:
+            ctx.fail(path, f"expected one of {list(values)}, got {v!r}")
+        return v
+
+    return check
+
+
 def _map_of(value: Validator, key: Validator = _ident) -> Validator:
     def check(ctx, path, v):
         if not isinstance(v, dict):
@@ -94,7 +103,7 @@ _config = _record(
         "schema_version": _const(SCHEMA_VERSION),
         "engine": _const("graph"),
         "backend": _const("pim"),
-        "pim": _record({}, {"site": _str, "checkout": _str}),
+        "pim": _record({}, {"site": _str, "checkout": _str, "store": _one_of("edn", "ladybug")}),
         "acpx": _record({}, {"agent": _str}),
         "processes": _map_of(_edn_process_ref),
     },

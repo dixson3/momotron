@@ -487,7 +487,7 @@ def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = Tru
 
 
 def _ns_handle(pim: Any, uri: str, ns: str | None, cwd: Path) -> Any:
-    return pim.Pim(uri, ns, actor=G.ACTOR, cwd=str(cwd))
+    return G.pim_handle(pim, uri, ns, cwd)
 
 
 def trace(pim: Any, store_uri: str, run_dir: Path) -> dict:

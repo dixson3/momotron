@@ -60,7 +60,7 @@ def _pim(cfg: cfgmod.Config) -> Any:
 def _planner_view(pim: Any, run: G.Run, fn) -> Any:
     from . import graph_planning as P
 
-    with G.open_store(pim, run.plan, run.store_dir) as store:
+    with G.open_run_store(pim, run) as store:
         return fn(P.Planner(run, pim, store))
 
 

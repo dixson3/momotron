@@ -204,7 +204,7 @@ def _planning(args, pd, pim) -> dict:
 
     caps = G.require_capabilities(pim)
     run = pd.run(args.run)
-    with G.open_store(pim, pd, run.store_dir) as store:
+    with G.open_run_store(pim, run) as store:
         pl = P.Planner(run, pim, store)
         a = args.action
         if a == "plan-next":

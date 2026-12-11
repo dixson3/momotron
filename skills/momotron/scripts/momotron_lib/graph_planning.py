@@ -103,8 +103,13 @@ class Planner:
         """One handle per namespace for every actor (writes name their actor with ``by``): each
         open handle holds memory in the store owner, and too many exhaust its buffer pool."""
         if namespace not in self._handles:
-            self._handles[namespace] = self.pim.Pim(
-                self.store.store_uri, namespace, actor=MOMOTRON, cwd=str(self.run.plan.path)
+            self._handles[namespace] = self._call(
+                "open",
+                self.pim.Pim,
+                self.store.store_uri,
+                namespace,
+                actor=MOMOTRON,
+                cwd=str(self.run.plan.path),
             )
         return self._handles[namespace]
 

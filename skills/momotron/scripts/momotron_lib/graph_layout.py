@@ -10,8 +10,10 @@ An issue-app plan lives in a plan directory under ``<project>/.momotron/plans/<p
                                   incomplete and is never reopened)
       inputs/                     pinned plan.edn, process definitions (roles, scripts), the
                                   guidance snapshot and manifest.json (digests, tool versions)
-      store/                      the run's single Ladybug store (``ladybug:runs/<id>/store``),
-                                  served by its pim store owner; every namespace of the run
+      store/                      the run's single store, every namespace of the run: an EDN
+                                  file store (``edn:runs/<id>/store/store.edn``, no owner
+                                  process) or a Ladybug store (``ladybug:runs/<id>/store``,
+                                  served by its pim store owner)
       attempts/  artifacts/       reserved for execution (later items)
 
 Ownership: pim owns the graph. The plan revision is *instantiated* by mounting the pinned
@@ -25,11 +27,15 @@ Lifecycle: ``start`` creates the first run of a plan (one unique store, created 
 ``resume`` reopens a run's same store (the latest run by default); ``rerun`` is the only way to get
 another run: a fresh run id and store that records the source run and its plan revision digest.
 
-Relative ``file:`` and ``ladybug:`` DSNs resolve against the plan directory; ``run.json`` records
-them relative so the plan directory stays portable.
+Relative ``file:``, ``edn:`` and ``ladybug:`` DSNs resolve against the plan directory;
+``run.json`` records them relative so the plan directory stays portable.
 
-The pim binding has no owner lifecycle operation, so stopping a store owner this process started
-uses the binding's own bundled, verified ``pim-owner`` executable (``native_identity()``).
+Store backends: ``start`` and ``rerun`` take the backend from config ``pim.store``; every other
+verb takes it from the store DSN recorded in ``run.json`` (:class:`StoreBackend`).
+
+The pim binding has no owner lifecycle operation, so stopping a Ladybug store owner this process
+started uses the binding's own bundled, verified ``pim-owner`` executable
+(``native_identity()``).
 """
 
 from __future__ import annotations
@@ -87,6 +93,14 @@ PLANNING_FILE = "planning.edn"
 PLANNING_MOUNT = "planning"
 #: Native buffer pool of owners Momotron starts (override: MOMOTRON_PIM_BUFFER_POOL_BYTES).
 OWNER_BUFFER_POOL_BYTES = 512 * 1024 * 1024
+#: Run store backends, by the scheme of the store DSN recorded in ``run.json``.
+STORE_BACKENDS = ("edn", "ladybug")
+#: The backend of a new run when config ``pim.store`` does not name one.
+DEFAULT_STORE_BACKEND = "ladybug"
+STORE_DIRNAME = "store"
+EDN_STORE_FILE = "store.edn"
+#: The header form of a pim EDN store file (pim ADR 0021): its ``:id`` is the store identity.
+_EDN_HEADER = re.compile(r'^\(pim \{(?=[^}]*:format :pim/store[ }])[^}]*:id "([^"]+)"')
 BUNDLED_PROCESSES = (
     "plan-validation",
     "plan-research",
@@ -122,13 +136,15 @@ def _git(cwd: Path, *args: str) -> str | None:
 
 
 def resolve_dsn(base: Path, dsn: str) -> Path:
-    """The local path of a ``file:`` or ``ladybug:`` DSN (or a bare path); relative paths resolve
-    against ``base`` — the plan directory — never the current directory."""
+    """The local path of a ``file:``, ``edn:`` or ``ladybug:`` DSN (or a bare path); relative
+    paths resolve against ``base`` — the plan directory — never the current directory."""
     scheme, sep, rest = dsn.partition(":")
-    if sep and scheme in ("file", "ladybug"):
+    if sep and scheme in ("file", *STORE_BACKENDS):
         target = rest
     elif sep and len(scheme) > 1:  # not a Windows drive letter
-        raise MomoError("dsn-unsupported", f"{dsn!r}: only local file: and ladybug: DSNs resolve here")
+        raise MomoError(
+            "dsn-unsupported", f"{dsn!r}: only local file:, edn: and ladybug: DSNs resolve here"
+        )
     else:
         target = dsn
     p = Path(target).expanduser()
@@ -268,12 +284,14 @@ def owner_stop(pim: Any, store_dir: Path) -> dict:
     return _owner(pim, "stop", store_dir, "--wait-ms", "20000")
 
 
-def binding_drift(pim: Any, store_dir: Path) -> dict | None:
-    """The pim build ``run.json`` recorded when the run owning ``store_dir`` was created and the
-    build of the binding in use, when they differ (None when they match or neither is known).
-    The record is looked up next to the store (``runs/<id>/run.json``, the default layout)."""
+def binding_drift(pim: Any, run_dir: Path | None) -> dict | None:
+    """The pim build ``run.json`` recorded when the run in ``run_dir`` was created and the build
+    of the binding in use, when they differ (None when they match, when neither is known, or
+    when the store belongs to no run: a restored store)."""
+    if run_dir is None:
+        return None
     try:
-        meta = json.loads((store_dir.parent / RUN_FILE).read_text(encoding="utf-8"))
+        meta = json.loads((run_dir / RUN_FILE).read_text(encoding="utf-8"))
         manifest = pim.capabilities()
     except Exception:  # noqa: BLE001 - drift is a diagnostic; never mask the original failure
         return None
@@ -287,21 +305,24 @@ def binding_drift(pim: Any, store_dir: Path) -> dict | None:
     return {"recorded": recorded, "current": current}
 
 
-def _store_error(pim: Any, plan: PlanDir, store_dir: Path, e: Exception) -> MomoError:
+def _store_error(
+    pim: Any, plan: PlanDir, store_dir: Path, e: Exception, run_dir: Path | None = None
+) -> MomoError:
     """A pim refusal while a run store is open. A store whose native graph the binding cannot
     read (pim ``rebuild_required``, e.g. after a store schema change) becomes
     ``store-rebuild-required`` naming the store and the rebuild command; that and an internal
-    error (an older binding on a newer store) carry the recorded and current pim builds."""
+    error (an older binding on a newer store) carry the recorded and current pim builds of the
+    run in ``run_dir``."""
     err = PB.pim_error(e, "store")
     code = getattr(e, "code", None)
     if code not in ("rebuild_required", "internal_error"):
         return err
-    drift = binding_drift(pim, store_dir)
+    drift = binding_drift(pim, run_dir)
     if drift:
         err.detail["binding_drift"] = drift
     if code != "rebuild_required":
         return err
-    remedy = f"momotron graph rebuild {plan.name} --run {store_dir.parent.name}"
+    remedy = f"momotron graph rebuild {plan.name}" + (f" --run {run_dir.name}" if run_dir else "")
     built = (
         f" (created by pim {str(drift['recorded']['source_revision'])[:12]}, "
         f"now pim {str(drift['current']['source_revision'])[:12]})"
@@ -507,8 +528,14 @@ class Run:
             raise MomoError("run-not-found", f"{f}: unknown schema {self.meta.get('schema')!r}")
 
     @property
+    def backend(self) -> str:
+        """The store backend this run was created on: the scheme of its recorded store DSN."""
+        return dsn_backend(self.meta["store"]["dsn"])
+
+    @property
     def store_dir(self) -> Path:
-        return self.plan.resolve(self.meta["store"]["dsn"])
+        """The directory holding the run's store, whatever its backend."""
+        return BACKENDS[self.backend].store_dir(self.plan.resolve(self.meta["store"]["dsn"]))
 
     @property
     def inputs_dir(self) -> Path:
@@ -518,7 +545,7 @@ class Run:
         return {
             "run_id": self.run_id,
             "run_dir": str(self.path),
-            "store": {**self.meta["store"], "path": str(self.store_dir)},
+            "store": {**self.meta["store"], "backend": self.backend, "path": str(self.store_dir)},
             "pinned_plan": self.meta["plan"],
             "rerun_of": self.meta.get("rerun_of"),
             "created_at": self.meta.get("created_at"),
@@ -556,43 +583,204 @@ def serve_owner(pim: Any, store_dir: Path) -> subprocess.Popen | None:
     raise MomoError("pim-owner-failed", f"the owner of {store_dir} did not start")
 
 
+class StoreBackend:
+    """What differs between run store backends: the recorded DSN, the pim store URI, creation,
+    whatever must run around an open store, identity, and cleanup after a failed start. Every
+    backend keeps its files in the run's ``store/`` directory."""
+
+    name: str
+    #: Whether a handle opened with ``create`` writes the store (else ``session`` created it).
+    creates_on_open: bool = False
+
+    def dsn(self, run_id: str) -> str:
+        """The plan-relative store DSN recorded in ``run.json``."""
+        raise NotImplementedError
+
+    def store_dir(self, path: Path) -> Path:
+        """The store directory, given the local path of the recorded DSN."""
+        raise NotImplementedError
+
+    def uri(self, store_dir: Path) -> str:
+        """The pim store URI of the store in ``store_dir``."""
+        raise NotImplementedError
+
+    def exists(self, store_dir: Path) -> bool:
+        raise NotImplementedError
+
+    def session(self, pim: Any, store_dir: Path, create: bool) -> contextlib.AbstractContextManager:
+        """Entered before a handle is opened and left after it is dropped; with ``create`` it
+        first prepares the new, empty store location."""
+        raise NotImplementedError
+
+    def identity(self, pim: Any, store_dir: Path) -> str:
+        raise NotImplementedError
+
+    def discard(self, pim: Any, store_dir: Path) -> None:
+        """Release whatever a failed ``start`` left running; the caller removes the files."""
+
+
+class LadybugBackend(StoreBackend):
+    """A Ladybug store directory served by a per-store ``pim-owner`` process."""
+
+    name = "ladybug"
+    creates_on_open = False  # ``pim-owner init`` creates the store
+
+    def dsn(self, run_id: str) -> str:
+        return f"ladybug:runs/{run_id}/{STORE_DIRNAME}"
+
+    def store_dir(self, path: Path) -> Path:
+        return path
+
+    def uri(self, store_dir: Path) -> str:
+        return f"ladybug:{store_dir}"
+
+    def exists(self, store_dir: Path) -> bool:
+        return store_dir.is_dir()
+
+    @contextlib.contextmanager
+    def session(self, pim: Any, store_dir: Path, create: bool) -> Iterator[None]:
+        """The owner is started by Momotron (``serve_owner``) when none is running, and an owner
+        that was not running before is stopped again on exit, leaving no process behind."""
+        if create:
+            _owner(pim, "init", store_dir)
+            was_running = False
+        else:
+            was_running = owner_status(pim, store_dir).get("state") == "running"
+        proc = None if was_running else serve_owner(pim, store_dir)
+        try:
+            yield
+        finally:
+            if not was_running and store_dir.is_dir():
+                with contextlib.suppress(MomoError):
+                    owner_stop(pim, store_dir)
+            if proc is not None:
+                try:
+                    proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+
+    def identity(self, pim: Any, store_dir: Path) -> str:
+        return owner_status(pim, store_dir)["store_uuid"]
+
+    def discard(self, pim: Any, store_dir: Path) -> None:
+        if store_dir.is_dir():
+            with contextlib.suppress(MomoError):
+                owner_stop(pim, store_dir)
+
+
+class EdnBackend(StoreBackend):
+    """A pim EDN file store (pim ADR 0021): ``store/store.edn`` with an inline log, opened per
+    call under an advisory lock (``store.edn.lock``). No owner process."""
+
+    name = "edn"
+    creates_on_open = True  # the first write of a handle opened with ``create`` writes the file
+
+    def dsn(self, run_id: str) -> str:
+        return f"edn:runs/{run_id}/{STORE_DIRNAME}/{EDN_STORE_FILE}"
+
+    def store_dir(self, path: Path) -> Path:
+        return path.parent
+
+    def uri(self, store_dir: Path) -> str:
+        return f"edn:{store_dir / EDN_STORE_FILE}"
+
+    def exists(self, store_dir: Path) -> bool:
+        return (store_dir / EDN_STORE_FILE).is_file()
+
+    @contextlib.contextmanager
+    def session(self, pim: Any, store_dir: Path, create: bool) -> Iterator[None]:
+        if create:
+            store_dir.mkdir(parents=True)
+        yield
+
+    def identity(self, pim: Any, store_dir: Path) -> str:
+        """The ``:id`` of the store file's header line. The binding has no call for it."""
+        f = store_dir / EDN_STORE_FILE
+        try:
+            with f.open(encoding="utf-8") as fh:
+                m = _EDN_HEADER.match(fh.readline())
+        except (OSError, UnicodeDecodeError) as e:
+            raise MomoError("store-defective", f"cannot read the store file {f}: {e}", store=str(f)) from None
+        if not m:
+            raise MomoError(
+                "store-defective", f"{f} does not begin with a pim store header", store=str(f)
+            )
+        return m.group(1)
+
+
+BACKENDS: dict[str, StoreBackend] = {b.name: b for b in (EdnBackend(), LadybugBackend())}
+
+
+def store_backend(cfg_values: dict | None) -> str:
+    """The backend of a new run: config ``pim.store``, else the default."""
+    name = ((cfg_values or {}).get("pim") or {}).get("store") or DEFAULT_STORE_BACKEND
+    if name not in BACKENDS:
+        raise MomoError("config-invalid", f"pim.store must be one of {list(STORE_BACKENDS)}, got {name!r}")
+    return name
+
+
+def dsn_backend(dsn: str) -> str:
+    """The backend named by the scheme of a recorded store DSN."""
+    scheme = dsn.partition(":")[0]
+    if scheme not in BACKENDS:
+        raise MomoError("dsn-unsupported", f"{dsn!r}: a run store is one of {list(STORE_BACKENDS)}")
+    return scheme
+
+
+def backend_at(store_dir: Path) -> str:
+    """The backend of an existing store directory that has no run record (a restored store)."""
+    return "edn" if BACKENDS["edn"].exists(store_dir) else "ladybug"
+
+
+def pim_handle(pim: Any, uri: str, namespace: str | None, cwd: Path, actor: str = ACTOR) -> Any:
+    """A ``pim.Pim`` handle; a store error raised while constructing it is reported like one
+    raised by a call."""
+    try:
+        return pim.Pim(uri, namespace, actor=actor, cwd=str(cwd))
+    except pim.PimError as e:
+        raise PB.pim_error(e, "open") from None
+
+
 @contextlib.contextmanager
-def open_store(pim: Any, plan: PlanDir, store_dir: Path, *, create: bool = False) -> Iterator[Any]:
+def open_store(
+    pim: Any,
+    plan: PlanDir,
+    store_dir: Path,
+    *,
+    create: bool = False,
+    backend: str | None = None,
+    run_dir: Path | None = None,
+) -> Iterator[Any]:
     """A ``pim.Pim`` handle on a run store (no namespace; pass ``namespace`` per call through
     :func:`ns_handle`). ``cwd`` is the plan directory, so relative ``file:`` DSNs resolve there.
-    The owner is started by Momotron (``serve_owner``) when none is running, and an owner that
-    was not running before is stopped again on exit, leaving no process behind."""
+    ``backend`` is the run's (:attr:`Run.backend`); without it a new store uses the default and
+    an existing one is recognised by its files. ``run_dir`` lets a refusal name the run."""
+    b = BACKENDS[backend or (DEFAULT_STORE_BACKEND if create else backend_at(store_dir))]
     if create:
         if store_dir.exists():
             raise MomoError("store-exists", f"{store_dir} already exists")
-        _owner(pim, "init", store_dir)
-        was_running = False
-    else:
-        if not store_dir.is_dir():
-            raise MomoError("store-missing", f"the run store {store_dir} does not exist")
-        was_running = owner_status(pim, store_dir).get("state") == "running"
-    proc = None if was_running else serve_owner(pim, store_dir)
-    handle = None
-    try:
-        handle = pim.Pim(f"ladybug:{store_dir}", None, actor=ACTOR, cwd=str(plan.path))
-        yield handle
-    except pim.PimError as e:
-        raise _store_error(pim, plan, store_dir, e) from None
-    finally:
-        del handle
-        if not was_running and store_dir.is_dir():
-            with contextlib.suppress(MomoError):
-                owner_stop(pim, store_dir)
-        if proc is not None:
-            try:
-                proc.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
+    elif not b.exists(store_dir):
+        raise MomoError("store-missing", f"the run store {store_dir} does not exist")
+    with b.session(pim, store_dir, create):
+        handle = None
+        try:
+            opts = {"create": True} if create and b.creates_on_open else {}
+            handle = pim.Pim(b.uri(store_dir), None, actor=ACTOR, cwd=str(plan.path), **opts)
+            yield handle
+        except pim.PimError as e:
+            raise _store_error(pim, plan, store_dir, e, run_dir) from None
+        finally:
+            del handle
+
+
+def open_run_store(pim: Any, run: Run) -> contextlib.AbstractContextManager:
+    """:func:`open_store` on a run's store, on the backend its ``run.json`` records."""
+    return open_store(pim, run.plan, run.store_dir, backend=run.backend, run_dir=run.path)
 
 
 def ns_handle(pim: Any, store: Any, plan: PlanDir, namespace: str) -> Any:
-    return pim.Pim(store.store_uri, namespace, actor=ACTOR, cwd=str(plan.path))
+    return pim_handle(pim, store.store_uri, namespace, plan.path)
 
 
 def _alias(node: dict, mount: str) -> str | None:
@@ -619,8 +807,8 @@ def ready_nodes(pim: Any, store: Any, plan: PlanDir, namespace: str) -> list[dic
     return sorted(out, key=lambda r: (r["alias"] or "", r["id"]))
 
 
-def store_identity(pim: Any, store_dir: Path) -> str:
-    return owner_status(pim, store_dir)["store_uuid"]
+def store_identity(pim: Any, store_dir: Path, backend: str | None = None) -> str:
+    return BACKENDS[backend or backend_at(store_dir)].identity(pim, store_dir)
 
 
 # ------------------------------------------------------------------- inputs
@@ -714,10 +902,13 @@ def start(
     guidance: list[tuple[Path, str | None]] | None = None,
     process_dirs: dict | None = None,
     rerun_of: Run | None = None,
+    backend: str | None = None,
 ) -> dict:
     """Create a run: capability gate, validated revision, one fresh store holding the mounted plan
-    (and the processes it invokes), pinned inputs; ``run.json`` last. Nothing remains on failure."""
+    (and the processes it invokes), pinned inputs; ``run.json`` last. Nothing remains on failure.
+    The store backend is ``backend``, else config ``pim.store``, else the default."""
     caps = require_capabilities(pim)
+    b = BACKENDS[backend or store_backend(cfg.values if cfg is not None else None)]
     if rerun_of is None and plan.latest_run_id() is not None:
         raise MomoError(
             "run-exists",
@@ -740,7 +931,7 @@ def start(
 
     run_dir = plan._allocate_run_dir()
     run_id = run_dir.name
-    store_dir = run_dir / "store"
+    store_dir = run_dir / STORE_DIRNAME
     try:
         inputs = run_dir / "inputs"
         inputs.mkdir()
@@ -754,7 +945,7 @@ def start(
             shutil.copyfile(g["source"], gdir / name)
             g["file"] = f"guidance/{name}"
         rel_plan = f"file:runs/{run_id}/inputs/{PLAN_FILE}"
-        with open_store(pim, plan, store_dir, create=True) as store:
+        with open_store(pim, plan, store_dir, create=True, backend=b.name, run_dir=run_dir) as store:
             mounted = store.graph_mount({"file": rel_plan, "as": PLAN_MOUNT})
             ns = mounted["namespace"]
             h = ns_handle(pim, store, plan, ns)
@@ -780,7 +971,7 @@ def start(
                 entry.update(mount=pid, mount_sha256=pm["sha256"], namespace=pm["namespace"])
             ready = ready_nodes(pim, store, plan, ns)
             mounts = store.graph_mounts()["mounts"]
-            store_uuid = store_identity(pim, store_dir)
+            store_uuid = b.identity(pim, store_dir)
         manifest = {
             "schema": INPUTS_SCHEMA,
             "plan": {
@@ -823,7 +1014,7 @@ def start(
                 "mount": PLAN_MOUNT,
                 "mount_sha256": mounted["sha256"],
             },
-            "store": {"dsn": f"ladybug:runs/{run_id}/store", "store_uuid": store_uuid},
+            "store": {"dsn": b.dsn(run_id), "store_uuid": store_uuid},
             "inputs_manifest_sha256": sha256_file(inputs / "manifest.json"),
             "pim": {k: caps[k] for k in ("contract", "manifest_sha256", "source_revision")},
             "rerun_of": None
@@ -836,9 +1027,7 @@ def start(
         }
         _write_json(run_dir / RUN_FILE, meta)  # last: the run exists only once this is published
     except BaseException:
-        if store_dir.is_dir():
-            with contextlib.suppress(MomoError):
-                owner_stop(pim, store_dir)
+        b.discard(pim, store_dir)
         shutil.rmtree(run_dir, ignore_errors=True)
         raise
     run = Run(plan, run_id)
@@ -862,8 +1051,8 @@ def resume(plan: PlanDir, pim: Any, run_id: str | None = None) -> dict:
     caps = require_capabilities(pim)
     run = plan.run(run_id)
     store_dir = run.store_dir
-    with open_store(pim, plan, store_dir) as store:
-        uuid_now = store_identity(pim, store_dir)
+    with open_run_store(pim, run) as store:
+        uuid_now = store_identity(pim, store_dir, run.backend)
         if uuid_now != run.meta["store"]["store_uuid"]:
             raise MomoError(
                 "store-identity-mismatch",
@@ -910,7 +1099,7 @@ def rebuild_store(plan: PlanDir, pim: Any, run_id: str | None = None) -> dict:
         "run_id": run.run_id,
         "store": str(store_dir),
         "rebuild": report,
-        "binding_drift": binding_drift(pim, store_dir),
+        "binding_drift": binding_drift(pim, run.path),
     }
 
 
@@ -923,6 +1112,7 @@ def rerun(
     revision: str | None = None,
     guidance: list[tuple[Path, str | None]] | None = None,
     process_dirs: dict | None = None,
+    backend: str | None = None,
 ) -> dict:
     """An explicit rerun: a fresh run id and store referencing the source run's plan revision.
     ``revision`` is ``source`` (default: the source run's pinned plan), ``current`` or a digest."""
@@ -935,6 +1125,7 @@ def rerun(
         guidance=guidance,
         process_dirs=process_dirs,
         rerun_of=src,
+        backend=backend,
     )
 
 

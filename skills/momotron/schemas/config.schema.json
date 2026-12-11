@@ -15,7 +15,8 @@
       "additionalProperties": false,
       "properties": {
         "site": {"type": "string"},
-        "checkout": {"type": "string"}
+        "checkout": {"type": "string"},
+        "store": {"enum": ["edn", "ladybug"]}
       }
     },
     "processes": {

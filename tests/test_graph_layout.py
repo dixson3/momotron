@@ -406,4 +406,112 @@ def test_rebuild_refuses_a_store_whose_owner_is_running(pim_binding, project):
     with G.open_store(pim_binding, pd, store), pytest.raises(MomoError) as ei:
         G.rebuild_store(pd, pim_binding)
     assert ei.value.code == "store-owner-running"
-    assert G.binding_drift(pim_binding, store) is None  # same build as recorded
+    assert G.binding_drift(pim_binding, store.parent) is None  # same build as recorded
+
+
+# ------------------------------------------------------------- clause: store backends
+
+
+def _project_config(project: Path, **pim) -> None:
+    d = project / ".momotron"
+    d.mkdir(exist_ok=True)
+    (d / "config.json").write_text(json.dumps({"schema_version": 1, "pim": pim}))
+
+
+def test_an_edn_run_keeps_its_store_in_one_file_and_starts_no_owner(pim_binding, site, project, tmp_path):
+    _project_config(project, store="edn")
+    scope = str(tmp_path.resolve())
+    code, _ = cli(tmp_path, site, "graph", "new", "filed", "--project", project)
+    assert code == 0
+    code, out = cli(tmp_path, site, "graph", "start", "filed", "--project", project)
+    assert code == 0, out
+    rid, uuid = out["run_id"], out["store"]["store_uuid"]
+    assert out["store"]["dsn"] == f"edn:runs/{rid}/store/store.edn" and out["store"]["backend"] == "edn"
+    store = Path(out["store"]["path"])
+    assert store == (project / ".momotron/plans/filed/runs" / rid / "store").resolve()
+    assert sorted(p.name for p in store.iterdir()) == ["store.edn", "store.edn.lock"]
+    header = (store / "store.edn").read_text().splitlines()[0]
+    assert ":format :pim/store " in header and f':id "{uuid}"' in header
+    assert _owners(scope) == []  # nothing serves an EDN store
+    meta = json.loads((store.parent / "run.json").read_text())
+    assert meta["store"] == {"dsn": f"edn:runs/{rid}/store/store.edn", "store_uuid": uuid}
+
+    # every other verb takes the backend from run.json, whatever the config now says
+    _project_config(project, store="ladybug")
+    code, re = cli(tmp_path, site, "graph", "resume", "filed", "--project", project)
+    assert code == 0, re
+    assert (re["run_id"], re["store"]["store_uuid"], re["store"]["backend"]) == (rid, uuid, "edn")
+    assert [r["alias"] for r in re["ready"]] == [r["alias"] for r in out["ready"]] == ["delivery", "design"]
+    assert _owners(scope) == []
+
+    # ... while start and rerun take it from config: the rerun is a Ladybug run beside the EDN one
+    code, rr = cli(tmp_path, site, "graph", "rerun", "filed", "--project", project)
+    assert code == 0, rr
+    assert rr["store"]["dsn"] == f"ladybug:runs/{rr['run_id']}/store" and rr["store"]["backend"] == "ladybug"
+    assert rr["rerun_of"]["store_uuid"] == uuid
+    assert Path(rr["store"]["path"], "native").is_dir()
+
+    # the same identity check as on Ladybug: a store that is not the recorded one is refused
+    meta["store"]["store_uuid"] = "00000000-0000-0000-0000-000000000000"
+    (store.parent / "run.json").write_text(json.dumps(meta))
+    code, bad = cli(tmp_path, site, "graph", "resume", "filed", "--run", rid, "--project", project)
+    assert code == 2 and bad["error"]["code"] == "store-identity-mismatch"
+
+
+def test_the_backend_of_a_new_run_comes_from_config_and_defaults(pim_binding, project):
+    assert G.store_backend(None) == G.store_backend({"pim": {}}) == G.DEFAULT_STORE_BACKEND
+    assert G.store_backend({"pim": {"store": "edn"}}) == "edn"
+    with pytest.raises(MomoError) as ei:
+        G.store_backend({"pim": {"store": "sqlite"}})
+    assert ei.value.code == "config-invalid"
+    pd = G.create_plan(project, "chosen")
+    out = G.start(pd, pim_binding, backend="edn")
+    run = pd.run(out["run_id"])
+    assert run.backend == "edn" and run.store_dir == pd.runs_dir / out["run_id"] / "store"
+    assert G.backend_at(run.store_dir) == "edn"
+    assert pd.resolve("edn:runs/x/store/store.edn") == pd.path / "runs/x/store/store.edn"
+    with pytest.raises(MomoError) as ei:
+        G.dsn_backend("sqlite:runs/x/store")
+    assert ei.value.code == "dsn-unsupported"
+
+
+@pytest.mark.parametrize("value, ok", [("edn", True), ("ladybug", True), ("sqlite", False)])
+def test_both_config_schemas_accept_pim_store(tmp_path, site, value, ok):
+    project = tmp_path / "proj"
+    project.mkdir()
+    _project_config(project, store=value)
+    code, out = cli(tmp_path, site, "graph", "list", "--project", project)
+    assert (code == 0) is ok, out
+    if not ok:
+        assert "pim.store" in out["error"]["message"]
+    exported = json.loads((SKILL / "schemas" / "config.schema.json").read_text())
+    assert exported["properties"]["pim"]["properties"]["store"] == {"enum": list(G.STORE_BACKENDS)}
+
+
+def test_a_store_error_while_constructing_a_handle_is_reported_like_one_from_a_call(
+    pim_binding, project, monkeypatch
+):
+    pd = G.create_plan(project, "handles")
+    out = G.start(pd, pim_binding, backend="edn")
+    run = pd.run(out["run_id"])
+    try:
+        pim_binding.Pim(f"edn:{run.store_dir}/absent.edn", None).graph_mounts()
+    except pim_binding.PimError as e:
+        refusal = e
+    else:  # pragma: no cover - a missing store file is always refused
+        raise AssertionError("pim opened a store file that does not exist")
+
+    def refuse(*args, **kwargs):
+        raise refusal
+
+    with G.open_run_store(pim_binding, run) as store:
+        monkeypatch.setattr(pim_binding, "Pim", refuse)
+        with pytest.raises(MomoError) as ei:
+            G.ns_handle(pim_binding, store, pd, run.meta["plan"]["namespace"])
+        assert ei.value.code == "pim-not-found" and ei.value.detail["pim"]["code"] == "not_found"
+    monkeypatch.undo()
+    with pytest.raises(MomoError) as ei:  # … and while opening the store itself
+        monkeypatch.setattr(pim_binding, "Pim", refuse)
+        with G.open_run_store(pim_binding, run):
+            pass
+    assert ei.value.code == "pim-not-found"
