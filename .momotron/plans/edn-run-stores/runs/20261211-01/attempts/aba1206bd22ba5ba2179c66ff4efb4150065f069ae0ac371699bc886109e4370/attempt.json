@@ -1,0 +1,38 @@
+{
+ "artifacts": {
+  "skills/momotron/schemas/config.schema.json": "8f47e7e67b7f214449092256ccb5ec8b90dcc6994b8f2dfcb861c6311aa7a013",
+  "skills/momotron/scripts/momotron_lib/engine.py": "44bc81b7da6b165bca878990e499c77ab1cf75d2ebf83d709addeef0d4b32acc",
+  "skills/momotron/scripts/momotron_lib/graph_layout.py": "8d55ad5e39aeec4c17b62a6c119b10bde675f0af69a4a5c62f1224f6bf68fb67",
+  "skills/momotron/scripts/momotron_lib/graph_planning.py": "02361be97a022a56c7c4f8c684e100f15ce2cd9435385b4bdea7668e58ca553b",
+  "skills/momotron/scripts/momotron_lib/graph_record.py": "1fa581fce2ed6f7447719f9d9a6f8a9e7c1439f9128b689468cc82af7b6ecb6c",
+  "skills/momotron/scripts/momotron_lib/graph_tools.py": "31e1a3a2cacb22d3ee3b77c97985da04226085e4b7bf1d347caf1d4342980413",
+  "skills/momotron/scripts/momotron_lib/schema.py": "6a4e7a9c2f69075c68faab368281e495b2028fd494583161224c2216b62814d2",
+  "skills/momotron/scripts/momotron_lib/verbs_graph.py": "e9ad4a88257d12afa2b8bf663c38bcf171d6bc8873f2b9e63c3946270be43b9f",
+  "tests/test_graph_layout.py": "8874ac50beb4865d918776559602bf4843908e723c6ff40a2d91072a9c2e819a"
+ },
+ "attempt": "aba1206bd22ba5ba2179c66ff4efb4150065f069ae0ac371699bc886109e4370",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "occurrence": "0f74a9532e6f99d531fa4c5ab2cd22ff88303e3242a829d80cbb4755efe7a8b0",
+ "reason": null,
+ "result_sha256": "5f2190cfe50547e404b7131a199ab5a26b1c4538bc2e12d401a96c00eaee191d",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/schemas/config.schema.json",
+    "skills/momotron/scripts/momotron_lib/engine.py",
+    "skills/momotron/scripts/momotron_lib/graph_layout.py",
+    "skills/momotron/scripts/momotron_lib/graph_planning.py",
+    "skills/momotron/scripts/momotron_lib/graph_record.py",
+    "skills/momotron/scripts/momotron_lib/graph_tools.py",
+    "skills/momotron/scripts/momotron_lib/schema.py",
+    "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+    "tests/test_graph_layout.py"
+   ],
+   "summary": "Store backend interface added; EDN runs start and resume; Ladybug runs unchanged; 207 tests pass."
+  },
+  "status": "succeeded",
+  "summary": "Run stores go through a StoreBackend interface (EdnBackend, LadybugBackend) in graph_layout.py. start and rerun take the backend from config pim.store (default still ladybug); every other verb takes it from the DSN in run.json. Both config schemas accept pim.store. An EDN run records edn:runs/<id>/store/store.edn, starts no pim-owner and resumes with the identity check, reading the store id from the file header. Handle construction errors are reported like call errors. Full suite with MOMOTRON_PIM_REQUIRE=1: 207 passed."
+ }
+}

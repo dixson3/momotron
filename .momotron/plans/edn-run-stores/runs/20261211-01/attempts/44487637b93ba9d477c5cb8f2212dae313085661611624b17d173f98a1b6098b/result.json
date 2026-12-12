@@ -1,0 +1,12 @@
+{
+ "status": "succeeded",
+ "summary": "Verified from a skill and CLI installed under a scratch HOME by evidence/release-verify.py (27 checks passed, report in evidence/release-verify.json). EDN: a fresh project started on the default backend, planned, executed with the fake acpx worker, published, verified with the installed CLI, inspected offline and restored as a fork into a fresh EDN store; the store directory held only store.edn and its lock and no pim-owner was started. Ladybug: a run started with graph start by Momotron 108364d (git archive) was resumed, planned, executed and published by the new code, and run.json kept its ladybug: store. The pim CLI on PATH serves the binding's manifest digest (5fa28b07..., PIM acdfbbd, contract 3). The texts that close issue 16 and update issues 10 and 13 are in evidence/issue-updates.md; they are not posted, and the real user scope is not reinstalled: both wait for the operator. Full suite with MOMOTRON_PIM_REQUIRE=1 at this state: 225 passed.",
+ "outputs": {
+  "summary": "Verified from a skill and CLI installed under a scratch HOME by evidence/release-verify.py (27 checks passed, report in evidence/release-verify.json). EDN: a fresh project started on the default backend, planned, executed with the fake acpx worker, published, verified with the installed CLI, inspected offline and restored as a fork into a fresh EDN store; the store directory held only store.edn and its lock and no pim-owner was started. Ladybug: a run started with graph start by Momotron 108364d (git archive) was resumed, planned, executed and published by the new code, and run.json kept its ladybug: store. The pim CLI on PATH serves the binding's manifest digest (5fa28b07..., PIM acdfbbd, contract 3). The texts that close issue 16 and update issues 10 and 13 are in evidence/issue-updates.md; they are not posted, and the real user scope is not reinstalled: both wait for the operator. Full suite with MOMOTRON_PIM_REQUIRE=1 at this state: 225 passed.",
+  "artifacts": [
+   ".momotron/plans/edn-run-stores/runs/20261211-01/evidence/issue-updates.md",
+   ".momotron/plans/edn-run-stores/runs/20261211-01/evidence/release-verify.json",
+   ".momotron/plans/edn-run-stores/runs/20261211-01/evidence/release-verify.py"
+  ]
+ }
+}

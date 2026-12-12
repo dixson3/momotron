@@ -16,3 +16,9 @@ test-artifacts/
 .momotron/plans/**/*.edn.lock
 .clj-kondo/
 .lsp/
+
+# run stores and the controller lease: a published run is reproducible from its graph.edn
+# (`momotron graph restore`), and controller.json is mutable lease state
+.momotron/plans/*/runs/*/store/
+.momotron/plans/*/runs/*/controller.json
+.momotron/plans/*/runs/*/graph.partial.edn

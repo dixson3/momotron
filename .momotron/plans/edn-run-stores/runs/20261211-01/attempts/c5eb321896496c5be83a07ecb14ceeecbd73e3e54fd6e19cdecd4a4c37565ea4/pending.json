@@ -1,0 +1,40 @@
+{
+ "attempt": "c5eb321896496c5be83a07ecb14ceeecbd73e3e54fd6e19cdecd4a4c37565ea4",
+ "claimant": "worker",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "namespace": "plan-task",
+ "occurrence": "edac901c49dd67eeb3cd9e3a5c7fc0fd3376264e1f035a5d3af6304f5c6c1029",
+ "outputs": {
+  "artifacts": [
+   ".momotron/plans/edn-run-stores/runs/20261211-01/evidence/followup-step-cost.md",
+   "docs/graph-runtime.md",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "tests/test_graph_e2e.py",
+   "tests/test_graph_execute.py",
+   "tests/test_graph_layout.py"
+  ],
+  "summary": "pim.store now defaults to edn (DEFAULT_STORE_BACKEND). The whole suite runs on EDN stores by default: 225 passed with MOMOTRON_PIM_REQUIRE=1. EDN runs are shown to start no pim-owner: the owner entry points (status, stop, serve) refuse an EDN store with owner-not-applicable, and the shared hygiene fixture asserts after every test that each EDN store directory holds only store.edn and its lock. Ladybug keeps layout (create, reopen, rerun), owner lifecycle, gated resume, rebuild, publish, verify, inspect and restore tests and one end-to-end run, each selecting the backend explicitly. Step cost is measured by test_the_cost_of_a_step_on_a_completed_run_is_measured and recorded in docs/graph-runtime.md: on a 346 KB store with 82 commands an EDN controller-step (47 PIM calls) takes about 1.8 s against 0.8 s on Ladybug, measured on a loaded machine. That exceeds one second, so the follow-up issue text on fewer calls per step is in runs/20261211-01/evidence/followup-step-cost.md. Run.__init__ and PlanDir.runs now report an unreadable run.json instead of raising."
+ },
+ "persisted_at": "2026-12-11T22:47:53+00:00",
+ "pid": "plan-task",
+ "process_run": "0982ec1561d24fad3b68d071409b9fab6068c3368a0d4321a8d4310ed33bfbbd",
+ "reason": null,
+ "result": {
+  "agent": {
+   "path": "processes/plan-task/agents/worker.md",
+   "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400"
+  },
+  "artifacts": {
+   ".momotron/plans/edn-run-stores/runs/20261211-01/evidence/followup-step-cost.md": "8113a62ef225e48a6b30c61c290595dba4423e913c65415c094e1a838b45af73",
+   "docs/graph-runtime.md": "b85a35e61c20ca9c04461c2c2b6ff4cc9da068a24f993af0866b89b328c6dc25",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py": "a62cd16ea626851dfa6e2233e1d8f127f7d38260dcddfc77a22b0a197966c754",
+   "tests/test_graph_e2e.py": "5a279d5dc841a6b6120b29777bbcc1f38883aef77c2cc3993b303f7a54516791",
+   "tests/test_graph_execute.py": "5a2ded9f5d47d4eb6df554dd1e5d3d51a32da68b660d786ab6b53721dd32d9c3",
+   "tests/test_graph_layout.py": "1ad2ea7031bfdf754852bd7c815db9c8918618b774ba2e8eb82bc1722cedb0be"
+  },
+  "summary": "pim.store now defaults to edn (DEFAULT_STORE_BACKEND). The whole suite runs on EDN stores by default: 225 passed with MOMOTRON_PIM_REQUIRE=1. EDN runs are shown to start no pim-owner: the owner entry points (status, stop, serve) refuse an EDN store with owner-not-applicable, and the shared hygiene fixture asserts after every test that each EDN store directory holds only store.edn and its lock. Ladybug keeps layout (create, reopen, rerun), owner lifecycle, gated resume, rebuild, publish, verify, inspect and restore tests and one end-to-end run, each selecting the backend explicitly. Step cost is measured by test_the_cost_of_a_step_on_a_completed_run_is_measured and recorded in docs/graph-runtime.md: on a 346 KB store with 82 commands an EDN controller-step (47 PIM calls) takes about 1.8 s against 0.8 s on Ladybug, measured on a loaded machine. That exceeds one second, so the follow-up issue text on fewer calls per step is in runs/20261211-01/evidence/followup-step-cost.md. Run.__init__ and PlanDir.runs now report an unreadable run.json instead of raising."
+ },
+ "result_sha256": "2380b9b80c2d62e34cdcfd8aadaa79fa60a86695650616b4200431bb0252f10a",
+ "schema": "momotron-graph-pending/1"
+}

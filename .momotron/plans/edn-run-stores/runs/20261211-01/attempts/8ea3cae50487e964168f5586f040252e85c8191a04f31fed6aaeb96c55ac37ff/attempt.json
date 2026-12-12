@@ -1,0 +1,42 @@
+{
+ "attempt": "8ea3cae50487e964168f5586f040252e85c8191a04f31fed6aaeb96c55ac37ff",
+ "element": "plan-validation#round/red-team",
+ "kind": "complete",
+ "occurrence": "4218c6f466d2bb416d5cf792e4bbd537ddcd22d063d174ad6123e1a3156a50e2",
+ "reason": null,
+ "result_sha256": "30acb13d7d1860a95b8e3542964789d13906d11a395b88b1784fd71fbf00e72a",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "The narrowed settle rule can leave a submission pending for good. The rule records a refusal only for PIM's attempt contract (graph_tools.PIM_ATTEMPT_CODES: stale_attempt, unknown_attempt, result_conflict, result_digest_mismatch) and raises everything else. PIM also refuses a submission deterministically outside those four codes: `invalid_args` with `output_contract_violation` (pim crates/pim-app/src/process.rs:2272) and a plain `conflict` from running_attempt (process.rs:1818-1830, \"run X is completed\", \"occurrence ... not running\"). Such a pending.json would make every later Controller.settle raise, and settle runs first in run_loop and in Recorder.publish (graph_record.py publish -> ctl.settle()), so `publish --terminal exception` would be refused as well; today the catch-all at graph_execute.py:846 records the refusal and continues. Reaching this needs Momotron's own shape check (graph_tools.agent_outcome) to pass a result that PIM rejects, so it is narrow. When implementing, either count a deterministic PIM refusal of the submission (codes invalid_args, conflict, not_found) as a recorded refusal and raise only the three store errors and unclassified failures, or let a terminal-exception publish proceed past a submission that PIM keeps refusing. Add one test for the chosen behaviour."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "PIM's `io_error` is wider than a failed append. pim-core maps every std::io::Error to `io_error` (crates/pim-core/src/error.rs:121); in crates/pim-app/src/edn.rs that includes opening the lock file (lock(), lines 191-196), reading the store file or sidecar during open (line 563 and read_sidecar) and create_dir_all in locate(), as well as the failed append at line 489. So `store-write-unknown` on a writing call will also be reported when nothing was written. That is safe, but the message should say the write may or may not have been committed rather than that it was attempted. Also, `graph start` removes the run directory on any failure (graph_layout.start, except BaseException), so for start the remedy is to start again, not \"the next verb settles it\"."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "`errors` applies the three mappings to the pim CLI \"during export and import\", but the EDN export record and the EDN restore import are delivered by `record`, and neither issue depends on the other (both follow `backend`). Put the mapping in graph_record._cli (graph_record.py:182), keyed on the backend of the store URI it is given, so it holds whichever issue lands first; whichever lands second adds the test that an EDN export or import returning db_busy, wal_error or io_error is reported as store-busy, store-defective or store-write-unknown."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "tests",
+     "text": "The measurement may not show the cost that matters. High-level handles open an EDN store per call and every open reads and folds the whole uncompressed file (ADR 0021, \"What this backend does not offer\"), and Controller.state() alone makes two PIM calls per owner plus readiness (graph_execute.py state()). The store of the example end-to-end run is small, so a one-second threshold on it says little about a long run, where step time is roughly calls per step times a per-call cost that grows with the command count. The controller lease is 60 seconds and is renewed between steps and during worker waits only (Controller ttl=60.0, beat, _keepalive), so a slow step ends in controller-fenced. Record the per-call cost together with the command count so the figure can be scaled, and if practical repeat the measurement on a store with several times the commands. The criterion does not say where the follow-up issue text is written; the run evidence, next to the texts `release` prepares, is the consistent place."
+    }
+   ],
+   "verdict": "accept"
+  },
+  "status": "succeeded",
+  "summary": "Revision 3 is executable as written: its claims about PIM (EDN export fields, fork import, lock wait, error codes, manifest fields, no binding call for the store id) and about Momotron's code match the two repositories, and the dependency order leaves no issue impossible when it becomes ready. Four nonblocking notes for the executor, three on `errors` and one on `tests`."
+ }
+}

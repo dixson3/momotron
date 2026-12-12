@@ -1,0 +1,46 @@
+{
+ "attempt": "d575dbd70ddd43b8457cb01a94e4dc75b2ec9f4be1e7941cee000e04a283a913",
+ "claimant": "worker",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "namespace": "plan-task",
+ "occurrence": "c8f45a1ab5e06d6efce14f40afab8e00e47c3a2f01fdca69595b3acd9d790e4a",
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "skills/momotron/scripts/momotron_lib/graph_planning.py",
+   "skills/momotron/scripts/momotron_lib/graph_record.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/scripts/momotron_lib/pim_backend.py",
+   "tests/conftest.py",
+   "tests/test_graph_execute.py",
+   "tests/test_graph_layout.py"
+  ],
+  "summary": "EDN run store errors are reported under Momotron codes from every caller. Handles on an edn: store are wrapped (pim_backend.EdnHandle): a lock timeout (db_busy) is retried for at most 30 s of elapsed time including pim's own wait (MOMOTRON_STORE_BUSY_BUDGET_MS shortens it), then store-busy; wal_error is store-defective with the file and the rerun remedy; io_error from a writing call is store-write-unknown and is not retried. The pim CLI helper applies the same mapping when given an EDN store. On both backends Controller.settle records a refusal only when pim refused the submission (an attempt-contract code or a conflict) and raises otherwise, and Planner._series treats only not_found as not started. graph rebuild refuses an EDN run (rebuild-not-applicable). Note for the reviewer: pim reports result_digest_mismatch as invalid_args, so the settle rule keys on the attempt-contract code as well as conflict. Full suite with MOMOTRON_PIM_REQUIRE=1: 214 passed."
+ },
+ "persisted_at": "2026-12-11T21:38:25+00:00",
+ "pid": "plan-task",
+ "process_run": "846fcb890c288199af982ce56b763fa42b6ef3324e0b37399da9f05e19f1e987",
+ "reason": null,
+ "result": {
+  "agent": {
+   "path": "processes/plan-task/agents/worker.md",
+   "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400"
+  },
+  "artifacts": {
+   "skills/momotron/scripts/momotron_lib/graph_execute.py": "dad17146dcaf7b388979d5a9073ea4e1d6bddbf0b7cea3fe557392c31b2ea839",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py": "b04f6bc3ce9203d103a945619ab02e407480861e482ef03fa0e1fe25488e0e7a",
+   "skills/momotron/scripts/momotron_lib/graph_planning.py": "7ebf5c6ef54a47544cf1c2ca3a22cca3c01ff1d0cf77f165de95a37a40e7bb2d",
+   "skills/momotron/scripts/momotron_lib/graph_record.py": "bf3dad9e55f1fa718dce19a044feaaf886bf91f3fd7696cbb32179756854ecce",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py": "4798b66eb5d377fe9729072fd1dd857bde1b00c8bf9cc9a6a83118e66f122046",
+   "skills/momotron/scripts/momotron_lib/pim_backend.py": "ee80058efba6c72761059abb965301718c65f65ebc8b79b77b2cfa70d1db7479",
+   "tests/conftest.py": "3d5115d86167ab7aefca122c905f01f66f9f7b0cec2eadef6cdf460efa8513d3",
+   "tests/test_graph_execute.py": "10d36d0236590ec1a96e826838d4bc430f2d77e318dc237cbee2d0d32392f4ee",
+   "tests/test_graph_layout.py": "0ddc316ae633a5e166ca9a951ce85a43c7641bbb31737e1df12bdb202b474f57"
+  },
+  "summary": "EDN run store errors are reported under Momotron codes from every caller. Handles on an edn: store are wrapped (pim_backend.EdnHandle): a lock timeout (db_busy) is retried for at most 30 s of elapsed time including pim's own wait (MOMOTRON_STORE_BUSY_BUDGET_MS shortens it), then store-busy; wal_error is store-defective with the file and the rerun remedy; io_error from a writing call is store-write-unknown and is not retried. The pim CLI helper applies the same mapping when given an EDN store. On both backends Controller.settle records a refusal only when pim refused the submission (an attempt-contract code or a conflict) and raises otherwise, and Planner._series treats only not_found as not started. graph rebuild refuses an EDN run (rebuild-not-applicable). Note for the reviewer: pim reports result_digest_mismatch as invalid_args, so the settle rule keys on the attempt-contract code as well as conflict. Full suite with MOMOTRON_PIM_REQUIRE=1: 214 passed."
+ },
+ "result_sha256": "b4c3809d918c8631cef8d628835d552a54f0113452b87af9385bfa6a2b42cfb1",
+ "schema": "momotron-graph-pending/1"
+}

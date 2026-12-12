@@ -1,0 +1,42 @@
+{
+ "artifacts": {
+  "README.md": "6835d3aac73df213e74b91e16de416b8a0eef5d337597927b6977969a0c4a4b2",
+  "docs/architecture.md": "82f2c0b539e68cb26cb7228d5b866cd493673ca649302ccdd16aa255367e98ec",
+  "docs/graph-runtime.md": "e37c76af58793d66ab1c11599caf39662092d6d63d80f7253c73d369a3ff1ac7",
+  "docs/how-momotron-works.html": "cb5c2d65b9d0454607a62c1a9d86234ddd532172276d9aa7f7770580fae907c7",
+  "docs/how-momotron-works.md": "1b883084ff6c6d83d61387e0421b4b0e6ae5464a4d5efb847634635bad732145",
+  "docs/pim-backend.md": "fda3e5a2929b3df3d09fd459f893202bd5aea9bf2184c537298cb68959b158d6",
+  "docs/requirements-matrix.md": "dacae0362393681c0ca89d0f842061bfdf4a9cf862a7148c6fca8b44cb0235ca",
+  "skills/momotron/SKILL.md": "042fab749a3c13c00e78eb6b16b4c67c410da5defdffb7df886c8f6b873c4047",
+  "tests/test_graph_execute.py": "486291c6145e8dd60bdfc8242fe011a47fec7b3a952e495b5cfbb89bfa15e5ba",
+  "tests/test_graph_layout.py": "cf0f76463e7508664c1c3527a11509e87006b385d92f8d1a754febef799e1263",
+  "tests/test_graph_record.py": "1c9345227e0cb86e4aad947fd1f32e511776926867c18fa21660dc32e9b0b76e"
+ },
+ "attempt": "1514b7eaf0ac3b9f31f12101ac4a449bda80e89f24439ee14763166fd3ced1eb",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "occurrence": "b63f6c6d7d9fbbebc1cdf06f9f93c1451849973a27b39c838e2b9ae42b4cdb66",
+ "reason": null,
+ "result_sha256": "d08cc4e8f60e3ff30877098b0fdf078f1ad899ba1f52ad0b5ba1cdac75c6681e",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "README.md",
+    "docs/architecture.md",
+    "docs/graph-runtime.md",
+    "docs/how-momotron-works.html",
+    "docs/how-momotron-works.md",
+    "docs/pim-backend.md",
+    "docs/requirements-matrix.md",
+    "skills/momotron/SKILL.md",
+    "tests/test_graph_execute.py",
+    "tests/test_graph_layout.py",
+    "tests/test_graph_record.py"
+   ],
+   "summary": "The guides describe EDN run stores. docs/graph-runtime.md has a new \"Run store backends\" section (layout, the pim.store setting, which verbs apply to each backend, the gate, the three store errors and the limits: network filesystems, the lock file that stays, a copied store keeping its identity, and Momotron 108364d and earlier not opening an EDN run or a config with pim.store), and its layout, verbs, start, resume, upgrade, record and owner sections are scoped per backend. docs/pim-backend.md, README.md and the skill guide describe the default and the Ladybug option. docs/architecture.md gains ADR-012 (the default and why run stores are not compressed) with REQ-MOMO-019; the requirements matrix and the test markers agree (test_coverage passes). docs/how-momotron-works.md and its regenerated HTML edition say the store is an EDN file by default; slidetool check and browser_check pass. Note: the narrative build needed network access once (uv could not resolve pyyaml offline)."
+  },
+  "status": "succeeded",
+  "summary": "The guides describe EDN run stores. docs/graph-runtime.md has a new \"Run store backends\" section (layout, the pim.store setting, which verbs apply to each backend, the gate, the three store errors and the limits: network filesystems, the lock file that stays, a copied store keeping its identity, and Momotron 108364d and earlier not opening an EDN run or a config with pim.store), and its layout, verbs, start, resume, upgrade, record and owner sections are scoped per backend. docs/pim-backend.md, README.md and the skill guide describe the default and the Ladybug option. docs/architecture.md gains ADR-012 (the default and why run stores are not compressed) with REQ-MOMO-019; the requirements matrix and the test markers agree (test_coverage passes). docs/how-momotron-works.md and its regenerated HTML edition say the store is an EDN file by default; slidetool check and browser_check pass. Note: the narrative build needed network access once (uv could not resolve pyyaml offline)."
+ }
+}

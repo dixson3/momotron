@@ -1,0 +1,24 @@
+{
+ "artifacts": {
+  "skills/momotron/scripts/momotron_lib/graph_record.py": "e4a24e7f4ac065b9709b84a43fd5c5e9446ba4ea6f81ee3a00660d60c568fb64",
+  "tests/test_graph_record.py": "ff5a5246472de4a8658efa0d52f408d8ce10eae722e3c7a4f884d6c355ba9bc0"
+ },
+ "attempt": "1ccea0081c4d4e68c8bcb3302e74e23bfb5cc3b8ccd31c9bffbfbc15ec89a9fb",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "occurrence": "c0a9b2f0a3b755cdfa8fd7ba278c3ef503a68a4855b10f169070bb7f77244afb",
+ "reason": null,
+ "result_sha256": "805f233a079e39595eb525f5916f346657715aacbb7f03e74be84b1dbd19b2ba",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/scripts/momotron_lib/graph_record.py",
+    "tests/test_graph_record.py"
+   ],
+   "summary": "publish, verify, inspect and restore work on EDN runs. publish exports through the backend's store URI and records head, store_id and journal_id; the terminal head is the head of the first export and a later export with another head is refused (head-moved). result.edn keeps the store DSN relative to the run directory (file:store) and adds store.backend, graph.snapshot_seq and graph.from_genesis; a result without store.backend reads as ladybug, so archives published by 108364d still verify, inspect and restore. restore takes the backend from result.edn and imports into a fresh store of that backend as a fork. archive_backend() requires result.edn and run.json to agree (archive-invalid otherwise) and applies the capability check of gate through run_backend before the archive is read or a store created. The artifact index leaves out the store directory. The publish and archive tests run on both backends. Full suite with MOMOTRON_PIM_REQUIRE=1: 219 passed."
+  },
+  "status": "succeeded",
+  "summary": "publish, verify, inspect and restore work on EDN runs. publish exports through the backend's store URI and records head, store_id and journal_id; the terminal head is the head of the first export and a later export with another head is refused (head-moved). result.edn keeps the store DSN relative to the run directory (file:store) and adds store.backend, graph.snapshot_seq and graph.from_genesis; a result without store.backend reads as ladybug, so archives published by 108364d still verify, inspect and restore. restore takes the backend from result.edn and imports into a fresh store of that backend as a fork. archive_backend() requires result.edn and run.json to agree (archive-invalid otherwise) and applies the capability check of gate through run_backend before the archive is read or a store created. The artifact index leaves out the store directory. The publish and archive tests run on both backends. Full suite with MOMOTRON_PIM_REQUIRE=1: 219 passed."
+ }
+}

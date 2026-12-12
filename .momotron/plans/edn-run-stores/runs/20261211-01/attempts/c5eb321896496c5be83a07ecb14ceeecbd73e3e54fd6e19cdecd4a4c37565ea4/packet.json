@@ -1,0 +1,124 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "c5eb321896496c5be83a07ecb14ceeecbd73e3e54fd6e19cdecd4a4c37565ea4",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "pim.store defaults to edn. The whole suite runs on EDN stores by default; tests of EDN runs show that no pim-owner was started for them: the owner entry points refuse an EDN run, and the store directory holds only store.edn and its lock. Ladybug keeps tests for layout, owner lifecycle with its owner hygiene check, rebuild, publish and restore, and one end-to-end run. The wall time of one controller-step and one observe on the store of a completed end-to-end run is measured on both backends and recorded in docs/graph-runtime.md with the store size, the command count and the number of PIM calls per step. If the EDN controller-step exceeds one second on that store, the result is recorded as a follow-up issue text on fewer calls per step or on compression.",
+  "alias": "tests",
+  "title": "Make EDN the default and keep Ladybug covered"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "edac901c49dd67eeb3cd9e3a5c7fc0fd3376264e1f035a5d3af6304f5c6c1029",
+ "owner": "tests",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r3-red-team-1",
+   "role": "red-team",
+   "round": 3,
+   "severity": "nonblocking",
+   "subject": "errors",
+   "text": "The narrowed settle rule can leave a submission pending for good. The rule records a refusal only for PIM's attempt contract (graph_tools.PIM_ATTEMPT_CODES: stale_attempt, unknown_attempt, result_conflict, result_digest_mismatch) and raises everything else. PIM also refuses a submission deterministically outside those four codes: `invalid_args` with `output_contract_violation` (pim crates/pim-app/src/process.rs:2272) and a plain `conflict` from running_attempt (process.rs:1818-1830, \"run X is completed\", \"occurrence ... not running\"). Such a pending.json would make every later Controller.settle raise, and settle runs first in run_loop and in Recorder.publish (graph_record.py publish -> ctl.settle()), so `publish --terminal exception` would be refused as well; today the catch-all at graph_execute.py:846 records the refusal and continues. Reaching this needs Momotron's own shape check (graph_tools.agent_outcome) to pass a result that PIM rejects, so it is narrow. When implementing, either count a deterministic PIM refusal of the submission (codes invalid_args, conflict, not_found) as a recorded refusal and raise only the three store errors and unclassified failures, or let a terminal-exception publish proceed past a submission that PIM keeps refusing. Add one test for the chosen behaviour."
+  },
+  {
+   "id": "g1-r3-red-team-2",
+   "role": "red-team",
+   "round": 3,
+   "severity": "nonblocking",
+   "subject": "errors",
+   "text": "PIM's `io_error` is wider than a failed append. pim-core maps every std::io::Error to `io_error` (crates/pim-core/src/error.rs:121); in crates/pim-app/src/edn.rs that includes opening the lock file (lock(), lines 191-196), reading the store file or sidecar during open (line 563 and read_sidecar) and create_dir_all in locate(), as well as the failed append at line 489. So `store-write-unknown` on a writing call will also be reported when nothing was written. That is safe, but the message should say the write may or may not have been committed rather than that it was attempted. Also, `graph start` removes the run directory on any failure (graph_layout.start, except BaseException), so for start the remedy is to start again, not \"the next verb settles it\"."
+  },
+  {
+   "id": "g1-r3-red-team-3",
+   "role": "red-team",
+   "round": 3,
+   "severity": "nonblocking",
+   "subject": "errors",
+   "text": "`errors` applies the three mappings to the pim CLI \"during export and import\", but the EDN export record and the EDN restore import are delivered by `record`, and neither issue depends on the other (both follow `backend`). Put the mapping in graph_record._cli (graph_record.py:182), keyed on the backend of the store URI it is given, so it holds whichever issue lands first; whichever lands second adds the test that an EDN export or import returning db_busy, wal_error or io_error is reported as store-busy, store-defective or store-write-unknown."
+  },
+  {
+   "id": "g1-r3-red-team-4",
+   "role": "red-team",
+   "round": 3,
+   "severity": "nonblocking",
+   "subject": "tests",
+   "text": "The measurement may not show the cost that matters. High-level handles open an EDN store per call and every open reads and folds the whole uncompressed file (ADR 0021, \"What this backend does not offer\"), and Controller.state() alone makes two PIM calls per owner plus readiness (graph_execute.py state()). The store of the example end-to-end run is small, so a one-second threshold on it says little about a long run, where step time is roughly calls per step times a per-call cost that grows with the command count. The controller lease is 60 seconds and is renewed between steps and during worker waits only (Controller ttl=60.0, beat, _keepalive), so a slow step ends in controller-fenced. Record the per-call cost together with the command count so the figure can be scaled, and if practical repeat the measurement on a store with several times the commands. The criterion does not say where the follow-up issue text is written; the run evidence, next to the texts `release` prepares, is the consistent place."
+  },
+  {
+   "id": "g1-r3-review-1",
+   "role": "review",
+   "round": 3,
+   "severity": "nonblocking",
+   "subject": "errors",
+   "text": "`errors` and `record` are unordered, and each touches the other's path. `errors` requires the three mappings for PIM error codes returned by the pim CLI during export and import, but until `record` runs, graph_record.restore still imports into `ladybug:{store}` (graph_record.py:611-614), so the EDN import path does not exist yet. Put the mapping in the shared `graph_record._cli` helper (graph_record.py:186-194), keyed on the store URI scheme, and test it with a stubbed CLI error envelope; then whichever of the two issues runs second inherits it. If `record` runs second, its new EDN restore must also open the restored store through the mapped path."
+  },
+  {
+   "id": "g1-r3-review-2",
+   "role": "review",
+   "round": 3,
+   "severity": "nonblocking",
+   "subject": "errors",
+   "text": "The 30 second budget 'including PIM's own lock wait' needs Momotron to control PIM's wait on every attempt. PIM reads PIM_EDN_LOCK_TIMEOUT_MS once per open and defaults to 10 s (pim crates/pim-app/src/edn.rs:74-96, 187-215), and Pim() construction opens the store too (crates/pim-py/src/lib.rs:254-268). A retry that starts at 25 s with the default wait ends at 35 s, and an operator value above 30000 exceeds the budget on the first attempt. Set the variable to the remaining budget before each attempt, in os.environ for binding calls and in the subprocess environment for `_cli`, and count handle construction as a call."
+  },
+  {
+   "id": "g1-r3-review-3",
+   "role": "review",
+   "round": 3,
+   "severity": "nonblocking",
+   "subject": "errors",
+   "text": "The recovery rule for store-write-unknown names attempt submissions, the publish result node, claim and run start. Other writes without a key are not named: the revision record (graph_planning.py:149-170, also written by `latest()` for revision 1), intervention requests (graph_planning.py:748-758), answers, policy resolution and seal records (graph_policy.py:307, 454), revision mounts and owner close. `revise` already compares the digest with the latest revision, so a repeat is refused as revision-unchanged; check that each of the others re-reads before it writes again, or say in the store-write-unknown message that the operator re-reads state (plan-status, observe) before repeating the verb. The stated tests cover only a submission and a claim."
+  },
+  {
+   "id": "g1-r3-review-4",
+   "role": "review",
+   "round": 3,
+   "severity": "nonblocking",
+   "subject": "record",
+   "text": "Two sources give the backend for archive verbs. The `gate` helper 'returns the backend of a run directory', which before `record` can only come from the DSN in run.json, while `record` says restore takes the backend from result.edn. A published run directory holds both files (graph_record.trace reads run.json at graph_record.py:499). State which one the helper uses for verify, inspect and restore (result.edn when it exists, run.json otherwise) and report a disagreement between them as archive-invalid."
+  },
+  {
+   "id": "g1-r3-review-5",
+   "role": "review",
+   "round": 3,
+   "severity": "nonblocking",
+   "subject": "tests",
+   "text": "The follow-up text for an EDN controller-step over one second has no stated location, so its presence cannot be checked. Write it next to the measurement in docs/graph-runtime.md, or into the run evidence as `release` does for the issue texts."
+  },
+  {
+   "id": "g1-r3-review-6",
+   "role": "review",
+   "round": 3,
+   "severity": "nonblocking",
+   "subject": "plan",
+   "text": "The epic's rule for tests/test_coverage.py mentions only new requirement ids. The test also compares, per requirement, the set of test files that carry the marker with the files named in the matrix row (`assert rows == dict(modules)`, tests/test_coverage.py:33-41). An issue that adds a test file, or marks an existing requirement in another test file, must add that file to the row in docs/requirements-matrix.md in the same issue."
+  }
+ ],
+ "process_run": "0982ec1561d24fad3b68d071409b9fab6068c3368a0d4321a8d4310ed33bfbbd",
+ "result_path": "/Users/james.dixson/workspace/dixson3/momotron/.momotron/plans/edn-run-stores/runs/20261211-01/attempts/c5eb321896496c5be83a07ecb14ceeecbd73e3e54fd6e19cdecd4a4c37565ea4/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261211-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "/Users/james.dixson/workspace/dixson3/momotron"
+}

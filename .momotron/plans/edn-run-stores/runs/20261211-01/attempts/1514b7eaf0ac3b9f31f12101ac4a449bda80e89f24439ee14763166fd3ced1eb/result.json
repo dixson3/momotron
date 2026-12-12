@@ -1,0 +1,20 @@
+{
+ "status": "succeeded",
+ "summary": "The guides describe EDN run stores. docs/graph-runtime.md has a new \"Run store backends\" section (layout, the pim.store setting, which verbs apply to each backend, the gate, the three store errors and the limits: network filesystems, the lock file that stays, a copied store keeping its identity, and Momotron 108364d and earlier not opening an EDN run or a config with pim.store), and its layout, verbs, start, resume, upgrade, record and owner sections are scoped per backend. docs/pim-backend.md, README.md and the skill guide describe the default and the Ladybug option. docs/architecture.md gains ADR-012 (the default and why run stores are not compressed) with REQ-MOMO-019; the requirements matrix and the test markers agree (test_coverage passes). docs/how-momotron-works.md and its regenerated HTML edition say the store is an EDN file by default; slidetool check and browser_check pass. Note: the narrative build needed network access once (uv could not resolve pyyaml offline).",
+ "outputs": {
+  "summary": "The guides describe EDN run stores. docs/graph-runtime.md has a new \"Run store backends\" section (layout, the pim.store setting, which verbs apply to each backend, the gate, the three store errors and the limits: network filesystems, the lock file that stays, a copied store keeping its identity, and Momotron 108364d and earlier not opening an EDN run or a config with pim.store), and its layout, verbs, start, resume, upgrade, record and owner sections are scoped per backend. docs/pim-backend.md, README.md and the skill guide describe the default and the Ladybug option. docs/architecture.md gains ADR-012 (the default and why run stores are not compressed) with REQ-MOMO-019; the requirements matrix and the test markers agree (test_coverage passes). docs/how-momotron-works.md and its regenerated HTML edition say the store is an EDN file by default; slidetool check and browser_check pass. Note: the narrative build needed network access once (uv could not resolve pyyaml offline).",
+  "artifacts": [
+   "README.md",
+   "docs/architecture.md",
+   "docs/graph-runtime.md",
+   "docs/how-momotron-works.html",
+   "docs/how-momotron-works.md",
+   "docs/pim-backend.md",
+   "docs/requirements-matrix.md",
+   "skills/momotron/SKILL.md",
+   "tests/test_graph_execute.py",
+   "tests/test_graph_layout.py",
+   "tests/test_graph_record.py"
+  ]
+ }
+}

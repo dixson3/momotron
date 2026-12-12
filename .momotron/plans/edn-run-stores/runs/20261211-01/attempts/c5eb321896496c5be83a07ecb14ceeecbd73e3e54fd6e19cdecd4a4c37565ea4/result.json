@@ -1,0 +1,15 @@
+{
+ "status": "succeeded",
+ "summary": "pim.store now defaults to edn (DEFAULT_STORE_BACKEND). The whole suite runs on EDN stores by default: 225 passed with MOMOTRON_PIM_REQUIRE=1. EDN runs are shown to start no pim-owner: the owner entry points (status, stop, serve) refuse an EDN store with owner-not-applicable, and the shared hygiene fixture asserts after every test that each EDN store directory holds only store.edn and its lock. Ladybug keeps layout (create, reopen, rerun), owner lifecycle, gated resume, rebuild, publish, verify, inspect and restore tests and one end-to-end run, each selecting the backend explicitly. Step cost is measured by test_the_cost_of_a_step_on_a_completed_run_is_measured and recorded in docs/graph-runtime.md: on a 346 KB store with 82 commands an EDN controller-step (47 PIM calls) takes about 1.8 s against 0.8 s on Ladybug, measured on a loaded machine. That exceeds one second, so the follow-up issue text on fewer calls per step is in runs/20261211-01/evidence/followup-step-cost.md. Run.__init__ and PlanDir.runs now report an unreadable run.json instead of raising.",
+ "outputs": {
+  "summary": "pim.store now defaults to edn (DEFAULT_STORE_BACKEND). The whole suite runs on EDN stores by default: 225 passed with MOMOTRON_PIM_REQUIRE=1. EDN runs are shown to start no pim-owner: the owner entry points (status, stop, serve) refuse an EDN store with owner-not-applicable, and the shared hygiene fixture asserts after every test that each EDN store directory holds only store.edn and its lock. Ladybug keeps layout (create, reopen, rerun), owner lifecycle, gated resume, rebuild, publish, verify, inspect and restore tests and one end-to-end run, each selecting the backend explicitly. Step cost is measured by test_the_cost_of_a_step_on_a_completed_run_is_measured and recorded in docs/graph-runtime.md: on a 346 KB store with 82 commands an EDN controller-step (47 PIM calls) takes about 1.8 s against 0.8 s on Ladybug, measured on a loaded machine. That exceeds one second, so the follow-up issue text on fewer calls per step is in runs/20261211-01/evidence/followup-step-cost.md. Run.__init__ and PlanDir.runs now report an unreadable run.json instead of raising.",
+  "artifacts": [
+   ".momotron/plans/edn-run-stores/runs/20261211-01/evidence/followup-step-cost.md",
+   "docs/graph-runtime.md",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "tests/test_graph_e2e.py",
+   "tests/test_graph_execute.py",
+   "tests/test_graph_layout.py"
+  ]
+ }
+}

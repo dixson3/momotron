@@ -1,0 +1,54 @@
+{
+ "attempt": "f1ff026bef3bc6b34956512b16821d26ef0558510f23540f5d1f90fbdff8c6a7",
+ "element": "plan-validation#round/review",
+ "kind": "complete",
+ "occurrence": "11c5e0a45d058863494082b0a46fd2692a73fb9dfbccb04c05065ce6ee2c5dfa",
+ "reason": null,
+ "result_sha256": "486fd146e63f89fdb5fb7fa9fd8b61533c7076f7cf32450aaa89cd457afdfa3f",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "`errors` and `record` are unordered, and each touches the other's path. `errors` requires the three mappings for PIM error codes returned by the pim CLI during export and import, but until `record` runs, graph_record.restore still imports into `ladybug:{store}` (graph_record.py:611-614), so the EDN import path does not exist yet. Put the mapping in the shared `graph_record._cli` helper (graph_record.py:186-194), keyed on the store URI scheme, and test it with a stubbed CLI error envelope; then whichever of the two issues runs second inherits it. If `record` runs second, its new EDN restore must also open the restored store through the mapped path."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "The 30 second budget 'including PIM's own lock wait' needs Momotron to control PIM's wait on every attempt. PIM reads PIM_EDN_LOCK_TIMEOUT_MS once per open and defaults to 10 s (pim crates/pim-app/src/edn.rs:74-96, 187-215), and Pim() construction opens the store too (crates/pim-py/src/lib.rs:254-268). A retry that starts at 25 s with the default wait ends at 35 s, and an operator value above 30000 exceeds the budget on the first attempt. Set the variable to the remaining budget before each attempt, in os.environ for binding calls and in the subprocess environment for `_cli`, and count handle construction as a call."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "The recovery rule for store-write-unknown names attempt submissions, the publish result node, claim and run start. Other writes without a key are not named: the revision record (graph_planning.py:149-170, also written by `latest()` for revision 1), intervention requests (graph_planning.py:748-758), answers, policy resolution and seal records (graph_policy.py:307, 454), revision mounts and owner close. `revise` already compares the digest with the latest revision, so a repeat is refused as revision-unchanged; check that each of the others re-reads before it writes again, or say in the store-write-unknown message that the operator re-reads state (plan-status, observe) before repeating the verb. The stated tests cover only a submission and a claim."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "record",
+     "text": "Two sources give the backend for archive verbs. The `gate` helper 'returns the backend of a run directory', which before `record` can only come from the DSN in run.json, while `record` says restore takes the backend from result.edn. A published run directory holds both files (graph_record.trace reads run.json at graph_record.py:499). State which one the helper uses for verify, inspect and restore (result.edn when it exists, run.json otherwise) and report a disagreement between them as archive-invalid."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "tests",
+     "text": "The follow-up text for an EDN controller-step over one second has no stated location, so its presence cannot be checked. Write it next to the measurement in docs/graph-runtime.md, or into the run evidence as `release` does for the issue texts."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "plan",
+     "text": "The epic's rule for tests/test_coverage.py mentions only new requirement ids. The test also compares, per requirement, the set of test files that carry the marker with the files named in the matrix row (`assert rows == dict(modules)`, tests/test_coverage.py:33-41). An issue that adds a test file, or marks an existing requirement in another test file, must add that file to the row in docs/requirements-matrix.md in the same issue."
+    }
+   ],
+   "verdict": "accept"
+  },
+  "status": "succeeded",
+  "summary": "Revision 3 is executable as written: the dependency graph is acyclic and complete, and every criterion checked against Momotron 108364d and PIM acdfbbd matches what the code and the binding offer. Six nonblocking notes for the executor; the text of issue 16 is not in the repository, so coverage was judged against the epic and the stated objective."
+ }
+}

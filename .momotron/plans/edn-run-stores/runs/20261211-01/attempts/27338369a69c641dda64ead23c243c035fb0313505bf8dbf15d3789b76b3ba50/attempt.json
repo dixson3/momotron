@@ -1,0 +1,84 @@
+{
+ "attempt": "27338369a69c641dda64ead23c243c035fb0313505bf8dbf15d3789b76b3ba50",
+ "element": "plan-validation#round/red-team",
+ "kind": "complete",
+ "occurrence": "99b6a11b07a134171e6071b0a7b3d67ab453970bc76592a18428501bfde276a9",
+ "reason": null,
+ "result_sha256": "2acfdb90f296f1b65669866a3a0d12d934d2ba7d3519a33181f26d2c2948afee",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "errors",
+     "text": "Two existing handlers turn any store error into a normal result, and the `errors` criteria do not name them. (1) Controller.settle (skills/momotron/scripts/momotron_lib/graph_execute.py:835-849) catches every MomoError from _send and writes ack.json {\"refused\": code} (line 846-848); line 841 then skips that attempt in every later settle, and _send never replaces a refusal record with the real acknowledgement (lines 562-566 update ack.json only when none exists or the reply is a replay). On EDN a lock timeout, an unknown-outcome write (pim io_error, where the command may in fact be committed by the torn-tail rule, PIM ADR 0021 'Failed write' / 'Torn tail') or a defective file therefore becomes a permanent 'refused' record in indexed evidence (attempts/*/ack.json), and a publish that hits it ends in run-not-terminal or, with --terminal exception, records an exception without the result (graph_record.py:304-317). (2) Planner._series (skills/momotron/scripts/momotron_lib/graph_planning.py:533-535) reads any MomoError from `rounds` as {status: not-started, rounds: []}; findings() (548-556) then omits that series, so revise() (172-204) can register a revision without dispositions for its open findings and plan-status shows no rounds. Both contradict 'reported as store-busy', 'reported as such' and 'reported as store-defective', and the two-writer test in the criterion does not reach either path. Minimum fix: add to `errors` acceptance: 'store-busy, unknown-outcome and store-defective errors propagate from every caller. settle records a refusal only for a pim attempt-contract refusal (stale_attempt, result_conflict, unknown_attempt, result_digest_mismatch) and leaves the submission pending otherwise; _series does not read a store error as not-started. A test holds the store lock during controller-step settle and during plan-status and checks both.'"
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "gate",
+     "text": "The gate criterion covers only `start`. resume (skills/momotron/scripts/momotron_lib/graph_layout.py:862), every planning and execution verb (skills/momotron/scripts/momotron_lib/verbs_graph.py:205) and verify/inspect/restore (verbs_graph.py:306) call require_capabilities with one fixed list (graph_layout.py:67-77), so the plan does not say what happens when an EDN run or an EDN archive is opened by a binding that lacks the backend. The PIM 07279d4 binding is contract 2, has backends.edn, and holds the lock from open to close (Momotron issue 16, point 3); Momotron opens one store handle plus one per namespace (skills/momotron/scripts/momotron_lib/graph_planning.py:103-109), so that binding would time out against itself and, with the new retry, report a misleading store-busy. State that every verb gates on the backend of the run it opens, and that backends.edn.graph_export is being used as the only available evidence of per-call handles (the manifest has no field for it: pim crates/pim-app/src/capabilities.rs:108-121)."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "'Retried within a bound' has no unit, so it cannot be tested. Each PIM attempt already waits 10 s (pim crates/pim-app/src/edn.rs:69, 187-215), and an app command that writes opens the store twice, first under the reader lock and then under the writer lock (pim crates/pim-node/src/facade/verbs.rs:252-270, 393-412), so one call can wait twice. Retries of a write run inside Controller._lease_guard, which holds the run-directory flock (skills/momotron/scripts/momotron_lib/graph_execute.py:718-722; used at 840, 947, 957, 971, 992, 997), and the lease TTL of 60 s (line 603) is checked only on entry. Takeover is still excluded by the flock, but a mutation can commit after its lease expired and other controller verbs block for the whole wait. State the bound as elapsed time, below the lease TTL, and say whether PIM_EDN_LOCK_TIMEOUT_MS is set by Momotron. Only db_busy is safe to retry (the lock was never taken, so nothing was written); io_error must not be retried blindly."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "The unknown-outcome and defective-store criteria lack a test method and a recovery path. (a) The Python binding exposes no fault injection; EdnJournal.inject_append_failure is Rust-only and hidden (pim crates/pim-app/src/edn.rs:299-303). 'Settled by the next open' can only be tested from Momotron by appending a partial final line to store.edn by hand and by faking PimError('io_error'); say so. (b) 'Settled' is not defined for Momotron. EDN has no command receipt and no request-identity replay (ADR 0021 'What this backend does not offer'), so for writes without attempt identity (revision, finding, intervention and result nodes: skills/momotron/scripts/momotron_lib/graph_planning.py:149-166, 751; skills/momotron/scripts/momotron_lib/graph_record.py:346-355) the caller only learns the outcome by reading again. State that such a write is re-read before it is repeated. (c) A defective store has no repair: PIM refuses it and repairs nothing (ADR 0021 'Torn tail'), and graph rebuild refuses EDN runs. The store-defective error should name the remedy, which is `graph rerun` (it reads only run.json: skills/momotron/scripts/momotron_lib/graph_layout.py:917-937), and say that the run cannot be published."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "record",
+     "text": "'A head that moved since the terminal record is refused' cannot be tested as written. On EDN a write returns no receipt (pim crates/pim-node/src/facade/verbs.rs:233-245), so Momotron does not learn the head of the terminal node_create (skills/momotron/scripts/momotron_lib/graph_record.py:346-355); the first head it sees is the one the first export captures and writes to archive.json (lines 358, 408-427). Verbs that take no controller lease can write between the two: answer, plan-submit, research, experiment and worker-reply (skills/momotron/scripts/momotron_lib/verbs_graph.py:207-246, 269-272). Such a write is included in the archive and its head is recorded as terminal. The same window exists on Ladybug, so this is not a regression, but the criterion claims more than the design gives. Either define the terminal head as the head of the first export (today's behaviour), or close the window: export once before the terminal write and require the second export to hold exactly one more command (graph export reports `commands`: pim crates/pim-app/src/graph.rs:304-309)."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "record",
+     "text": "'result.edn names the store DSN and backend' leaves the format open and omits archives that already exist. Today result.edn has store.dsn \"file:store\" resolved against the run directory (skills/momotron/scripts/momotron_lib/graph_record.py:380-384, 435-438), while run.json's DSN resolves against the plan directory (skills/momotron/scripts/momotron_lib/graph_layout.py:30-31, 826). The criterion does not say which base the EDN DSN uses, whether RESULT_VERSION changes, or how a result.edn without a backend field is read. Archives published by 108364d have no such field and must still verify, inspect and restore; restore has to pick the import target from the archive, because PIM refuses an EDN archive into ladybug: and refuses --fork for a Ladybug backup into edn: (pim crates/pim-app/src/graph.rs:181-183, 232-234). The tests and release criteria cover a Ladybug run that resumes and publishes, but not one that was already published. Add: 'a run published by 108364d verifies, inspects and restores; a missing backend field means ladybug'."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "backend",
+     "text": "Three assumptions in `backend` should be written down. (a) 'The store id from the file header': neither the Pim handle (pim crates/pim-py/python/pim/__init__.py:199-244, only store_uri and namespace) nor a CLI verb other than graph export returns an EDN store id, so Momotron must parse PIM's on-disk header itself. Say so, and refuse a header whose :format or :version it does not know. (b) On EDN the Pim constructor opens, folds and drops the store (pim crates/pim-node/src/facade/verbs.rs:189-222), so not_found, db_busy and wal_error can be raised by a constructor. Handles are built outside the _call wrappers (skills/momotron/scripts/momotron_lib/graph_planning.py:103-109; skills/momotron/scripts/momotron_lib/graph_tools.py:271-276; skills/momotron/scripts/momotron_lib/graph_record.py:489-490, used by verify and inspect with no open_store around them), so the new error mapping must cover constructors as well as calls. (c) Existing code assumes the store path is a directory directly under the run directory: binding_drift reads run.json from store_dir.parent (skills/momotron/scripts/momotron_lib/graph_layout.py:271-287), which is runs/<id>/store for store/store.edn, and resolve_dsn rejects the edn: scheme (124-135). 'One backend interface' should list run-directory lookup and DSN resolution."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "tests",
+     "text": "Two test criteria can pass without testing anything, and one contradicts another. (a) tests/conftest.py:129-147 skips every PIM-backed test when no binding is found unless MOMOTRON_PIM_REQUIRE=1, so 'the whole suite runs on EDN stores' is satisfied by a run in which all of them skip. Require MOMOTRON_PIM_REQUIRE=1 and a binding at acdfbbd or later, and report the skip count. (b) 'The whole suite ... asserts that no pim-owner is started' conflicts with 'Ladybug keeps tests for owner lifecycle' in the same suite, and other owners run on the machine (this plan's own run is a ladybug: store). Scope the assertion to the EDN run's path, as tests/test_graph_layout.py:29 already filters process lines by a marker. (c) The errors criterion tests two writers only. The real mix is a reader burst against a writer: observe makes 1 + 2N read calls (graph_execute.py:802-822, 1446-1476), publish exports under a shared lock (pim crates/pim-app/src/edn.rs:648-660), and the lock is polled every 5 ms with no fairness (edn.rs:196-206), so readers can delay a writer. Add observe and answer running against controller-step and dispatch."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "tests",
+     "text": "The timing criterion records a number and decides nothing: no threshold, no place the result is kept, no action. The cost model is unfavourable and the plan removes the only mitigation. Every call reads and folds the whole file (ADR 0021 'What this backend does not offer'; pim crates/pim-app/src/edn.rs:566-577), a writing app command folds it twice (facade/verbs.rs:252-270), Controller.state makes 1 + 2N calls per step (graph_execute.py:802-822), and the file grows with every command, so the work of a run grows roughly with the square of its command count; the epic rules out compression. State the measured quantity (for example wall time of one controller-step and one observe on the finished end-to-end store, against the same on Ladybug), where it is recorded, and what result would reopen the no-compression decision or call for fewer calls per step."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "release",
+     "text": "Two release criteria depend on things the plan does not provide. (a) 'A Ladybug run created by 108364d' needs a fixture made by Momotron 108364d with the same PIM build as the test binding; otherwise the resume fails with store-rebuild-required for an unrelated reason (graph_layout.py:290-318). Say how the fixture is produced and that it is created before the new code is installed. (b) Closing issue 16 and commenting on issues 10 and 13 are writes to GitHub that no tool check can confirm and that need the operator's authority; state who performs them and what text counts as 'the results'."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "docs",
+     "text": "Three facts from PIM ADR 0021 affect operators and are not in the docs criterion: advisory locks are unreliable on network filesystems, so a plan directory on one can lose the mutual exclusion the run depends on; the lock file is never deleted and can remain after a failed start; a store copied without its sidecar silently loses the sidecar's commands, should one ever exist. Also docs/how-momotron-works.html is generated from the .md by docs/build-narrative.py, so 'the How Momotron works page match' should include regenerating it, and Momotron's ADRs are sections of docs/architecture.md, which is where 'an architecture decision' should be recorded."
+    }
+   ],
+   "verdict": "revise"
+  },
+  "status": "succeeded",
+  "summary": "One blocking finding: two existing broad error handlers would record an EDN lock timeout, unknown-outcome write or defective store as a refusal or an absent review series, which the errors criteria do not cover. Ten nonblocking findings on gating, retry bounds, publish head, archive compatibility, tests and release."
+ }
+}

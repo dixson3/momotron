@@ -1,0 +1,11 @@
+{
+ "status": "succeeded",
+ "summary": "Run stores are gated per backend. require_capabilities(pim, backend) adds the check that backends.edn is writable with runs and graph_export for an EDN run; graph start is refused with pim-capabilities-unsupported before anything is created, and names config pim.store ladybug as the alternative. run_backend(pim, run_dir) returns a run's backend from run.json and applies the check; open_run_store calls it, so every verb that opens an EDN run store is refused before the store is opened. A contract 2 binding still starts and opens Ladybug runs. graph binding reports stores: {edn, ladybug}. Full suite with MOMOTRON_PIM_REQUIRE=1: 217 passed.",
+ "outputs": {
+  "summary": "Run stores are gated per backend. require_capabilities(pim, backend) adds the check that backends.edn is writable with runs and graph_export for an EDN run; graph start is refused with pim-capabilities-unsupported before anything is created, and names config pim.store ladybug as the alternative. run_backend(pim, run_dir) returns a run's backend from run.json and applies the check; open_run_store calls it, so every verb that opens an EDN run store is refused before the store is opened. A contract 2 binding still starts and opens Ladybug runs. graph binding reports stores: {edn, ladybug}. Full suite with MOMOTRON_PIM_REQUIRE=1: 217 passed.",
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "tests/test_graph_layout.py"
+  ]
+ }
+}

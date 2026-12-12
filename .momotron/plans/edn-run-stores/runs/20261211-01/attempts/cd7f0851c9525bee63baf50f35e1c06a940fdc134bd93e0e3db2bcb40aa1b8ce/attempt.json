@@ -1,0 +1,72 @@
+{
+ "attempt": "cd7f0851c9525bee63baf50f35e1c06a940fdc134bd93e0e3db2bcb40aa1b8ce",
+ "element": "plan-validation#round/red-team",
+ "kind": "complete",
+ "occurrence": "cf465af5fb81ac7eca8ba50be9e253636bcfac5e97e91b5cc533b69891bdf631",
+ "reason": null,
+ "result_sha256": "00a862d61d40e9da9d95b2477b91492c6447db865de30618130984b68c36cc40",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "gate",
+     "text": "`gate` requires that \"restore of an EDN archive\" is refused with pim-capabilities-unsupported before a store is created, but restore of an EDN archive does not exist until `record`: graph_record.restore imports into `ladybug:{store}` unconditionally (graph_record.py:613-618), publish of an EDN run fails in `_export` (`--store ladybug:` at graph_record.py:413), and the backend field in result.edn that tells restore the archive is EDN is defined only in `record`. `gate` and `record` both depend only on `backend`, and the controller progresses ready leaves in alias order (graph_execute.py:1006), so `gate` runs before `record`. At that point the clause can be neither implemented against the real restore path nor tested, and `record`'s acceptance does not mention the gate, so nothing later closes the gap: restore of an EDN archive can ship ungated. Minimum fix: move the clause into `record` (\"restore of an EDN archive first requires backends.edn writable with runs and graph_export and is refused with pim-capabilities-unsupported before a store is created\"), or add `(depends-on d9 gate record)`."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "gate",
+     "text": "verify and inspect of an EDN archive are not in the gated set. `_archive` calls only `require_capabilities` (verbs_graph.py:303), so a binding that cannot read a `:pim/store-archive` fails inside `offline:graph.edn` with a raw pim error. The manifest already states this support (`offline_inspection.backends` and `export_restore.backends` list `edn`, pim capabilities.rs:80-85); either gate verify and inspect of an EDN archive on it or state that they are ungated. Also, once `tests` makes edn the default, a contract 2 binding with an unset `pim.store` is refused at start; the refusal message should name `pim.store: ladybug` as the way to keep working."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "The 30 second retry budget does not say how it combines with PIM's own lock wait. Every open waits up to `PIM_EDN_LOCK_TIMEOUT_MS` (default 10 s, edn.rs:69, read from the environment at each open, store.rs:801) before raising db_busy, so a retry begun at 29 s ends near 39 s unless Momotron caps the last wait. The two held-lock tests (settle, plan-status) each take at least the full budget unless it can be shortened. Make the budget a named constant with an environment override and have the tests set it and PIM's wait to small values. A read call takes the shared lock, so the plan-status test must hold the lock file exclusively (`flock LOCK_EX` on `store.edn.lock`)."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "\"These three errors propagate from every caller\" does not cover the CLI path. Publish exports and restore imports through the installed `pim` CLI, and `_cli` turns any CLI failure into `pim-cli-failed` (graph_record.py:187-195). EDN export takes the shared store lock and parses the whole store (`capture_for_export`, edn.rs:648-661), so db_busy and wal_error can both arise there. Map the envelope's error code in `_cli` to store-busy, store-defective and store-write-unknown for EDN runs (with the same retry for db_busy), or state that CLI failures stay `pim-cli-failed`."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "The settle criterion leaves one case undefined: an error that is neither an attempt-contract refusal nor one of the three store errors (for example pim invalid_args with `output_contract_violation`, process.rs:150-152, which is not in PIM_ATTEMPT_CODES, graph_tools.py:72). Today settle turns every MomoError into a refusal ack (graph_execute.py:846-848), which ends the resend. Under \"leaves the submission pending for any other error\" such a submission is resent by every controller-step and every publish. State that settle stops and raises that error rather than continuing silently, and test it. Also state that the settle and `_series` changes apply to Ladybug runs too: the sentence \"These mappings apply to EDN runs only\" precedes them, and both are backend-independent code."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "The reason given for \"the next verb settles it\" names two writes (attempt submission, the terminal result node). The other check-before-create writes hold up on inspection (intervention by request id, policy resolution, execution mount, revision by digest; invoke and repeat are keyed), but `run claim` (graph_tools.py:328-335) and the unkeyed `run start` (graph_tools.py:301) have no key: a claim that committed with an unknown outcome leaves a running attempt with no `attempts/<id>/` directory. Have the stubbed store-write-unknown test raise io_error on a run-claim as well as on a submission, and assert that the next controller-step resumes or supersedes that attempt."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "backend",
+     "text": "\"The config schema accepts the key\" has two places: the validator in schema.py:97 (`pim` is a strict record of `site` and `checkout`; an unknown key is refused) and the published skills/momotron/schemas/config.schema.json (line 13). Both need `store` with the values `edn` and `ladybug`."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "tests",
+     "text": "Two test mechanics are unspecified. (1) \"No pim-owner was started\" cannot be shown by the existing hygiene fixture, which only finds owners that survive a test (test_graph_layout.py:32-40); an owner started and stopped passes it. Assert it directly, for example by making `_owner` and `serve_owner` raise in tests of EDN runs. (2) The measurement uses the small store of the end-to-end test. On EDN every binding call opens and folds the whole store, a writing app command does so twice (reader open, then writer open, pim-node facade/verbs.rs:254-270) and each handle construction once more (verbs.rs:216-219), so cost per step is calls times store size. Record the number of PIM calls per controller-step and per observe next to the wall time, so the one-second threshold can be judged for larger stores."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "release",
+     "text": "The 108364d check does not say how far the old code drives the Ladybug run before the new code publishes it. Publish needs every owner closed or an explicit `--terminal exception --reason` (graph_record.py:296-306), and it settles and reads the execution mount first. State the hand-over point (for example: started and validated by 108364d, then resumed and published as a terminal exception by the new code, or executed to completion by the new code with the fake worker) so the evidence is comparable between runs."
+    }
+   ],
+   "verdict": "revise"
+  },
+  "status": "succeeded",
+  "summary": "Revision 2 matches what PIM acdfbbd offers (error codes, per-call locking, EDN export/import --fork, capability fields all checked), but one acceptance clause of `gate` depends on work that only `record` delivers and no edge orders them. Eight nonblocking notes cover unspecified failure paths and test mechanics."
+ }
+}

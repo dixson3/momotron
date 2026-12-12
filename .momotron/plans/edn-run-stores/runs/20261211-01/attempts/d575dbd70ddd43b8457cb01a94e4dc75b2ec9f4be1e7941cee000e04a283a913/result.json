@@ -1,0 +1,18 @@
+{
+ "status": "succeeded",
+ "summary": "EDN run store errors are reported under Momotron codes from every caller. Handles on an edn: store are wrapped (pim_backend.EdnHandle): a lock timeout (db_busy) is retried for at most 30 s of elapsed time including pim's own wait (MOMOTRON_STORE_BUSY_BUDGET_MS shortens it), then store-busy; wal_error is store-defective with the file and the rerun remedy; io_error from a writing call is store-write-unknown and is not retried. The pim CLI helper applies the same mapping when given an EDN store. On both backends Controller.settle records a refusal only when pim refused the submission (an attempt-contract code or a conflict) and raises otherwise, and Planner._series treats only not_found as not started. graph rebuild refuses an EDN run (rebuild-not-applicable). Note for the reviewer: pim reports result_digest_mismatch as invalid_args, so the settle rule keys on the attempt-contract code as well as conflict. Full suite with MOMOTRON_PIM_REQUIRE=1: 214 passed.",
+ "outputs": {
+  "summary": "EDN run store errors are reported under Momotron codes from every caller. Handles on an edn: store are wrapped (pim_backend.EdnHandle): a lock timeout (db_busy) is retried for at most 30 s of elapsed time including pim's own wait (MOMOTRON_STORE_BUSY_BUDGET_MS shortens it), then store-busy; wal_error is store-defective with the file and the rerun remedy; io_error from a writing call is store-write-unknown and is not retried. The pim CLI helper applies the same mapping when given an EDN store. On both backends Controller.settle records a refusal only when pim refused the submission (an attempt-contract code or a conflict) and raises otherwise, and Planner._series treats only not_found as not started. graph rebuild refuses an EDN run (rebuild-not-applicable). Note for the reviewer: pim reports result_digest_mismatch as invalid_args, so the settle rule keys on the attempt-contract code as well as conflict. Full suite with MOMOTRON_PIM_REQUIRE=1: 214 passed.",
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "skills/momotron/scripts/momotron_lib/graph_planning.py",
+   "skills/momotron/scripts/momotron_lib/graph_record.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/scripts/momotron_lib/pim_backend.py",
+   "tests/conftest.py",
+   "tests/test_graph_execute.py",
+   "tests/test_graph_layout.py"
+  ]
+ }
+}

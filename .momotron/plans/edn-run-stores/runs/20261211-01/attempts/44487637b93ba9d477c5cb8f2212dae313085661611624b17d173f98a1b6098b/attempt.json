@@ -1,0 +1,26 @@
+{
+ "artifacts": {
+  ".momotron/plans/edn-run-stores/runs/20261211-01/evidence/issue-updates.md": "4914a4c5a45e2c0e729b924320fbba7ff40354cb662bf1b12be42e26aeb9d8da",
+  ".momotron/plans/edn-run-stores/runs/20261211-01/evidence/release-verify.json": "8b7efd8c94202de6bc07dab54963e871e5163301a687001df585e24e6b51f6a7",
+  ".momotron/plans/edn-run-stores/runs/20261211-01/evidence/release-verify.py": "70564b8d4f830427b4a5464f6bce321092b622994ff4e0665fc259e50c382122"
+ },
+ "attempt": "44487637b93ba9d477c5cb8f2212dae313085661611624b17d173f98a1b6098b",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "occurrence": "09e2a5ea832205e55a90de52fdb82d82c03e29c597048de1f4d1cf2fa4a53c1e",
+ "reason": null,
+ "result_sha256": "f964209b797c4bc4cdbd12aa2449f93831b7844137a86732213900f239b70f92",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    ".momotron/plans/edn-run-stores/runs/20261211-01/evidence/issue-updates.md",
+    ".momotron/plans/edn-run-stores/runs/20261211-01/evidence/release-verify.json",
+    ".momotron/plans/edn-run-stores/runs/20261211-01/evidence/release-verify.py"
+   ],
+   "summary": "Verified from a skill and CLI installed under a scratch HOME by evidence/release-verify.py (27 checks passed, report in evidence/release-verify.json). EDN: a fresh project started on the default backend, planned, executed with the fake acpx worker, published, verified with the installed CLI, inspected offline and restored as a fork into a fresh EDN store; the store directory held only store.edn and its lock and no pim-owner was started. Ladybug: a run started with graph start by Momotron 108364d (git archive) was resumed, planned, executed and published by the new code, and run.json kept its ladybug: store. The pim CLI on PATH serves the binding's manifest digest (5fa28b07..., PIM acdfbbd, contract 3). The texts that close issue 16 and update issues 10 and 13 are in evidence/issue-updates.md; they are not posted, and the real user scope is not reinstalled: both wait for the operator. Full suite with MOMOTRON_PIM_REQUIRE=1 at this state: 225 passed."
+  },
+  "status": "succeeded",
+  "summary": "Verified from a skill and CLI installed under a scratch HOME by evidence/release-verify.py (27 checks passed, report in evidence/release-verify.json). EDN: a fresh project started on the default backend, planned, executed with the fake acpx worker, published, verified with the installed CLI, inspected offline and restored as a fork into a fresh EDN store; the store directory held only store.edn and its lock and no pim-owner was started. Ladybug: a run started with graph start by Momotron 108364d (git archive) was resumed, planned, executed and published by the new code, and run.json kept its ladybug: store. The pim CLI on PATH serves the binding's manifest digest (5fa28b07..., PIM acdfbbd, contract 3). The texts that close issue 16 and update issues 10 and 13 are in evidence/issue-updates.md; they are not posted, and the real user scope is not reinstalled: both wait for the operator. Full suite with MOMOTRON_PIM_REQUIRE=1 at this state: 225 passed."
+ }
+}

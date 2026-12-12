@@ -1,0 +1,96 @@
+{
+ "attempt": "8e52874c792a8b3b12ee7c056ba3b3b5d330c1dc6165d118f773786064b2edaf",
+ "element": "plan-validation#round/review",
+ "kind": "complete",
+ "occurrence": "f1c73a69809a70a9c6ffd57df98c6bbe407aa7bc34935a5f4c860229447000f3",
+ "reason": null,
+ "result_sha256": "aed515eaa334cf13612b7a3b16d0ad79fa62f157a2e41d1284dd2d2a39256584",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "backend",
+     "text": "The default is switched to EDN in the first issue, before `record` and `errors` teach publish, restore and rebuild about EDN runs. Evidence: tests/conftest.py:188 creates every fixture run with `G.start(pd, pim_binding)`, so after `backend` the publish, restore and end-to-end tests run on EDN stores while skills/momotron/scripts/momotron_lib/graph_record.py:413 and :614-618 still pass `ladybug:{store}` to the CLI, and tests/test_graph_layout.py:377-409 treat the store as a Ladybug directory. Those tests fail until `record`, `errors` and `tests` land, so the workers of `gate`, `errors` and `record` work on a failing suite. GitHub issue 16 suggested keeping `edn:` behind a setting before it becomes the default. Suggested change: `backend` adds the selection and keeps existing tests pinned to `pim.store: ladybug` (or leaves the default at ladybug), and `tests` switches the default; or state in `backend` that record and rebuild tests are expected to fail until their issues close."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "backend",
+     "text": "`A Ladybug run created by 108364d resumes unchanged` does not say how that run is obtained. A Ladybug store contains a Git journal and cannot reasonably be committed as a fixture, and a test that checks out 108364d depends on repository history. Suggested change: define the criterion as a run whose run.json is `momotron-graph-run/1` with `store.dsn` `ladybug:runs/<id>/store` and no backend field (the shape written at skills/momotron/scripts/momotron_lib/graph_layout.py:826), created either from a 108364d worktree or by the new code with `pim.store: ladybug`, and require that the two run.json shapes are equal. Existing runs such as .momotron/plans/edn-run-stores/runs/20261211-01 (DSN `ladybug:runs/20261211-01/store`) are real instances."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "backend",
+     "text": "Implementation points the acceptance implies but does not name; each is a place where the current code assumes a Ladybug directory. (1) `resolve_dsn` refuses every scheme except `file` and `ladybug` with `dsn-unsupported` (skills/momotron/scripts/momotron_lib/graph_layout.py:124-131), and `Run.store_dir` goes through it. (2) `binding_drift` and the rebuild remedy locate run.json and the run id from `store_dir.parent` (skills/momotron/scripts/momotron_lib/graph_layout.py:276, :304); with the store at `runs/<id>/store/store.edn` the parent is `store/`, not the run directory. (3) The config schema accepts only `pim.site` and `pim.checkout` (skills/momotron/scripts/momotron_lib/schema.py:97), so `pim.store` needs a schema entry with the two allowed values and a test for a rejected value. (4) PIM's binding has no call that returns an EDN store's id (crates/pim-py/python/pim/__init__.py has no such method; `graph export` and `graph import` report `store_id`), so Momotron must parse the header line `(pim {:format :pim/store :version 1 :id ... :log ...})` documented in PIM docs/adr/0021-edn-file-stores.md:29. That is feasible; the acceptance should say the id is read without opening a writer, since a first write does housekeeping (ADR 0021:78)."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "gate",
+     "text": "The acceptance gates only `start`. `resume`, `publish`, `restore` and `verify` of an existing EDN run are not gated on `backends.edn`. A contract 2 binding at PIM 07279d4 has `backends.edn` with `graph_export: false`, and release 7988e2bb19ab has no `backends.edn` at all; with either, an EDN run fails late inside PIM instead of with `pim-capabilities-unsupported`. Today both `start` and `resume` call `require_capabilities` first (skills/momotron/scripts/momotron_lib/graph_layout.py:720, :862). Suggested change: apply the backend check to every verb that opens or exports a run store, keyed on the backend of the DSN in run.json. Also state the consequence that with a contract 2 binding and the default `pim.store`, `graph start` is refused until `pim.store` is set to `ladybug`; the criteria imply it but no issue says so."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "gate",
+     "text": "The gate is consistent with PIM acdfbbd: crates/pim-app/src/capabilities.rs:119-120 publishes `edn` as `writable: true, owner: false, runs: true, receipts: false, graph_export: true`, and `export_restore` and `offline_inspection` list `backends: [ladybug, edn]` (capabilities.rs:80-85). skills/momotron/scripts/momotron_lib/graph_layout.py:66 already accepts contracts 2 and 3, so `A contract 2 binding still opens Ladybug runs` holds at HEAD and needs a regression test only. No change required."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "`pim io_error` is not specific to an append whose outcome is unknown. PIM maps every `Error::Io` to `io_error` (crates/pim-core/src/error.rs:121), which includes read and permission failures on any backend. `wal_error` is likewise also returned for a write on a handle that already failed (ADR 0021:87). Suggested change: report unknown outcome only for `io_error` raised by a mutating call on an EDN run, report other `io_error` as today (`pim-io-error`), and scope the `store-defective` and `store-busy` mappings to EDN runs."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "Three criteria lack a value or a method. `retried within a bound` names no bound; PIM already waits 10 s per call before `db_busy` (ADR 0021:56, `PIM_EDN_LOCK_TIMEOUT_MS`), so state the Momotron retry count or total wait and that tests shorten it with that variable. `settled by the next open` names no test method; the binding offers no fault injection, so the test has to stub `PimError(\"io_error\")` or write a torn final line into the store file (ADR 0021:54). The unknown-outcome case should also say that a non-idempotent write, such as the `momotron-result` node created once at skills/momotron/scripts/momotron_lib/graph_record.py:345-354, is re-read before it is repeated."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "record",
+     "text": "The criteria are consistent with PIM. EDN `graph export` returns `head`, `store_id`, `journal_id`, `commands`, `events` and `snapshot_seq` (crates/pim-app/src/graph.rs:308-309), which covers the fields skills/momotron/scripts/momotron_lib/graph_record.py:373-378 writes and gives `every command from genesis` as `snapshot_seq == null`. `graph import --fork` of an EDN archive returns `store_id`, `source_store_id`, `head` and `forked` (graph.rs:149-172). `EXCLUDE_TOP` already excludes the top-level `store` entry (skills/momotron/scripts/momotron_lib/graph_record.py:59), so with the store at `store/store.edn` the lock and any sidecar are excluded without a code change. Two points are unstated: what publish does when the archive is not from genesis (an operator ran `pim compress`): record only, or refuse; and how `restore` picks the backend for a moved run directory published at 108364d, whose result.edn has no backend field (use the DSN in run.json or the archive preamble). An EDN archive cannot be imported into a Ladybug store (ADR 0021:13), so restore must follow the source backend."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "tests",
+     "text": "tests/test_coverage.py:14-40 requires three sets to be equal: the `Requirements:` lines of docs/architecture.md, the `pytest.mark.req` markers per test module, and the rows of docs/requirements-matrix.md. A new test module added by `backend`, `gate`, `errors`, `record` or `tests`, or a new requirement id added with the architecture decision in `docs`, fails that test until the other two places change. The plan puts the matrix and the decision in `docs`, after `tests`. Suggested change: say that any issue adding a test module or requirement id updates the marker, the `Requirements:` line and the matrix row in the same change, and that `docs` only checks them."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "tests",
+     "text": "`asserts that no pim-owner is started` must be scoped to EDN runs, because the same issue keeps Ladybug owner-lifecycle tests; the existing `no_leaked_owners` fixture (tests/test_graph_layout.py:33) is the place. The timing criterion has no threshold and no named location for the record; `record_evidence` (tests/conftest.py:77) exists for this. State the file it is written to, and that it is an observation, or add the limit above which the plan must be revisited, since every high-level call opens and folds the whole file (ADR 0021:15, :64). The `pim_binding` fixture resolves the sibling checkout build before any configured release (tests/conftest.py:118-147); the suite needs that build to be acdfbbd or later, and an older one should produce a skip or a clear failure, not EDN start refusals in every test."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "docs",
+     "text": "Two additions to the listed content. (1) The downgrade direction: Momotron 108364d cannot open an EDN run (`dsn-unsupported`, skills/momotron/scripts/momotron_lib/graph_layout.py:131) and rejects a config containing `pim.store` (schema.py:97 lists the allowed keys). (2) The PIM limits that now apply to run stores: advisory locks are unreliable on network filesystems, and `NAME.edn.lock` is never deleted (ADR 0021:23, :64). `match` in the last sentence has no object; say that the matrix matches the test markers and that docs/how-momotron-works.html is rebuilt from docs/how-momotron-works.md."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "release",
+     "text": "Two actions are outside a worker's workspace and their order relative to merge is not stated. (1) `From a user-scope install`: this plan's own run is executed by the skill installed at user scope (~/.agents/skills/momotron, 108364d) on a Ladybug store. Replacing that install during the run changes the code that closes and publishes this run. tests/test_installation.py:26-27 installs into a scratch HOME and XDG_CONFIG_HOME; the acceptance should say the same. (2) `Issue 16 is closed` and comments on issues 10 and 13 are public changes made before the work is merged or pushed, and the plan has no merge step. Suggested change: the issue prepares the results and the comment texts as artifacts, and closing issue 16 follows the operator's merge. The link to issues 10 and 13 is sound: both concern pim-owner processes (orphaned owners in tests; `connection to owner lost` in `graph execute --wait`), which EDN runs do not start."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "plan",
+     "text": "Dependencies are acyclic and sufficient: `backend` first; `gate`, `errors` and `record` depend on `backend`; `tests` on those three; `docs` on `tests`; `release` on `docs`. Every issue is contained by the epic. The issues cover part 2 of GitHub issue 16 and its open decisions: export and receipts are settled by PIM (ADR 0021:11-17), locking by per-call opens, compression by `never`, selectability by `pim.store`, layout by `runs/<id>/store/store.edn` with an inline log, rebuild by `errors`, the gate by `gate`. Part 1 of issue 16 (move to the new PIM build) has no issue; on this machine it is already done (`pim.site` points at release acdfbbdca29b and skills/momotron/scripts/momotron_lib/graph_layout.py:66 accepts contract 3), so the epic's `Requires PIM acdfbbd or later` is a precondition, and `release` should confirm the `pim` CLI on PATH has the same manifest digest, because publish and restore refuse a mismatch (docs/pim-backend.md, `pim-cli-mismatch`)."
+    }
+   ],
+   "verdict": "accept"
+  },
+  "status": "succeeded",
+  "summary": "The plan is executable as written: dependencies are acyclic and complete, and every criterion is consistent with Momotron 108364d and PIM acdfbbd. Thirteen nonblocking findings record sequencing, scoping and testability points for the executor."
+ }
+}

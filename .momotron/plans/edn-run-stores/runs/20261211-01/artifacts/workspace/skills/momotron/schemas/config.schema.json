@@ -1,0 +1,28 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "engine": {"const": "graph"},
+    "backend": {"const": "pim"},
+    "acpx": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"agent": {"type": "string"}}
+    },
+    "pim": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "site": {"type": "string"},
+        "checkout": {"type": "string"},
+        "store": {"enum": ["edn", "ladybug"]}
+      }
+    },
+    "processes": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"},
+      "additionalProperties": {"type": "string", "not": {"pattern": "://"}}
+    }
+  }
+}

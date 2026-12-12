@@ -1,0 +1,18 @@
+{
+ "status": "succeeded",
+ "summary": "Run stores go through a StoreBackend interface (EdnBackend, LadybugBackend) in graph_layout.py. start and rerun take the backend from config pim.store (default still ladybug); every other verb takes it from the DSN in run.json. Both config schemas accept pim.store. An EDN run records edn:runs/<id>/store/store.edn, starts no pim-owner and resumes with the identity check, reading the store id from the file header. Handle construction errors are reported like call errors. Full suite with MOMOTRON_PIM_REQUIRE=1: 207 passed.",
+ "outputs": {
+  "summary": "Store backend interface added; EDN runs start and resume; Ladybug runs unchanged; 207 tests pass.",
+  "artifacts": [
+   "skills/momotron/schemas/config.schema.json",
+   "skills/momotron/scripts/momotron_lib/engine.py",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "skills/momotron/scripts/momotron_lib/graph_planning.py",
+   "skills/momotron/scripts/momotron_lib/graph_record.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/scripts/momotron_lib/schema.py",
+   "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+   "tests/test_graph_layout.py"
+  ]
+ }
+}
