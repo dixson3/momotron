@@ -329,7 +329,10 @@ def _cli(
         elapsed = (time.monotonic() - began) * 1000
         env = None
         if edn_store is not None:
-            env = {**os.environ, "PIM_EDN_LOCK_TIMEOUT_MS": str(PB.lock_wait_ms(budget - elapsed))}
+            lock_env = "PIM_EDN_LOCK_TIMEOUT_MS"
+            configured = os.environ.get(lock_env, "")
+            cap = min(PB.PIM_LOCK_WAIT_MS, int(configured)) if configured.isdigit() else PB.PIM_LOCK_WAIT_MS
+            env = {**os.environ, lock_env: str(max(1, min(cap, int((budget - elapsed) // 2))))}
         p = subprocess.run(
             [exe, "--json", *args], capture_output=True, text=True, timeout=600, cwd=cwd, env=env
         )

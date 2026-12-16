@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -696,14 +697,28 @@ def test_a_locked_edn_store_is_reported_busy_and_records_no_refusal(setup, works
     lost, conflicting = acks[0], acks[1]
     lost.unlink()  # a result pim accepted whose acknowledgement was lost
 
-    monkeypatch.setenv("MOMOTRON_STORE_BUSY_BUDGET_MS", "300")
+    monkeypatch.setenv("MOMOTRON_STORE_BUSY_BUDGET_MS", "1000")
+    monkeypatch.setenv("PIM_EDN_LOCK_TIMEOUT_MS", "1")
+    real_init = pl.pim.Pim.__init__
+    lock_env = []
+
+    def open_handle(*args, **kwargs):
+        lock_env.append(os.environ.get("PIM_EDN_LOCK_TIMEOUT_MS"))
+        return real_init(*args, **kwargs)
+
+    monkeypatch.setattr(pl.pim.Pim, "__init__", open_handle)
     ctl = X.Controller(pl, workspace, Worker())
     ctl.acquire()
     lock = _hold_store_lock(pl)
     try:
+        began = time.monotonic()
         with pytest.raises(MomoError) as ei:
             ctl.settle()
-        assert ei.value.code == "store-busy" and ei.value.detail["waited_ms"] >= 300
+        assert time.monotonic() - began < 1.5  # allow 500 ms for scheduling and lock polling
+        assert ei.value.code == "store-busy" and ei.value.detail["waited_ms"] >= 1000
+        assert ei.value.detail["pim"]["waited_ms"] >= 1000
+        assert ei.value.detail["pim"]["lock_timeout_ms"] == 1000
+        assert lock_env == ["1"] and os.environ.get("PIM_EDN_LOCK_TIMEOUT_MS") == "1"
         assert ei.value.detail["store"] == str(pl.run.store_dir / "store.edn")
         assert not lost.is_file()  # still pending: not recorded as a refusal
         with pytest.raises(MomoError) as ei:
@@ -723,8 +738,59 @@ def test_a_locked_edn_store_is_reported_busy_and_records_no_refusal(setup, works
     assert [r["attempt"] for r in refused] == [pending["attempt"]] and refused[0]["refused"].startswith(
         "pim-"
     )
-    assert json.loads(conflicting.read_text())["refused"] == refused[0]["refused"]
+    ack = json.loads(conflicting.read_text())
+    assert ack["refused"] == refused[0]["refused"] == "pim-result-digest-mismatch"
+    assert ack["failure_refused"]["code"] == "result_conflict"
     ctl.release("test")
+
+
+@pytest.mark.parametrize("code", ["result_digest_mismatch", "output_contract_violation", None])
+def test_settle_recovers_rejected_payloads_across_an_interruption(setup, workspace, monkeypatch, code):
+    pl = setup(backend="edn")
+    ctl = X.Controller(pl, workspace, None)
+    decision = ctl.controller_step()["decision"]
+    packet = json.loads(Path(decision["packet"]).read_text())
+    attempt = decision["attempt"]
+    real = pl.pim.Pim.run_complete
+
+    def refuse(self, *args, **kwargs):
+        if kwargs.get("attempt") == attempt:
+            details = {"contract_code": code} if code else {}
+            raise pl.pim.PimError("conflict", "stale_attempt: sample refusal", details)
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(pl.pim.Pim, "run_complete", refuse)
+    with pytest.raises(MomoError):
+        X.accept_reply(pl, attempt, Worker()(packet), packet["owner"])
+    adir = Path(decision["packet"]).parent
+    assert (adir / "pending.json").is_file()
+    if code is None:
+        with pytest.raises(MomoError, match="sample refusal") as ei:
+            ctl.settle()
+        assert ei.value.code == "pim-conflict"
+        assert not (adir / "ack.json").exists()
+        return
+
+    # Interrupt after PIM has recorded the failure and before Momotron acknowledges it.
+    write = X.T._write_json
+
+    def interrupt(path, doc):
+        if path == adir / "ack.json":
+            raise OSError("interrupted before acknowledgement")
+        return write(path, doc)
+
+    with monkeypatch.context() as crash:
+        crash.setattr(X.T, "_write_json", interrupt)
+        with pytest.raises(OSError, match="interrupted"):
+            ctl.settle()
+    failed = next(a for a in ctl.attempts() if a["attempt"] == attempt)
+    assert failed["status"] == "failed" and failed["reason"] == f"{code}: stale_attempt: sample refusal"
+    monkeypatch.setattr(pl.pim.Pim, "run_complete", real)
+    out = ctl.controller_step()
+    ack = json.loads((adir / "ack.json").read_text())
+    assert ack["contract_code"] == code and "failure_refused" not in ack
+    assert out["settled"] == [{"attempt": attempt, "refused": ack["refused"]}]
+    assert out["decision"]["owner"] == decision["owner"] and out["decision"]["attempt"] != attempt
 
 
 @pytest.mark.parametrize("call", ["submission", "claim"])

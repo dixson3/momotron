@@ -143,10 +143,11 @@ them under its own codes, for EDN runs only, from every verb.
 | `store-defective` | PIM refuses to read the store file: a damaged line, a wrong digest, a broken chain (`wal_error`) | Momotron does not repair a store; `graph rerun` creates a new run |
 | `store-write-unknown` | PIM reported an I/O error from a call that writes | whether the command was written is unknown; run the verb again, which reads the store before it repeats anything |
 
-Only `store-busy` is retried. A repeated verb is safe after `store-write-unknown`: a submission
-replays by its attempt id, publish looks for its terminal result node before creating one, and a
-claim is found in the run before another is made. `settle` records a refusal only when PIM
-refused the submission; after any other error the submission stays pending.
+Only lock timeouts are retried. An EDN binding call gives PIM up to 10 seconds per attempt, capped by `MOMOTRON_STORE_BUSY_BUDGET_MS`. It retries only when another full wait fits in the remaining budget. With the default budget of 30 seconds, sustained lock contention typically returns after about 20 seconds. `PIM_EDN_LOCK_TIMEOUT_MS` does not shorten Momotron's binding calls. The error reports elapsed time for the whole call in `waited_ms` and the last PIM attempt's timing under `pim`.
+
+A repeated verb is safe after `store-write-unknown`. A submission replays by its attempt ID, publish looks for its terminal result node before creating one, and a claim is found in the run before another is made.
+
+`settle` records `stale_attempt`, `unknown_attempt`, `result_conflict` and `not_running` as final refusals. For `result_digest_mismatch` and `output_contract_violation`, it records the refusal and submits a failure for that attempt before writing the acknowledgement. The task then follows its retry rule. If PIM refuses the failure with a contract code, the acknowledgement records both refusals. Other errors, including a conflict without a contract code, leave the submission pending. Inspect the error and use `graph rerun` to start a new run if needed.
 
 **Limits of EDN run stores.**
 

@@ -624,7 +624,7 @@ def _refusing(pim, *errors):
     """A call that raises each pim error in turn, then answers."""
     queue = [pim.PimError(code, f"{code}: simulated") for code in errors]
 
-    def call():
+    def call(_wait_ms):
         if queue:
             raise queue.pop(0)
         return "answered"
@@ -635,6 +635,7 @@ def _refusing(pim, *errors):
 def test_only_a_lock_timeout_is_retried_and_store_errors_have_their_own_codes(pim_binding, monkeypatch):
     f = Path("/runs/1/store/store.edn")
     monkeypatch.setenv("MOMOTRON_STORE_BUSY_BUDGET_MS", "400")
+    monkeypatch.setattr(PB, "PIM_LOCK_WAIT_MS", 100)
     assert (
         PB.edn_call(pim_binding, f, "node-list", _refusing(pim_binding, "db_busy", "db_busy")) == "answered"
     )
@@ -644,8 +645,8 @@ def test_only_a_lock_timeout_is_retried_and_store_errors_have_their_own_codes(pi
     with pytest.raises(MomoError) as ei:
         PB.edn_call(pim_binding, f, "node-create", always_busy)
     assert ei.value.code == "store-busy" and ei.value.detail["store"] == str(f)
-    assert 0.4 <= time.monotonic() - began < 5 and ei.value.detail["waited_ms"] >= 400
-    assert os.environ.get("PIM_EDN_LOCK_TIMEOUT_MS") is None  # pim's wait is restored afterwards
+    assert 0.2 <= time.monotonic() - began < 0.7
+    assert 200 <= ei.value.detail["waited_ms"] < 700
 
     with pytest.raises(MomoError) as ei:
         PB.edn_call(pim_binding, f, "node-list", _refusing(pim_binding, "wal_error"), plan="demo")
@@ -657,15 +658,13 @@ def test_only_a_lock_timeout_is_retried_and_store_errors_have_their_own_codes(pi
         PB.edn_call(pim_binding, f, "run-claim", unknown)
     assert ei.value.code == "store-write-unknown"
     with pytest.raises(pim_binding.PimError):  # not retried: the next refusal is still queued
-        unknown()
+        unknown(100)
     with pytest.raises(pim_binding.PimError) as raw:  # a read that fails wrote nothing
         PB.edn_call(pim_binding, f, "node-list", _refusing(pim_binding, "io_error"), writes=False)
     assert raw.value.code == "io_error"
     with pytest.raises(pim_binding.PimError):  # any other refusal is the caller's to report
         PB.edn_call(pim_binding, f, "node-show", _refusing(pim_binding, "not_found"))
 
-    # the lock wait pim is given: half the remaining budget, never above its default
-    assert PB.lock_wait_ms(30_000) == 10_000 and PB.lock_wait_ms(4_000) == 2_000 and PB.lock_wait_ms(0) == 1
     assert PB._writes("run", ("run", {"op": "claim"})) and not PB._writes("run", ("run", {"op": "show"}))
     assert not PB._writes("builtin", ("readiness", {})) and PB._writes("node_close", ())
 

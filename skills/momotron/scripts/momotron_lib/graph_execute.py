@@ -912,28 +912,51 @@ class Controller:
     # -- the loop --------------------------------------------------------------------------
 
     def settle(self) -> list[dict]:
-        """Re-send every persisted result that has no acknowledgement (lost before or after pim
-        accepted it); pim replays an accepted one without a second write. A refusal is recorded
-        only when pim answered and refused the submission: under its attempt contract
-        (``PIM_ATTEMPT_CODES``), or with a ``conflict`` (a run or occurrence that is no longer
-        running, an output contract violation). Any other error, such as a locked or defective
-        store, is raised and leaves the submission pending for the next settle."""
+        """Replay pending submissions and record refusals that PIM identifies by contract code."""
         out = []
         for pf in sorted((self.run.path / "attempts").glob("*/pending.json")):
             with self._lease_guard():
-                if (pf.parent / "ack.json").is_file():
+                ack = pf.parent / "ack.json"
+                if ack.is_file():
                     continue
                 pending = json.loads(pf.read_text(encoding="utf-8"))
-                try:
-                    out.append(_send(self.pl, pending))
-                except MomoError as e:
-                    answer = e.detail.get("pim") or {}
-                    if not (answer.get("contract_code") or answer.get("code") == "conflict"):
-                        raise
-                    # superseded meanwhile: record the refusal, keep going
-                    T._write_json(pf.parent / "ack.json", {"refused": e.code, "message": e.message})
-                    out.append({"attempt": pending["attempt"], "refused": e.code})
+                out.append(self._settle_pending(pending, ack))
         return out
+
+    def _settle_pending(self, pending: dict, ack: Path) -> dict:
+        terminal = {"stale_attempt", "unknown_attempt", "result_conflict", "not_running"}
+        rejected_payload = {"result_digest_mismatch", "output_contract_violation"}
+        recovery = ack.with_name("refusal.json")
+        refusal = _read(recovery)
+        if refusal is None:
+            try:
+                return _send(self.pl, pending)
+            except MomoError as e:
+                answer = e.detail.get("pim") or {}
+                code = answer.get("contract_code")
+                if code not in terminal | rejected_payload:
+                    raise
+                refusal = {"refused": e.code, "contract_code": code, "message": answer["message"]}
+                if code in rejected_payload:
+                    # Keep the original refusal across a crash before or after submitting the failure.
+                    T._write_json(recovery, refusal)
+        if refusal["contract_code"] in rejected_payload:
+            reason = f"{refusal['contract_code']}: {refusal['message']}"
+            failed = {
+                **pending,
+                "kind": "fail",
+                "reason": reason,
+                "result_sha256": self.pl.pim.result_digest("fail", reason=reason),
+            }
+            try:
+                _send(self.pl, failed, persist_ack=False)
+            except MomoError as e:
+                answer = e.detail.get("pim") or {}
+                if not answer.get("contract_code"):
+                    raise
+                refusal["failure_refused"] = {"code": answer["contract_code"], "message": answer["message"]}
+        T._write_json(ack, refusal)
+        return {"attempt": pending["attempt"], "refused": refusal["refused"]}
 
     def run_loop(self, max_steps: int = 500) -> dict:
         self.acquire()

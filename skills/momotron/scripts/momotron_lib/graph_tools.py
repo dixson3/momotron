@@ -69,7 +69,6 @@ TYPES: dict[str, Any] = {
     "object": dict,
 }
 ARG_TYPES = ("path", "string", "integer", "boolean")
-PIM_ATTEMPT_CODES = ("stale_attempt", "unknown_attempt", "result_conflict", "result_digest_mismatch")
 
 
 # --------------------------------------------------------------------------- helpers
@@ -221,12 +220,9 @@ def _pim() -> Any:
 def attempt_error(e: Exception, op: str) -> MomoError:
     """A pim refusal of an attempt-identified submission, with its contract code named."""
     err = PB.pim_error(e, op)
-    msg = getattr(e, "message", "") or str(e)
-    for code in PIM_ATTEMPT_CODES:
-        if f"{code}:" in msg:
-            err.code = "pim-" + code.replace("_", "-")
-            err.detail["pim"]["contract_code"] = code
-            break
+    code = err.detail["pim"].get("contract_code")
+    if code:
+        err.code = "pim-" + code.replace("_", "-")
     return err
 
 
