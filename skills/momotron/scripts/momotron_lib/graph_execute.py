@@ -65,6 +65,7 @@ from . import graph_planning as P
 from . import graph_policy as Y
 from . import graph_tools as T
 from . import ledger as L
+from . import pim_backend as PB
 from . import sessions as S
 from .errors import MomoError
 
@@ -151,6 +152,7 @@ class Sessions:
         return [*base, "--model", self.model] if self.model else base
 
     def _show(self, name: str) -> dict | None:
+        PB.discard_read_view()
         p = subprocess.run(
             [*self._base(), "--format", "json", self.agent, "sessions", "show", name],
             capture_output=True,
@@ -176,6 +178,7 @@ class Sessions:
         show = self._show(name)
         created = False
         if show is None:
+            PB.discard_read_view()
             p = subprocess.run(
                 [*self._base(), self.agent, "sessions", "new", "-s", name],
                 capture_output=True,
@@ -244,6 +247,7 @@ class Sessions:
     ) -> subprocess.CompletedProcess:
         """Prompt a session and wait for its turn to end (the worker, from ``dispatch``)."""
         self._note(role, parent, prompt_file, event="prompt")
+        PB.discard_read_view()
         return subprocess.run(
             self._prompt_argv(role, prompt_file, timeout),
             capture_output=True,
@@ -411,6 +415,7 @@ class Driver:
                 }
             )
         if self.deliver is None:
+            PB.discard_read_view()
             accept_reply(self.pl, attempt, self.agent(packet), self.owner)
         else:
             self.deliver(attempt, packet, self.owner)
@@ -435,6 +440,7 @@ def format_artifacts(pl: P.Planner, ws: Path, rels: list[str]) -> list[dict]:
             continue
         before = {rel: T.sha256_file(ws / rel) for rel in files}
         argv = [*entry["command"], *files]
+        PB.discard_read_view()
         try:
             proc = subprocess.run(
                 argv,
@@ -505,6 +511,7 @@ def _outcome(pl: P.Planner, packet: dict, reply: Any, *, formatting: bool = Fals
     return oc
 
 
+@PB.read_scope()
 def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | None = None) -> dict:
     """Accept a worker reply for an attempt (the controller's only way to take a worker result).
     The reply is validated, persisted with its digest, then submitted; a repeat of the identical
@@ -878,6 +885,7 @@ class Controller:
 
     # -- graph state ---------------------------------------------------------------------
 
+    @PB.read_scope()
     def state(self) -> dict[str, dict]:
         """Every owner of the executing mount: id, kind, closed, children (aliases), ready."""
         ids = self.pol._owner_ids()
@@ -911,6 +919,7 @@ class Controller:
 
     # -- the loop --------------------------------------------------------------------------
 
+    @PB.read_scope()
     def settle(self) -> list[dict]:
         """Replay pending submissions and record refusals that PIM identifies by contract code."""
         out = []
@@ -958,6 +967,7 @@ class Controller:
         T._write_json(ack, refusal)
         return {"attempt": pending["attempt"], "refused": refusal["refused"]}
 
+    @PB.read_scope()
     def run_loop(self, max_steps: int = 500) -> dict:
         self.acquire()
         try:
@@ -983,6 +993,7 @@ class Controller:
                 self.release("error")
             raise
 
+    @PB.read_scope()
     def summary(self, settled: list | None = None) -> dict:
         st = self.state()
         done = all(o["closed"] for o in st.values())
@@ -1003,6 +1014,7 @@ class Controller:
 
     # -- verb entry points (the controller agent's bounded steps) -------------------------
 
+    @PB.read_scope()
     def controller_step(self, max_steps: int = 500) -> dict:
         """One decision for the controller agent: settle, prepare, progress automatic steps
         (invocations, tool steps, gateways, hook evidence), then return the next decision
@@ -1031,6 +1043,7 @@ class Controller:
             self.beat("idle")
         return out
 
+    @PB.read_scope()
     def dispatch(self, attempt: str | None) -> dict:
         """Prompt the worker with one attempt's packet and accept its reply (idempotent: an
         attempt already persisted is settled, a reply the worker already wrote is accepted
@@ -1073,6 +1086,7 @@ class Controller:
         if self.worker is None:
             raise MomoError("usage", "dispatch needs a worker")
         self.beat()  # Refresh and fence immediately before handing off to the worker.
+        PB.discard_read_view()
         with self._keepalive():
             return self.worker(packet)
 
@@ -1081,6 +1095,7 @@ class Controller:
         with self._lease_guard():
             accept_reply(self.pl, attempt, reply, owner)
 
+    @PB.read_scope()
     def close_owner(self, alias: str) -> dict:
         """The guarded close requested by the controller agent: only an owner whose work and
         children are finished, every sealed hook succeeded and every close gate approved;
@@ -1312,6 +1327,7 @@ class Controller:
 
     # -- audit -------------------------------------------------------------------------
 
+    @PB.read_scope()
     def attempts(self) -> list[dict]:
         """Every attempt of every process run invoked for the executing mount's owners, read from
         pim (work and hook runs, all invocation attempts)."""
@@ -1444,6 +1460,7 @@ def controller_packet(pl: P.Planner, sessions: Sessions, workspace: Path, prompt
     }
 
 
+@PB.read_scope()
 def launch_controller(
     pl: P.Planner, sessions: Sessions, workspace: Path, *, timeout: int = 1800, wait: bool = False
 ) -> dict:
@@ -1455,6 +1472,7 @@ def launch_controller(
         proc, receipt, pdir = _launch_prompt(pl, sessions, workspace, timeout)
     if not wait:
         return {"result": "ok", "action": "launched", "receipt": receipt}
+    PB.discard_read_view()
     rc = proc.wait(timeout=timeout + 120)
     receipt.update(exit=rc, ended_at=_now())
     T._write_json(pdir / "receipt.json", receipt)
@@ -1514,6 +1532,7 @@ def _launch_prompt(
         "Follow the role instructions in it (`role.text`) and change the graph only through its `verbs`.\n",
         encoding="utf-8",
     )
+    PB.discard_read_view()
     proc = sessions.launch(CONTROLLER, prompt, timeout, pdir / "acpx.log", parent="execute")
     receipt = {
         "prompt_id": prompt_id,
@@ -1553,6 +1572,7 @@ def finish_prompt(run: G.Run) -> None:
 # ------------------------------------------------------------------------- observer
 
 
+@PB.read_scope()
 def observe(pl: P.Planner, now: float | None = None) -> dict:
     """The foreground observer's view (read-only): controller heartbeat and health, graph state,
     outstanding intervention requests and the recorded sessions."""

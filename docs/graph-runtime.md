@@ -157,9 +157,17 @@ A repeated verb is safe after `store-write-unknown`. A submission replays by its
   excludes it.
 - A copied store keeps its identity, the `:id` in the header of `store.edn`. `graph restore`
   creates a fork with a new identity.
-- Every PIM call reads the whole file. See [step cost](#step-cost-by-store-backend).
+- An EDN binding call without a read-session equivalent opens and reads the store file. See [step cost](#step-cost-by-store-backend).
 - Momotron `108364d` and earlier cannot open an EDN run (`dsn-unsupported`) and refuse a config
   that sets `pim.store`.
+
+## EDN read sessions
+
+A PIM read session loads one committed store view and answers reads across namespaces. Momotron uses one session at a time during a graph verb for node and reference queries, mounts, readiness, guards, rounds, invocations, `run show` and `run ready`. It derives the run outcome from `run show`. The same session serves those queries in layout, policy and provenance code.
+
+Momotron discards the session before a write, subprocess, worker call, acpx prompt or polling sleep, and when the verb returns. The next read captures a new view. Writes through another Momotron handle in the same process also invalidate the view for that store. Opening a session uses the same EDN store error handling and lock retry as other binding calls.
+
+`store_identity` and `invocation_caller` still read through the handle, as do graph export and writes. A fresh CLI process also opens the store before capturing its first session. The load counts include these calls when they occur. Ladybug continues to use per-call reads.
 
 ## Verbs
 
@@ -730,26 +738,24 @@ memory in the owner.
 
 ## Step cost by store backend
 
-Every PIM call on an EDN store reads and folds the whole store file, so the cost of a step is the
-number of PIM calls times the cost of one call, and it grows with the store. A Ladybug owner
-keeps the graph loaded between calls.
+The benchmark ran on December 16, 2026 with PIM `b1ad0f6` on an arm64 Mac with macOS 26.7.1 and 10 logical CPUs. The one-minute system load averages at the start and end of the trials ranged from 5.37 to 6.96. The small run used three tasks and four hooks. The larger run used a generated plan of 255 independent tasks with the fake worker. Store size includes every file in the run's store directory.
 
-Measured on 2026-12-11 with PIM `acdfbbd` on the store of a completed run of the execute test
-plan (three epics, three issues, four hook runs), on a machine under load. The test
-`test_the_cost_of_a_step_on_a_completed_run_is_measured` repeats the measurement and writes it to
-`test-artifacts/step-cost-<backend>.json`.
+| Completed run | EDN, 3 tasks | Ladybug, 3 tasks | EDN, 255 tasks | Ladybug, 255 tasks |
+| :-- | --: | --: | --: | --: |
+| Commands | 82 | 82 | 1,045 | 1,045 |
+| Store bytes | 346,033 | 10,243,615 | 3,951,076 | 37,790,323 |
+| `controller-step`, fresh CLI | 0.2096 s | 1.1955 s | 7.2048 s | 57.3649 s |
+| `observe`, fresh CLI | 0.1745 s | 0.8276 s | 3.8266 s | 29.0767 s |
+| `controller-step`, open handle | 0.0481 s | 0.5351 s | 6.9788 s | 58.3005 s |
+| `observe`, open handle | 0.0300 s | 0.2123 s | 3.3408 s | 29.5298 s |
+| EDN loads per operation, fresh CLI / open handle | 2 / 1 | 0 / 0 | 2 / 1 | 0 / 0 |
+| Session queries, `controller-step` / `observe` | 47 / 20 | 0 / 0 | 1,047 / 520 | 0 / 0 |
 
-| | EDN | Ladybug |
-| :-- | --: | --: |
-| Store size | 346 KB (82 commands) | 10.2 MB |
-| `controller-step`, 47 PIM calls | 1.8 s | 0.8 s |
-| `observe`, 20 PIM calls | 0.75 s | 0.33 s |
-| One `node_list` call | 37 ms | 12 ms |
+Both 82-command EDN CLI operations met the one-second target for issue #17. The larger measurements have no time threshold. At command 1,004, a mid-run EDN step took 4.5179 s with seven loads, two writes and 540 session queries. The number of owner queries grows with the number of owners. The physical loads follow writes and other view invalidations. The first Ladybug mid-run trial hit the 60-second controller lease and was fenced. The in-process benchmark retried with a 300-second lease and took 70.4216 s with two writes. The fresh CLI timings used the default lease.
 
-An EDN `controller-step` on this small store already takes more than one second. Momotron does
-not compress run stores, so the remedy is fewer PIM calls per step. That work is not part of the
-EDN default and is described in the follow-up text in
-`.momotron/plans/edn-run-stores/runs/20261211-01/evidence/followup-step-cost.md`.
+The regression tests count native loads with `PIM_EDN_LOAD_TRACE=1`, including loads during writes, and count session queries separately. A completed `controller-step` and `observe` each load the EDN store once on both a two-task and a six-task run with an open handle. The first dispatch used 13 loads for four writes on both runs. The test allows up to six loads plus four per write.
+
+[Benchmark script](../.momotron/plans/pim-surface/runs/20261216-01/evidence/step-cost.py) · [Raw output](../.momotron/plans/pim-surface/runs/20261216-01/evidence/step-cost.json)
 
 ## Not yet
 

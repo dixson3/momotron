@@ -147,6 +147,7 @@ PIN_IGNORE = ("__pycache__", "*.pyc", ".clj-kondo", ".lsp", ".DS_Store")
 
 def _git(cwd: Path, *args: str) -> str | None:
     try:
+        PB.discard_read_view()
         p = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -852,11 +853,13 @@ def backend_at(store_dir: Path) -> str:
     return "edn" if BACKENDS["edn"].exists(store_dir) else "ladybug"
 
 
-def pim_handle(pim: Any, uri: str, namespace: str | None, cwd: Path, actor: str = ACTOR) -> Any:
+def pim_handle(
+    pim: Any, uri: str, namespace: str | None, cwd: Path, actor: str = ACTOR, *, source: Any = None
+) -> Any:
     """A ``pim.Pim`` handle; a store error raised while constructing it is reported like one
     raised by a call."""
     try:
-        return PB.store_handle(pim, uri, namespace, cwd=cwd, actor=actor)
+        return PB.store_handle(pim, uri, namespace, cwd=cwd, actor=actor, source=source)
     except pim.PimError as e:
         raise PB.pim_error(e, "open") from None
 
@@ -902,7 +905,7 @@ def open_run_store(pim: Any, run: Run) -> contextlib.AbstractContextManager:
 
 
 def ns_handle(pim: Any, store: Any, plan: PlanDir, namespace: str) -> Any:
-    return pim_handle(pim, store.store_uri, namespace, plan.path)
+    return pim_handle(pim, store.store_uri, namespace, plan.path, source=store)
 
 
 def _alias(node: dict, mount: str) -> str | None:
@@ -1017,6 +1020,7 @@ def _pin_tools(inputs: Path) -> dict:
 # ------------------------------------------------------------------- operations
 
 
+@PB.read_scope()
 def start(
     plan: PlanDir,
     pim: Any,
@@ -1169,6 +1173,7 @@ def start(
     }
 
 
+@PB.read_scope()
 def resume(plan: PlanDir, pim: Any, run_id: str | None = None) -> dict:
     """Reopen a run's same store (the latest run by default); verify its identity and that the
     pinned plan revision is still mounted; report readiness. Never creates a store."""

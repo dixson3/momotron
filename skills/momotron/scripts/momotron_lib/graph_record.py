@@ -121,6 +121,7 @@ def _git(cwd: Path, *args: str, stdin: str | None = None) -> subprocess.Complete
     that point git at another repository are dropped, so the run directory's own is consulted."""
     env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_DROP}
     try:
+        PB.discard_read_view()
         return subprocess.run(
             ["git", "-C", str(cwd), *args],
             input=stdin,
@@ -296,6 +297,8 @@ def _transfer(pim: Any, op: str, path: Path, backend: str, store_dir: Path, plan
     uri = G.BACKENDS[backend].uri(store_dir)
     verb = getattr(pim, f"graph_{op}")
     source = file_dsn(path)
+    if op != "export":
+        PB.discard_read_view()
 
     def transfer(wait: int | None = None) -> dict:
         return verb(source, store=uri, lock_timeout_ms=wait)
@@ -484,6 +487,7 @@ class Recorder:
     def terminal_nodes(self) -> list[dict]:
         return [{"id": n["id"], **(n.get("props") or {})} for n in self.pl._nodes(RESULT_LABEL)]
 
+    @PB.read_scope()
     def publish(
         self, *, terminal: str | None = None, reason: str | None = None, refuse_drift: bool = False
     ) -> dict:
@@ -744,11 +748,8 @@ def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = Tru
     }
 
 
-def _ns_handle(pim: Any, uri: str, ns: str | None, cwd: Path) -> Any:
-    return G.pim_handle(pim, uri, ns, cwd)
-
-
-def trace(pim: Any, store_uri: str, run_dir: Path) -> dict:
+@PB.read_scope()
+def trace(pim: Any, store_uri: str, run_dir: Path, *, source: Any = None) -> dict:
     """Provenance of every epic of the executing mount: close → guard seal → hook invocation run →
     accepted attempts → checked evidence file (digest re-hashed). Read-only; works on
     ``offline:`` exports and on live (restored) stores alike."""
@@ -761,7 +762,7 @@ def trace(pim: Any, store_uri: str, run_dir: Path) -> dict:
 
     def h(ns: str | None) -> Any:
         if ns not in handles:
-            handles[ns] = _ns_handle(pim, store_uri, ns, plan_dir)
+            handles[ns] = G.pim_handle(pim, store_uri, ns, plan_dir, source=source)
         return handles[ns]
 
     try:
@@ -873,8 +874,8 @@ def restore(run_dir: Path, dest: Path, pim: Any) -> dict:
         store.mkdir()  # pim creates the store file, not its directory
     plan = G.PlanDir(run_dir.parents[1])
     imp = _transfer(pim, "fork", run_dir / GRAPH_FILE, backend, store, plan.name)
-    with G.open_store(pim, plan, store, backend=backend):
-        traced = trace(pim, b.uri(store), run_dir)
+    with G.open_store(pim, plan, store, backend=backend) as source:
+        traced = trace(pim, b.uri(store), run_dir, source=source)
     return {"result": "ok", "store": str(store), "backend": backend, "import": imp, "provenance": traced}
 
 

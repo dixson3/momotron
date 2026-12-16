@@ -20,6 +20,7 @@ import pytest
 from momotron_lib import graph_execute as X
 from momotron_lib import graph_layout as G
 from momotron_lib import graph_policy as Y
+from momotron_lib import pim_backend as PB
 from momotron_lib.errors import MomoError
 from test_graph_layout import ENTRY, _env, no_leaked_owners  # noqa: F401 - owner hygiene
 from test_graph_policy import policy, rule
@@ -558,9 +559,14 @@ def test_execute_prompts_the_controller_session_which_alone_dispatches_the_worke
 def test_a_decision_gate_through_the_controller_session(setup, workspace, tmp_path, fake_acpx):
     pl = setup(pol={**policy(EPIC_ADR, DOCS_MAY), "gates": [GATE]})
     ws = ("--workspace", workspace)
+    before = X.state_digest(pl)
+    assert X.observe(pl)["interventions"] == []
     code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--wait")
     assert code == 11 and out["result"] == "blocked-human", out
     first = out["receipt"]
+    assert json.loads(Path(first["packet"]).read_text())["state_sha256"] == before
+    assert out["observe"]["interventions"][0]["owner"] == "t2"
+    assert out["observe"]["graph"]["e1"]["closed"]
     # no observer was running; a new observer process reads the persisted question
     code, seen = _x(tmp_path, pl, fake_acpx, "observe")
     assert code == 11 and seen["controller"]["state"] == "stopped"
@@ -827,70 +833,168 @@ def test_an_unknown_write_outcome_on_edn_is_reported_and_settled_by_the_next_run
     assert all(len(v) == 1 for v in by_occurrence.values()), by_occurrence
 
 
-# ------------------------------------------------------------- the cost of a step, per backend
+# ---------------------------------------------------------- EDN read sessions and step cost
 
 
-def _count_pim_calls(monkeypatch, pim) -> list[str]:
-    """Record every call Momotron makes on a pim handle (calls a pim method makes on itself are
-    part of that call)."""
-    calls: list[str] = []
-    depth = [0]
+def test_a_read_view_refreshes_after_a_write_and_on_the_next_verb(setup, workspace):
+    pl = setup(backend="edn")
+    with PB.read_scope():
+        assert pl.interventions() == []
+        opened = pl.raise_request(
+            "test",
+            hook="test",
+            generation=1,
+            reason="test",
+            subject="test",
+            options=["approve"],
+            title="Test",
+        )
+        assert [i["request_id"] for i in pl.interventions()] == [opened["request_id"]]
+        with G.open_run_store(pl.pim, pl.run) as other_store, ThreadPoolExecutor(max_workers=1) as pool:
+            other = X.P.Planner(pl.run, pl.pim, other_store)
+            written = pool.submit(
+                other.raise_request,
+                "other",
+                hook="test",
+                generation=1,
+                reason="test",
+                subject="test",
+                options=["approve"],
+                title="Other handle",
+            ).result(timeout=30)
+        known = {opened["request_id"], written["request_id"]}
+        assert {i["request_id"] for i in pl.interventions()} == known
+    assert {i["request_id"] for i in X.observe(pl)["interventions"]} == known
 
-    def counted(name, fn):
-        def call(self, *args, **kwargs):
-            if depth[0] == 0:
-                calls.append(name)
-            depth[0] += 1
-            try:
-                return fn(self, *args, **kwargs)
-            finally:
-                depth[0] -= 1
-
-        return call
-
-    for name, fn in vars(pim.Pim).items():
-        if callable(fn) and not name.startswith("_"):
-            monkeypatch.setattr(pim.Pim, name, counted(name, fn))
-    return calls
+    # A raw PIM handle represents a writer outside the Momotron scope and its invalidation counter.
+    raw = pl.pim.Pim(pl.store.store_uri, pl.pns, cwd=pl.run.plan.path)
+    raw.node_create(
+        {
+            "kind": "task",
+            "label": [X.P.INTERVENTION_LABEL],
+            "prop": ['title="Another"', 'request_id="another"', 'request_status="open"', "generation=1"],
+        }
+    )
+    assert {i["request_id"] for i in X.observe(pl)["interventions"]} == known | {"another"}
 
 
-@pytest.mark.parametrize("backend", ["edn", "ladybug"])
-def test_the_cost_of_a_step_on_a_completed_run_is_measured(setup, workspace, monkeypatch, backend):
-    """Every call on an EDN store reads and folds the whole file, so the cost of a step is the
-    number of pim calls times the cost of one. Recorded as evidence; docs/graph-runtime.md
-    quotes it."""
-    import time
+def test_dispatch_rechecks_attempt_identity_after_waiting_on_a_worker(setup, workspace, tmp_path):
+    pl = setup(backend="edn")
+    ctl = X.Controller(pl, workspace, None)
+    decision = ctl.controller_step()["decision"]
+    attempt = decision["attempt"]
+    site = Path(pl.pim.__file__).resolve().parents[1]
 
+    def worker(packet):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import pim, sys\n"
+                    "uri, ns, occurrence, attempt, actor = sys.argv[1:]\n"
+                    "h = pim.Pim(uri, ns, actor=actor)\n"
+                    "h.run_fail(occurrence, attempt=attempt, reason='worker lost', by=actor)\n"
+                    "h.run('run', {'op': 'claim', 'target': occurrence}, by=actor)\n"
+                ),
+                pl.store.store_uri,
+                packet["namespace"],
+                packet["occurrence"],
+                attempt,
+                packet["actor"],
+            ],
+            env={**_env(tmp_path, site), "PYTHONPATH": str(site)},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode == 0, result.stderr
+        return Worker()(packet)
+
+    ctl.worker = worker
+    with pytest.raises(MomoError) as ei:
+        ctl.dispatch(attempt)
+    assert ei.value.code == "stale-attempt"  # Momotron checks before persisting or sending the result.
+    assert not Path(decision["packet"]).with_name("pending.json").exists()
+
+
+def test_opening_a_read_session_retries_busy_and_maps_store_errors(setup, monkeypatch):
+    pl = setup(backend="edn")
+    monkeypatch.setenv("MOMOTRON_STORE_BUSY_BUDGET_MS", "400")
+    monkeypatch.setattr(PB, "PIM_LOCK_WAIT_MS", 100)
+    calls = []
+    real = pl.pim.Pim.read_session
+
+    def capture(self, *, lock_timeout_ms):
+        calls.append(lock_timeout_ms)
+        if len(calls) == 1:
+            raise pl.pim.PimError("db_busy", "locked")
+        if len(calls) == 3:
+            raise pl.pim.PimError("wal_error", "bad digest")
+        return real(self, lock_timeout_ms=lock_timeout_ms)
+
+    monkeypatch.setattr(pl.pim.Pim, "read_session", capture)
+    assert X.observe(pl)["result"] == "ok" and calls == [100, 100]
+    with pytest.raises(MomoError) as ei:
+        X.observe(pl)
+    assert ei.value.code == "store-defective" and ei.value.detail["pim"]["op"] == "read-session"
+
+
+@pytest.mark.parametrize("tasks", [2, 6])
+def test_the_cost_of_a_step_counts_physical_loads_and_session_queries(
+    setup, workspace, monkeypatch, capfd, tasks
+):
     from conftest import record_evidence
 
-    pl = setup(backend=backend)
-    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
-    store = pl.run.store_dir
-    calls = _count_pim_calls(monkeypatch, pl.pim)
+    issues = "\n".join(f'(issue t{i} {{:title "Task {i}"}})' for i in range(tasks))
+    plan = f'(pim {{:format :pim/document :version 1 :role :definition :id "cost"}} (namespace work {{:app issue}} {issues}))'
+    pl = setup(text=plan, pol=policy(), backend="edn")
+    ctl = X.Controller(pl, workspace, None)
+    queries = []
+    physical = ("pim-edn-load live", "pim-edn-load capture")
+    query = pl.pim.ReadSession._query
 
-    def timed(fn) -> tuple[float, int, Any]:
-        n, began = len(calls), time.perf_counter()
-        out = fn()
-        return round(time.perf_counter() - began, 4), len(calls) - n, out
+    def counted(session, name, *args, **kwargs):
+        queries.append(name)
+        return query(session, name, *args, **kwargs)
 
-    step_s, step_calls, out = timed(lambda: X.Controller(pl, workspace, Worker()).controller_step())
-    assert out["result"] == "completed", out
-    observe_s, observe_calls, seen = timed(lambda: X.observe(pl))
-    assert all(o["closed"] for o in seen["owners"].values()) if isinstance(seen.get("owners"), dict) else seen
-    call_s, _, _ = timed(lambda: pl._h(pl.run.meta["plan"]["namespace"]).node_list())
-    evidence = {
-        "backend": backend,
-        "store_bytes": sum(f.stat().st_size for f in store.rglob("*") if f.is_file()),
-        "commands": None,
-        "controller_step_s": step_s,
-        "controller_step_pim_calls": step_calls,
-        "observe_s": observe_s,
-        "observe_pim_calls": observe_calls,
-        "one_node_list_s": call_s,
-    }
-    if backend == "edn":
-        text = (store / "store.edn").read_text()
-        evidence["commands"] = sum(1 for line in text.splitlines() if line.startswith("(command "))
-        assert evidence["commands"] > 0
-    record_evidence(f"step-cost-{backend}", evidence)
-    assert step_calls > 0 and observe_calls > 0
+    monkeypatch.setattr(pl.pim.ReadSession, "_query", counted)
+
+    def count(fn):
+        capfd.readouterr()
+        queries.clear()
+        with monkeypatch.context() as local:
+            local.setenv("PIM_EDN_LOAD_TRACE", "1")
+            out = fn()
+        loads = [line for line in capfd.readouterr().err.splitlines() if line in physical]
+        return len(loads), len(queries), out
+
+    before = pl.store.store_identity()["seq"]
+    first_loads, first_queries, first = count(ctl.controller_step)
+    writes = pl.store.store_identity()["seq"] - before
+    assert first["decision"]["action"] == "dispatch" and writes > 0 and first_queries > 0
+    # Allow setup and checked per-call reads, plus store reads/reloads for each committed command.
+    assert first_loads <= 6 + 4 * writes, (first_loads, writes)
+    ctl.worker = Worker()
+    assert ctl.run_loop()["result"] == "completed"
+
+    # A fresh planner shares the open store but starts with no cached namespace handles.
+    fresh = X.P.Planner(pl.run, pl.pim, pl.store)
+    step_loads, step_queries, done = count(X.Controller(fresh, workspace, None).controller_step)
+    observe_loads, observe_queries, view = count(lambda: X.observe(fresh))
+    assert done["result"] == "completed" and all(o["closed"] for o in view["graph"].values())
+    assert step_loads == observe_loads == 1  # same exact count and upper bound for two and six tasks
+    assert step_queries > observe_queries > 0
+    record_evidence(
+        f"step-cost-edn-{tasks}-tasks",
+        {
+            "tasks": tasks,
+            "first_step_loads": first_loads,
+            "first_step_writes": writes,
+            "first_step_queries": first_queries,
+            "completed_step_loads": step_loads,
+            "completed_step_queries": step_queries,
+            "observe_loads": observe_loads,
+            "observe_queries": observe_queries,
+        },
+    )

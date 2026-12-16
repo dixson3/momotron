@@ -274,6 +274,7 @@ class Dispatcher:
                 namespace,
                 actor="momotron",
                 cwd=self.run.plan.path,
+                source=self.store,
             )
         return self._handles[namespace]
 
@@ -504,6 +505,7 @@ class Dispatcher:
         env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONPATH")}
         cmd = ["uv", "run", "--no-project", "--quiet", "--offline", "--script", str(call.script), *argv]
         t0 = time.monotonic()
+        PB.discard_read_view()
         try:
             p = subprocess.run(
                 cmd, cwd=self.workspace, capture_output=True, timeout=call.limits["timeout"], env=env
