@@ -43,6 +43,8 @@ Completion hooks come from `.momotron/policy.json` and the plan's `:hooks` selec
 
 After completion, `graph publish <plan> --workspace <checkout>` records the run. `graph inspect <run-dir>` traces the record offline. Publishing an unfinished run with `--terminal exception` requires an operator decision. Publish reports `drift`: declared files that changed in the workspace since they were accepted. Relay a non-empty list to the operator; `--refuse-drift` makes publish fail on it instead and is the operator's choice.
 
+Stage and commit the published record from `.momotron/plans/<plan>/runs/<run-id>/`. The rules written by `momotron init` exclude the live store, controller lease, partial export, locks and temporary files.
+
 ## Render and review
 
 `render <plan>` writes `plan.html`. `serve <plan>` runs the loopback review server so each comment save persists to that page. `feedback import <plan>` snapshots comments and their rendered revision under `reviews/`.

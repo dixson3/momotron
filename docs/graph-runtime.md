@@ -33,18 +33,68 @@ and `resume` as `problem: process-not-pinned` with the hint `momotron graph reru
 
 ## Layout
 
-```text
-<project>/.momotron/plans/<plan>/
-  plan.edn                   current issue-app definition; edit it while planning
-  revisions/<digest>.edn     every validated revision, named by its pim semantic sha256
-  runs/<run-id>/             <run-id> is <UTC date>-<NN>, e.g. 20261122-01
-    run.json                 run record, written last (a run without it is never reopened)
-    inputs/                  plan.edn, processes/<id>/ (roles, scripts), tools/, guidance/, manifest.json
-    store/                   the run's single store: store.edn and its lock (edn:runs/<run-id>/store/store.edn),
-                             or a Ladybug store directory (ladybug:runs/<run-id>/store)
-    attempts/<attempt-id>/   packet.json, attempt.json, stdout/stderr, ack.json (see Steps)
-    artifacts/               reserved for execution
-```
+`momotron init` manages the ignore block in `.momotron/.gitignore`. For a project initialized
+with an earlier release, run `momotron init` again. `plan start`, `graph start` and `graph rerun`
+warn in Git work trees until the block is current. Momotron writes the rules. You stage and
+commit the files yourself. Init reports `gitignore-malformed` for mismatched or repeated markers
+and `gitignore-unreadable` for a symlink, directory, unreadable file or invalid UTF-8. Either
+error leaves the project's files untouched.
+
+| Project or plan path | Track in Git | Purpose |
+| :-- | :-- | :-- |
+| `.momotron/.gitignore` | Yes | Shares the archive rules with other checkouts. |
+| `.momotron/config.json`, `.momotron/policy.json`, `.momotron/processes/` | Yes | Project settings, project policy and any project-local process definitions. |
+| `.momotron/cache/` | Ignored | Reusable local files. |
+| `.momotron/plans/<plan>/plan.edn` | Yes | Current plan definition. |
+| `revisions/` | Yes | Validated definitions and review notes. |
+| `plan.html`, `reviews/` | Yes, when present | Rendered review page and imported feedback. |
+| `runs/<run-id>/` | After publish | Published run record. Run IDs have the form `<UTC date>-<NN>`, for example `20261122-01`. |
+| Locks, temporary files and editor or interpreter caches in the plan directory | Ignored | Local coordination and generated data. |
+
+Under `runs/<run-id>/`, track the published record as one unit. Keep the bytes of its tracked
+entries fixed after publication. Git line-ending conversion can change the bytes a clone gets
+and cause `digest-mismatch`. If
+attributes such as `text=auto` or settings such as `core.autocrlf` would convert archive files,
+use a Git attribute such as `plans/*/runs/** -text` in `.momotron/.gitattributes` before staging
+an archive for the first time. Check that a clone verifies.
+
+| Run entry | Track in Git | Can change after publish? | What deletion removes |
+| :-- | :-- | :-- | :-- |
+| `run.json` | Yes | No | Run registration, store reference and input metadata. Directory discovery no longer recognizes this run. |
+| `inputs/` | Yes | No | Pinned plan, processes, tools, revisions and guidance. Verification and replay depend on the pinned inputs. |
+| `attempts/` | Yes | No | Packets, results, logs and acknowledgement history. Verification loses the indexed files. |
+| `artifacts/` | Yes | No | The artifact index, policy evidence and workspace snapshots. Verification loses the index and the indexed files in this directory. |
+| `sessions/` | Yes, when present | Session commands can update receipts | Session receipts and prompt history. Verification loses the indexed receipts and history. |
+| `controller/` | Yes, when present | Later turns can add files | Controller prompt packets and receipts that identify each controller turn. |
+| `evidence/` | Yes, when present | Depends on the worker | Evidence files the worker placed in the run. Verification loses any indexed evidence. |
+| `graph.edn` | Yes | No | Export of the run's graph and journal. Without it, verification and restore fail. |
+| `archive.json` | Yes | No | Export metadata and recorded graph head. Verification requires it. |
+| `result.edn` | Yes | No | Terminal outcome and digests for the export and artifact index. Verification and restore treat its absence as an unpublished run. |
+| `store/` | Ignored | Yes | Live graph and journal and, for Ladybug, the native graph and owner state. |
+| `controller.json` | Ignored | Yes | Controller lease and heartbeat state. |
+| `graph.partial.edn` | Ignored | Yes | Temporary export used during publication. |
+| Locks, temporary files and editor or interpreter caches | Ignored | Yes | Local coordination or intermediate data. A live lock protects active work and should stay in place during that work. |
+
+After publish, deleting `store/` leaves the run verifiable and restorable. Live `status`,
+`resume` and `graph observe` require the store. Before publish, `store/` is the only copy of the
+run's graph, and `graph verify` and `graph restore` refuse with `archive-unpublished`.
+Removing `run.json` makes `plan start` allocate a new run in a new directory if the plan has no
+other recognized run. A clone that contains an unpublished run's `run.json` lacks the store.
+`plan start` and resume fail with `store-missing`, while `graph start` refuses with `run-exists`.
+Use `graph rerun` to create a fresh run and store. Commit a run after publish, when Momotron
+has redacted credentials in worker output.
+
+The managed block re-includes run contents so root rules such as `dist/` and `*.log` usually
+leave snapshots and logs trackable. Git cannot re-include files below an excluded parent, such
+as a `runs/` directory ignored by a root rule. The run-creating verbs warn when Git ignores
+the run directory. Publish can still succeed without applying Git's rules to individual files.
+Narrow the parent rule or force-add the record files after publication.
+A `.gitignore` copied into a snapshot is itself an ignore file and takes precedence over the
+managed block for paths below it. If Git ignores a declared artifact because of that copy or
+a machine-local pattern in the block, publish refuses with `evidence-ignored`. Force-add the
+file with `git add -f`, or add a negation after the end marker when the managed block supplies
+the matching rule. Put your own rules for run contents after that marker so they take
+precedence and survive `momotron init`.
 
 Relative `file:`, `edn:` and `ladybug:` DSNs resolve against the plan directory, never the
 current directory, and `run.json` records them relative, so the plan directory carries its own
@@ -102,8 +152,8 @@ refused the submission; after any other error the submission stays pending.
 
 - Advisory file locks are unreliable on network filesystems. Keep the plan directory on a local
   disk.
-- `store.edn.lock` stays in the store directory and is never deleted. The repository's
-  `.gitignore` excludes it.
+- `store.edn.lock` stays in the store directory. The managed block in `.momotron/.gitignore`
+  excludes it.
 - A copied store keeps its identity, the `:id` in the header of `store.edn`. `graph restore`
   creates a fork with a new identity.
 - Every PIM call reads the whole file. See [step cost](#step-cost-by-store-backend).
@@ -585,7 +635,7 @@ The rules are checked in this order, and the first that applies decides:
 
 | Rule | Leaves out |
 | :-- | :-- |
-| `cache` | A file that is not a named file and has a path component `.clj-kondo`, `.lsp`, `__pycache__` or `.DS_Store`, or whose name ends in `.pyc`, is `.intervention-answer.lock`, or is an atomic-write temporary (`.<name>.<random>.tmp`). |
+| `cache` | A file other than a named file that matches the managed block's machine-local patterns. These cover the `.clj-kondo/`, `.lsp/` and `__pycache__/` directories, `.DS_Store`, `*.pyc`, lock names matching `*.edn.lock` or `.*.lock`, Momotron's `.*.tmp` files and PIM's `.*.tmp-*` and `.*.fmt-tmp-*` files. |
 | `unpinned-input` | A file under `inputs/` that is not a record file, for example an editor cache or a note saved there. |
 | `git-ignored` | A file Git reports as ignored. A file Git already tracks is never reported and stays listed. |
 
@@ -603,10 +653,11 @@ A record file that Git ignores is not dropped, because a clone would then lack a
 record depends on. Publish refuses with `evidence-ignored` before the index is written and
 before anything is exported. The error lists each such file with the pattern and the ignore
 file and line that match it. This includes the files publish writes later (`graph.edn`,
-`result.edn`, `archive.json`, the index) and a snapshot copy whose path matches a pattern
-written for the workspace, such as `build/`. The remedies are to change the ignore rule or to
-track the file with `git add -f`, then publish again. A file that is not a record file, such
-as one under `evidence/`, is left out and reported, not refused.
+`result.edn`, `archive.json`, the index) and a snapshot copy hidden by an ignore rule, for
+example `build/` in a copied `.gitignore`. Change the rule or track the file with `git add -f`,
+then publish again. For a rule inside the managed block, put an exception after the end marker
+so the next `momotron init` preserves it. Publish reports an ignored file outside the record,
+such as one under `evidence/`, and leaves it out.
 
 The index records what happened under two keys, added to schema `momotron-artifact-index/1`:
 `exclusion` (`rules`, the rules applied, and `git`, one of `consulted`, `no-git`,

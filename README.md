@@ -36,6 +36,8 @@ The HTML review page includes nodes, dependencies and run history. The loopback 
 
 A `format` key in `.momotron/policy.json` names formatters that run on a worker's declared files before their digests are accepted. `graph publish` reports declared files that changed afterwards as `drift`.
 
+After publish, commit the run directory under `.momotron/plans/<plan>/runs/` with the tracked files listed in the [run layout](docs/graph-runtime.md#layout). The rules written by `momotron init` exclude the live store, controller lease, partial export, locks and temporary files.
+
 ## Development
 
 Use `uv sync` and `uv run pytest`. PIM-backed tests require an installed binding. See the [graph runtime guide](docs/graph-runtime.md) for CLI details and the [architecture decisions](docs/architecture.md) for the runtime contract.
