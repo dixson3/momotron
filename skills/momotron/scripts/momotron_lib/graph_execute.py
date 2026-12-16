@@ -44,6 +44,7 @@ from __future__ import annotations
 import contextlib
 import datetime as _dt
 import fcntl
+import fnmatch
 import hashlib
 import json
 import os
@@ -68,6 +69,7 @@ from . import sessions as S
 from .errors import MomoError
 
 WORK_HOOK = "work"
+FORMAT_OUTPUT_LINES = 5  # lines of a failing formatter's output quoted in the failure reason
 WORK_PROCESS = "plan-task"
 GATE_HOOK, EXHAUSTED_HOOK = "decision", "exhausted"
 EXEC_HOOKS = (GATE_HOOK, EXHAUSTED_HOOK)
@@ -414,27 +416,92 @@ class Driver:
             self.deliver(attempt, packet, self.owner)
 
 
-def _outcome(pl: P.Planner, packet: dict, reply: Any) -> T.Outcome:
+def format_artifacts(pl: P.Planner, ws: Path, rels: list[str]) -> list[dict]:
+    """Run the formatters of the plan project's policy (``format`` key) on declared artifacts,
+    before their digests are taken. Each entry runs once, in the workspace, on the artifacts its
+    patterns match by file name; files under ``.momotron/`` are plan data and are never passed.
+    Returns one record per entry that ran. A formatter that cannot be started or times out is a
+    configuration problem: ``formatter-unavailable`` is raised and nothing has been persisted."""
+    doc, source = Y.Policy(pl).load()
+    records = []
+    for i, entry in enumerate(doc.get("format") or []):
+        files = [
+            rel
+            for rel in rels
+            if Path(rel).parts[:1] != (".momotron",)
+            and any(fnmatch.fnmatchcase(Path(rel).name, pat) for pat in entry["match"])
+        ]
+        if not files:
+            continue
+        before = {rel: T.sha256_file(ws / rel) for rel in files}
+        argv = [*entry["command"], *files]
+        try:
+            proc = subprocess.run(
+                argv,
+                cwd=str(ws),
+                capture_output=True,
+                text=True,
+                timeout=entry.get("timeout", Y.FORMAT_TIMEOUT),
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise MomoError(
+                "formatter-unavailable",
+                f"the formatter format[{i}] of {source['source']} could not be run ({exc}). Nothing was "
+                "accepted; fix the policy or install the formatter and send the same reply again.",
+                entry=i,
+                command=entry["command"],
+            ) from exc
+        output = (proc.stdout + proc.stderr).strip().splitlines()
+        records.append(
+            {
+                "entry": i,
+                "command": entry["command"],
+                "files": files,
+                "exit": proc.returncode,
+                "changed": [
+                    rel for rel in files if not (ws / rel).is_file() or T.sha256_file(ws / rel) != before[rel]
+                ],
+                "policy_sha256": source["sha256"],
+                **({"output": output[:FORMAT_OUTPUT_LINES]} if proc.returncode else {}),
+            }
+        )
+    return records
+
+
+def _outcome(pl: P.Planner, packet: dict, reply: Any, *, formatting: bool = False) -> T.Outcome:
     """Validate a worker reply; declared artifacts must exist inside the workspace and are
-    recorded with their sha256 in the result (part of its digest)."""
+    recorded with their sha256 in the result (part of its digest). With ``formatting`` (the
+    first acceptance of an attempt) the configured formatters run before the digests are taken,
+    so the accepted digest is of the formatted bytes."""
     d = pl._disp(packet.get("actor") or WORKER, Path(packet.get("workspace") or pl.run.path))
     oc = d.agent_outcome(packet, reply)
     if oc.kind == "complete" and isinstance((oc.outputs or {}).get("artifacts"), list):
         ws = Path(packet["workspace"]).resolve()
-        digests, missing = {}, []
-        for rel in (oc.outputs or {})["artifacts"]:
-            f = (ws / str(rel)).resolve()
-            if not f.is_relative_to(ws) or not f.is_file():
-                missing.append(str(rel))
-            else:
-                digests[str(rel)] = T.sha256_file(f)
-        if missing:
+        rels = [str(rel) for rel in (oc.outputs or {})["artifacts"]]
+        missing = [
+            rel for rel in rels if not (ws / rel).resolve().is_relative_to(ws) or not (ws / rel).is_file()
+        ]
+        ran = format_artifacts(pl, ws, rels) if formatting and not missing else []
+        failed = [r for r in ran if r["exit"]]
+        fmt = {"format": ran} if ran else {}
+        if not failed:  # a formatter may have removed a file
+            missing = [rel for rel in rels if not (ws / rel).is_file()] if ran else missing
+        if missing or failed:
             ev = oc.evidence
-            oc = T.Outcome("fail", reason=f"artifacts missing or outside the workspace: {missing}")
-            oc.evidence = {**ev, "kind": "fail", "reason": oc.reason, "result_sha256": oc.digest}
+            if failed:
+                r = failed[0]
+                reason = (
+                    f"the formatter {' '.join(r['command'])} exited {r['exit']} on {r['files']}: "
+                    + " | ".join(r["output"])
+                )
+            else:
+                reason = f"artifacts missing or outside the workspace: {missing}"
+            oc = T.Outcome("fail", reason=reason)
+            oc.evidence = {**ev, **fmt, "kind": "fail", "reason": oc.reason, "result_sha256": oc.digest}
         else:
+            digests = {rel: T.sha256_file((ws / rel).resolve()) for rel in rels}
             oc.result = {**(oc.result or {}), "artifacts": digests}
-            oc.evidence = {**oc.evidence, "artifacts": digests, "result_sha256": oc.digest}
+            oc.evidence = {**oc.evidence, **fmt, "artifacts": digests, "result_sha256": oc.digest}
     return oc
 
 
@@ -455,8 +522,17 @@ def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | No
     ids = [a["attempt"] for a in occ.get("attempts") or []]
     if attempt not in ids:
         raise MomoError("unknown-attempt", f"{occ['element']} has no attempt {attempt}", attempt=attempt)
-    oc = _outcome(pl, packet, reply)
     pending = _read(adir / "pending.json")
+    # formatters run once, when a reply can still be accepted: not for a replay of an accepted
+    # attempt and not for a reply to a superseded one
+    oc = _outcome(pl, packet, reply, formatting=not pending and ids[-1] == attempt)
+    if pending and pending["result_sha256"] != oc.digest:
+        accepted = _read(adir / "attempt.json") or {}
+        if pending.get("kind") == "fail" and any(r.get("exit") for r in accepted.get("format") or []):
+            # the attempt failed on its formatter: the same reply replays that recorded failure
+            if _read(adir / "result.json") == reply:
+                oc = T.Outcome("fail", reason=accepted["reason"])
+                oc.evidence = accepted
     if pending and pending["result_sha256"] != oc.digest:
         # never overwrite the persisted result: let pim refuse (or replay) the different one
         return _send(pl, {**_pending(packet, attempt, oc, d.claimant), "probe": True}, persist_ack=False)

@@ -1,0 +1,11 @@
+{
+  "schema": "momotron-policy/1",
+  "rules": [],
+  "gates": [],
+  "format": [
+    {
+      "match": ["*.py"],
+      "command": ["uv", "run", "--quiet", "ruff", "format", "--force-exclude"]
+    }
+  ]
+}

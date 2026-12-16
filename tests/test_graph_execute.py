@@ -6,6 +6,7 @@ fake acpx executable on PATH."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -17,6 +18,7 @@ from typing import Any
 import pytest
 from momotron_lib import graph_execute as X
 from momotron_lib import graph_layout as G
+from momotron_lib import graph_policy as Y
 from momotron_lib.errors import MomoError
 from test_graph_layout import ENTRY, _env, no_leaked_owners  # noqa: F401 - owner hygiene
 from test_graph_policy import policy, rule
@@ -274,6 +276,170 @@ def test_a_duplicate_worker_reply_is_one_accepted_result(setup, workspace):
     with pytest.raises(MomoError) as ei:
         X.accept_reply(pl, "0" * 64, reply)
     assert ei.value.code == "unknown-attempt"
+
+
+# ------------------------------------------------------------ formatting before the digest
+
+FORMATTER = """
+import sys
+from pathlib import Path
+
+log = Path(sys.argv[1])
+for name in sys.argv[2:]:
+    f = Path(name)
+    text = f.read_text()
+    if "BAD" in text:
+        print(f"cannot format {name}: syntax error", file=sys.stderr)
+        sys.exit(3)
+    with log.open("a") as out:
+        out.write(name + chr(10))
+    f.write_text(text.upper())
+"""
+
+
+def _format_policy(tmp_path, *, command=None, match=("*.txt",), **entry) -> dict:
+    script = tmp_path / "formatter.py"
+    script.write_text(FORMATTER)
+    command = command or [sys.executable, str(script), str(tmp_path / "formatter.log")]
+    return {**policy(DOCS_MAY), "format": [{"match": list(match), "command": command, **entry}]}
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def test_declared_artifacts_are_formatted_before_their_digest_is_accepted(setup, workspace, tmp_path):
+    pol = _format_policy(tmp_path)
+    pl = setup(pol=pol)
+    replies = {}
+
+    def worker(packet):
+        reply: dict[str, Any] = Worker()(packet)
+        if packet["owner"] == "t1" and not packet.get("hook"):
+            ws = Path(packet["workspace"])
+            (ws / ".momotron").mkdir(exist_ok=True)
+            (ws / ".momotron" / "plan-data.txt").write_text("plan data\n")
+            (ws / "t1.md").write_text("notes\n")
+            reply["outputs"]["artifacts"] += [".momotron/plan-data.txt", "t1.md"]
+        replies[packet["owner"]] = (packet["attempt"], reply)
+        return reply
+
+    assert X.Controller(pl, workspace, worker).run_loop()["result"] == "completed"
+    attempt, reply = replies["t1"]
+    adir = pl.run.path / "attempts" / attempt
+    written, formatted = b"Write the engine\n", b"WRITE THE ENGINE\n"
+    assert (workspace / "t1.txt").read_bytes() == formatted
+    accepted = json.loads((adir / "pending.json").read_text())["result"]["artifacts"]
+    assert accepted["t1.txt"] == _sha(formatted) != _sha(written)  # the digest is of the formatted bytes
+    # plan data and files no pattern matches are never passed to a formatter
+    assert (workspace / ".momotron" / "plan-data.txt").read_text() == "plan data\n"
+    assert accepted[".momotron/plan-data.txt"] == _sha(b"plan data\n") and accepted["t1.md"] == _sha(
+        b"notes\n"
+    )
+    (record,) = json.loads((adir / "attempt.json").read_text())["format"]
+    policy_file = pl.run.plan.path.parents[2] / ".momotron" / "policy.json"
+    assert record == {
+        "entry": 0,
+        "command": pol["format"][0]["command"],
+        "files": ["t1.txt"],
+        "exit": 0,
+        "changed": ["t1.txt"],
+        "policy_sha256": _sha(policy_file.read_bytes()),
+    }
+    # only the attempt's own evidence names the formatter: the journal holds the result alone
+    assert "formatter.py" not in (adir / "pending.json").read_text()
+    # the formatter is idempotent, and a repeated reply does not run it again
+    runs = (tmp_path / "formatter.log").read_text().splitlines()
+    assert runs.count("t1.txt") == 1
+    again = X.accept_reply(pl, attempt, json.loads(json.dumps(reply)))
+    assert again["replayed"] is True
+    assert (tmp_path / "formatter.log").read_text().splitlines() == runs
+    subprocess.run([*pol["format"][0]["command"], "t1.txt"], cwd=workspace, check=True)
+    assert (workspace / "t1.txt").read_bytes() == formatted
+    one_result_per_attempt(X.Controller(pl, workspace, worker))
+
+
+def test_a_failing_formatter_fails_the_attempt_and_the_worker_is_asked_again(setup, workspace, tmp_path):
+    pl = setup(pol=_format_policy(tmp_path))
+    tries = []
+
+    def worker(packet):
+        reply = Worker()(packet)
+        if packet["owner"] == "t1" and not packet.get("hook"):
+            tries.append((packet["attempt"], reply))
+            if len(tries) == 1:
+                (Path(packet["workspace"]) / "t1.txt").write_text("BAD engine\n")
+        return reply
+
+    ctl = X.Controller(pl, workspace, worker)
+    assert ctl.run_loop()["result"] == "completed"
+    t1 = [a for a in one_result_per_attempt(ctl) if a["owner"] == "t1" and a["hook"] == "work"]
+    assert [a["status"] for a in t1] == ["failed", "succeeded"]
+    assert "exited 3" in t1[0]["reason"] and "cannot format t1.txt: syntax error" in t1[0]["reason"]
+    first, reply = tries[0]
+    evidence = json.loads((pl.run.path / "attempts" / first / "attempt.json").read_text())
+    assert evidence["kind"] == "fail" and evidence["format"][0]["exit"] == 3
+    assert evidence["format"][0]["changed"] == []
+    # a late repeat of the superseded reply does not run the formatter again: it carries the
+    # recorded failure, which pim refuses as stale
+    runs = (tmp_path / "formatter.log").read_text()
+    with pytest.raises(MomoError) as ei:
+        X.accept_reply(pl, first, json.loads(json.dumps(reply)))
+    assert ei.value.code == "pim-stale-attempt"
+    assert (tmp_path / "formatter.log").read_text() == runs
+
+
+def test_a_formatter_that_cannot_run_is_reported_before_anything_is_accepted(setup, workspace, tmp_path):
+    good = _format_policy(tmp_path)
+    pl = setup(pol=_format_policy(tmp_path, command=[str(tmp_path / "no-such-formatter")]))
+    policy_file = pl.run.plan.path.parents[2] / ".momotron" / "policy.json"
+    seen = []
+
+    def worker(packet):
+        seen.append((packet["attempt"], Worker()(packet)))
+        return seen[-1][1]
+
+    with pytest.raises(MomoError) as ei:
+        X.Controller(pl, workspace, worker).run_loop()
+    assert ei.value.code == "formatter-unavailable" and ei.value.detail["entry"] == 0
+    attempt, reply = seen[-1]
+    adir = pl.run.path / "attempts" / attempt
+    assert not (adir / "attempt.json").exists() and not (adir / "pending.json").exists()
+    assert (workspace / "t1.txt").read_text() == "Write the engine\n"
+    # a formatter that runs past its timeout is the same configuration problem
+    slow = [sys.executable, "-c", "import time; time.sleep(5)"]
+    policy_file.write_text(json.dumps(_format_policy(tmp_path, command=slow, timeout=0.2)))
+    with pytest.raises(MomoError) as ei:
+        X.accept_reply(pl, attempt, reply)
+    assert ei.value.code == "formatter-unavailable"
+    assert not (adir / "pending.json").exists()
+    # once the configuration is fixed the same reply is accepted
+    policy_file.write_text(json.dumps(good))
+    assert X.accept_reply(pl, attempt, reply)["kind"] == "complete"
+    assert (workspace / "t1.txt").read_text() == "WRITE THE ENGINE\n"
+    assert X.Controller(pl, workspace, worker).run_loop()["result"] == "completed"
+
+
+def test_a_malformed_format_entry_is_a_policy_error(setup, tmp_path):
+    assert Y.format_problems(None) == [] and Y.format_problems([]) == []
+    assert Y.format_problems({"match": ["*.py"]}) == ["format: expected a list of {match, command} entries"]
+    bad = [
+        "ruff",
+        {"match": [], "command": ["ruff"]},
+        {"match": ["*.py"], "command": "ruff format"},
+        {"match": ["*.py"], "command": ["ruff"], "timeout": 600},
+        {"match": ["*.py"], "command": ["ruff"], "cwd": "."},
+    ]
+    problems = Y.format_problems(bad)
+    assert [p.split(":")[0] for p in problems] == [
+        "format[0]", "format[1].match", "format[2].command", "format[3].timeout", "format[4]"
+    ]  # fmt: skip
+    pl = setup(pol=_format_policy(tmp_path))
+    policy_file = pl.run.plan.path.parents[2] / ".momotron" / "policy.json"
+    policy_file.write_text(json.dumps({**policy(DOCS_MAY), "format": bad}))
+    with pytest.raises(MomoError) as ei:
+        Y.Policy(pl).load()
+    assert ei.value.code == "policy-invalid" and ei.value.detail["problems"] == problems
 
 
 # ------------------------------------------------------------ CLI, acpx sessions, restarts

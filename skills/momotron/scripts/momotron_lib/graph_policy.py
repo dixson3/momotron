@@ -79,6 +79,35 @@ def _edn_str(s: str) -> str:
     return json.dumps(s, ensure_ascii=False)
 
 
+FORMAT_TIMEOUT = 30  # seconds per formatter entry; a formatter runs under the 60 s controller lease
+FORMAT_TIMEOUT_MAX = 50
+
+
+def format_problems(entries: Any) -> list[str]:
+    """Problems of the policy's ``format`` key: a list of ``{match, command[, timeout]}``."""
+    if entries is None:
+        return []
+    if not isinstance(entries, list):
+        return ["format: expected a list of {match, command} entries"]
+    problems = []
+    for i, e in enumerate(entries):
+        where = f"format[{i}]"
+        if not isinstance(e, dict):
+            problems.append(f"{where}: expected an object with match and command")
+            continue
+        for key in ("match", "command"):
+            v = e.get(key)
+            if not isinstance(v, list) or not v or not all(isinstance(x, str) and x for x in v):
+                problems.append(f"{where}.{key}: expected a non-empty list of strings")
+        t = e.get("timeout", FORMAT_TIMEOUT)
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or not 0 < t <= FORMAT_TIMEOUT_MAX:
+            problems.append(f"{where}.timeout: expected seconds above 0 and at most {FORMAT_TIMEOUT_MAX}")
+        unknown = sorted(set(e) - {"match", "command", "timeout"})
+        if unknown:
+            problems.append(f"{where}: unknown keys {unknown}")
+    return problems
+
+
 class Policy:
     """Policy resolution, sealing and hook runs of one graph run (shares the planner's handles)."""
 
@@ -118,6 +147,7 @@ class Policy:
         for i, g in enumerate(doc.get("gates") or []):
             if not g.get("id") or g.get("at", "start") not in GATE_POINTS:
                 problems.append(f"gates[{i}]: needs id and at ({', '.join(GATE_POINTS)})")
+        problems += format_problems(doc.get("format"))
         if problems:
             raise MomoError("policy-invalid", f"{f}: invalid rules", problems=problems)
         ident = G._guidance_entry(f, None)
