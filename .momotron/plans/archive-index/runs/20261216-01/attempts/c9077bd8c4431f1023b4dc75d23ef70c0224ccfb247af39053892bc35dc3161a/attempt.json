@@ -1,0 +1,76 @@
+{
+ "attempt": "c9077bd8c4431f1023b4dc75d23ef70c0224ccfb247af39053892bc35dc3161a",
+ "checks": [],
+ "element": "plan-validation#round/check",
+ "kind": "complete",
+ "occurrence": "5c6f1aaaca8d8381287bab0eb85b7a57205723bdc73ed37d723a2a535ddbe7fe",
+ "outputs": {
+  "blocking": 0,
+  "findings": 10,
+  "notes": 10,
+  "ok": true,
+  "open": 10,
+  "problems": [],
+  "route": "accept",
+  "verdict": "accept"
+ },
+ "paths": {
+  "artifacts/rounds/7f57287abe75e836/findings.json": "51268ae285ed0b01857148a6d5db50f8194f6a0f5717691bdca78f2a6b11b412"
+ },
+ "reason": null,
+ "result": {
+  "args": {
+   "findings": "artifacts/rounds/7f57287abe75e836/findings.json"
+  },
+  "checks": [],
+  "mode": "read-only",
+  "script_sha256": "122aeab2c5363f69f8389b35e5bf1379cddeac9cae85618312d7396e575f8389",
+  "tool": "findings-check",
+  "version": "1.1.0"
+ },
+ "result_sha256": "697f6dd7158d857b8fbddf37057da9be13a9c8eef416c7cea9a0bdc469a30034",
+ "schema": "momotron-graph-attempt/1",
+ "tool": {
+  "limits": {
+   "max_output_bytes": 65536,
+   "timeout": 60
+  },
+  "mode": "read-only",
+  "outputs": {
+   "blocking": 0,
+   "findings": 10,
+   "notes": 10,
+   "ok": true,
+   "open": 10,
+   "problems": [],
+   "route": "accept",
+   "verdict": "accept"
+  },
+  "runs": [
+   {
+    "argv": [
+     "--findings",
+     "artifacts/rounds/7f57287abe75e836/findings.json"
+    ],
+    "error": null,
+    "exit": 0,
+    "parsed": {
+     "blocking": 0,
+     "findings": 10,
+     "notes": 10,
+     "ok": true,
+     "open": 10,
+     "problems": [],
+     "route": "accept",
+     "verdict": "accept"
+    },
+    "seconds": 0.082,
+    "stderr": "",
+    "stderr_bytes": 0,
+    "stdout": "{\"blocking\": 0, \"findings\": 10, \"notes\": 10, \"ok\": true, \"open\": 10, \"problems\": [], \"route\": \"accept\", \"verdict\": \"accept\"}\n",
+    "stdout_bytes": 125
+   }
+  ],
+  "tool": "findings-check"
+ }
+}

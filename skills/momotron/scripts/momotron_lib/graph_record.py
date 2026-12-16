@@ -12,9 +12,14 @@ Publishing a finished run (``publish``), in this order:
    prompts, receipts, artifacts) before anything is hashed; each redaction is recorded
    (path, pattern kind, count, original sha256 — never the value). Worker artifacts that results
    reference are copied from the workspace into ``artifacts/workspace/`` at their checked digest.
-   The artifact index (``artifacts/index.json``: every file of the run directory except the live
-   store, ``graph.edn``, ``result.edn``, ``archive.json`` and the mutable lease/heartbeat file
-   ``controller.json``, with sha256) is written.
+   The artifact index (``artifacts/index.json``: the files of the run directory with sha256,
+   except the live store, ``graph.edn``, ``result.edn``, ``archive.json``, the mutable
+   lease/heartbeat file ``controller.json`` and the files three rules leave out) is written.
+   The rules, in order: ``cache`` (editor and interpreter caches and Momotron's transient files,
+   never a file the record names by path), ``unpinned-input`` (a file under ``inputs/`` the
+   manifest does not pin) and ``git-ignored``. A file the record depends on that Git ignores is
+   not dropped: publish is refused (``evidence-ignored``). The index records the rules applied
+   (``exclusion``) and each file left out (``excluded``); verification reads only listed files.
 4. **Graph.** The terminal outcome and the index digest are recorded in the graph (a
    ``momotron-result`` node in the planning namespace, once).
 5. **Export.** The full journal is exported (``pim graph export``; the binding has no export
@@ -41,6 +46,7 @@ import subprocess
 import tempfile
 import time
 import urllib.parse
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +66,133 @@ RESULT_LABEL = "momotron-result"
 CRASH_ENV = "MOMOTRON_RECORD_CRASH"  # test fault injection: after-terminal | after-export
 EXCLUDE_TOP = {"store", GRAPH_FILE, RESULT_FILE, ARCHIVE_FILE, "graph.partial.edn", X.CONTROLLER_FILE}
 EVIDENCE_DIRS = ("attempts", "controller", "sessions", "artifacts")
+# -- what the artifact index lists ------------------------------------------------------------
+# A record file is one the published record names or verification reads. A named file is a
+# record file the record identifies by path: a pinned input, or a listed snapshot copy.
+RECORD_DIRS = ("attempts", "sessions", "controller", "artifacts")
+RECORD_TOP = ("run.json", GRAPH_FILE, RESULT_FILE, ARCHIVE_FILE, INDEX_REL)
+CACHE_PARTS = frozenset({".clj-kondo", ".lsp", "__pycache__", ".DS_Store"})
+CACHE_NAMES = frozenset({".intervention-answer.lock"})
+_ATOMIC_TMP = re.compile(r"^\..+\.[^.]+\.tmp$")  # ledger.atomic_write: .<name>.<random>.tmp
+_REVISION_INPUT = re.compile(r"^inputs/revisions/[0-9a-f]{64}\.edn$")
+_GIT_ENV_DROP = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+GIT_TIMEOUT = 30
+
+
+def is_cache(rel: Path) -> bool:
+    """Rule ``cache``: editor and interpreter caches and Momotron's own transient files."""
+    return (
+        bool(CACHE_PARTS & set(rel.parts))
+        or rel.suffix == ".pyc"
+        or rel.name in CACHE_NAMES
+        or bool(_ATOMIC_TMP.match(rel.name))
+    )
+
+
+def pinned_inputs(run_dir: Path) -> set[str]:
+    """Run-relative paths of the files run start pinned under ``inputs/`` (its manifest)."""
+    try:
+        m = json.loads((run_dir / "inputs" / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise MomoError("archive-invalid", f"the inputs manifest of {run_dir} cannot be read: {e}") from e
+    out = {"inputs/manifest.json", "inputs/tools/registry.json"}
+    for key in ("plan", "planning"):
+        if (m.get(key) or {}).get("file"):
+            out.add(f"inputs/{m[key]['file']}")
+    for pid, proc in (m.get("processes") or {}).items():
+        base = proc.get("dir") or f"processes/{pid}"
+        out |= {f"inputs/{base}/{name}" for name in proc.get("files") or {}}
+    for tool in ((m.get("bundled_tools") or {}).get("tools") or {}).values():
+        if tool.get("script"):
+            out.add(f"inputs/tools/{tool['script']}")
+    for g in m.get("guidance") or []:
+        if g.get("file"):
+            out.add(f"inputs/{g['file']}")
+    return out
+
+
+def is_record_file(key: str, pinned: set[str]) -> bool:
+    return (
+        key in RECORD_TOP
+        or key in pinned
+        or bool(_REVISION_INPUT.match(key))
+        or key.split("/", 1)[0] in RECORD_DIRS
+    )
+
+
+def _git(cwd: Path, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess | None:
+    """Run git in ``cwd`` for the ignore check; None when there is no git executable. Variables
+    that point git at another repository are dropped, so the run directory's own is consulted."""
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_DROP}
+    try:
+        return subprocess.run(
+            ["git", "-C", str(cwd), *args],
+            input=stdin,
+            capture_output=True,
+            text=True,
+            timeout=GIT_TIMEOUT,
+            env=env,
+        )
+    except FileNotFoundError:
+        return None
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise MomoError("git-check-failed", f"git {args[0]} could not be run in {cwd}: {e}") from e
+
+
+def _git_failed(cwd: Path, what: str, proc: subprocess.CompletedProcess) -> MomoError:
+    return MomoError(
+        "git-check-failed",
+        f"git {what} failed in {cwd} (exit {proc.returncode}): {proc.stderr.strip() or proc.stdout.strip()}. "
+        "Nothing was published; the artifact index is not built without a definite answer from Git.",
+        exit=proc.returncode,
+    )
+
+
+def git_ignored(run_dir: Path, keys: list[str]) -> tuple[str, set[str]]:
+    """Which of the run-relative ``keys`` Git ignores, and the case that held: ``no-git`` (no
+    executable), ``not-a-work-tree``, ``run-ignored`` (the run directory itself or its run.json
+    is ignored, so the project does not track its runs) or ``consulted``. Only ``consulted``
+    yields ignored paths. A file Git tracks is never reported. Any other git failure raises."""
+    inside = _git(run_dir, "rev-parse", "--is-inside-work-tree")
+    if inside is None:
+        return "no-git", set()
+    if inside.returncode != 0:
+        if "not a git repository" in inside.stderr.lower():
+            return "not-a-work-tree", set()
+        raise _git_failed(run_dir, "rev-parse", inside)
+    if inside.stdout.strip() != "true":  # inside a .git directory
+        return "not-a-work-tree", set()
+
+    def check(paths: list[str], *flags: str) -> str:
+        proc = _git(run_dir, "check-ignore", "-z", "--stdin", *flags, stdin="\0".join(paths) + "\0")
+        if proc is None or proc.returncode > 1:  # 0: some ignored, 1: none ignored
+            raise (
+                _git_failed(run_dir, "check-ignore", proc)
+                if proc
+                else MomoError("git-check-failed", "the git executable disappeared during the ignore check")
+            )
+        return proc.stdout
+
+    if check([str(run_dir), str(run_dir / "run.json")]):
+        return "run-ignored", set()
+    return "consulted", {p for p in check(keys).split("\0") if p}
+
+
+def git_ignore_sources(run_dir: Path, keys: list[str]) -> dict[str, dict]:
+    """The pattern and file that make Git ignore each of ``keys`` (``check-ignore -v``)."""
+    proc = _git(run_dir, "check-ignore", "-z", "--stdin", "-v", stdin="\0".join(keys) + "\0")
+    if proc is None or proc.returncode > 1:
+        return {}
+    fields = proc.stdout.split("\0")
+    out = {}
+    for source, line, pattern, path in zip(
+        fields[0::4], fields[1::4], fields[2::4], fields[3::4], strict=False
+    ):
+        if not pattern.startswith("!"):
+            out[path] = {"pattern": pattern, "source": source, "line": int(line) if line.isdigit() else None}
+    return out
+
+
 SECRETS = (
     ("github-token", re.compile(r"\b(?:ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]{20,}")),
     ("openai-key", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")),
@@ -293,14 +426,48 @@ class Recorder:
                     out.append({**entry, "copied": None, "note": "changed or missing in the workspace"})
         return out
 
-    def _index(self) -> list[dict]:
-        files = []
-        for f in sorted(self.run.path.rglob("*")):
-            rel = f.relative_to(self.run.path)
-            if not f.is_file() or rel.parts[0] in EXCLUDE_TOP or rel.as_posix() == INDEX_REL:
+    def _index(self, snapshot: list[dict]) -> tuple[list[dict], dict, list[dict]]:
+        """The files the published record lists, the exclusion rules applied and the files left
+        out, each with its rule. Checked in this order: ``cache`` (never a named file),
+        ``unpinned-input`` (under inputs/ and not pinned), ``git-ignored``. A record file Git
+        ignores is not dropped: the publish is refused (``evidence-ignored``), since a clone
+        would lack a file the record depends on."""
+        run = self.run.path
+        pinned = pinned_inputs(run)
+        named = pinned | {e["copied"] for e in snapshot if e.get("copied")}
+        kept, excluded = [], []
+        for f in sorted(run.rglob("*")):
+            rel = f.relative_to(run)
+            key = rel.as_posix()
+            if not f.is_file() or rel.parts[0] in EXCLUDE_TOP or key == INDEX_REL:
                 continue
-            files.append({"dsn": f"file:{rel.as_posix()}", "sha256": _sha(f), "bytes": f.stat().st_size})
-        return files
+            if key not in named and is_cache(rel):
+                excluded.append({"path": key, "rule": "cache"})
+            elif rel.parts[0] == "inputs" and not is_record_file(key, pinned):
+                excluded.append({"path": key, "rule": "unpinned-input"})
+            else:
+                kept.append(key)
+        # files publish writes later are record files too: an ignore rule for them is refused
+        case, ignored = git_ignored(run, sorted({*kept, *RECORD_TOP}))
+        refused = sorted(k for k in ignored if is_record_file(k, pinned))
+        if refused:
+            why = git_ignore_sources(run, refused)
+            raise MomoError(
+                "evidence-ignored",
+                f"Git ignores {len(refused)} file(s) the published record depends on, so a clone would "
+                "not verify. Nothing was published. Change the ignore rule, or track the file(s) with "
+                "`git add -f`, then publish again.",
+                files=[{"path": k, **why.get(k, {})} for k in refused],
+                remedies=["change the ignore rule", "git add -f <file>"],
+            )
+        excluded += [{"path": k, "rule": "git-ignored"} for k in sorted(ignored)]
+        files = [
+            {"dsn": f"file:{k}", "sha256": _sha(run / k), "bytes": (run / k).stat().st_size}
+            for k in kept
+            if k not in ignored
+        ]
+        rules = ["cache", "unpinned-input", *(["git-ignored"] if case == "consulted" else [])]
+        return files, {"rules": rules, "git": case}, sorted(excluded, key=lambda e: e["path"])
 
     def _sessions(self) -> dict:
         out: dict[str, Any] = {}
@@ -360,12 +527,15 @@ class Recorder:
                 if not idx.is_file() or _sha(idx) != rec["index_sha256"]:
                     raise MomoError("index-changed", "the artifact index changed since the terminal record")
             else:
+                files, exclusion, excluded = self._index(snapshot)
                 index = {
                     "schema": "momotron-artifact-index/1",
                     "run_id": self.run.run_id,
-                    "files": self._index(),
+                    "files": files,
                     "redactions": redactions,
                     "workspace": snapshot,
+                    "exclusion": exclusion,
+                    "excluded": excluded,
                 }
                 T._write_json(self.run.path / INDEX_REL, index)
                 rec = {
@@ -442,6 +612,9 @@ class Recorder:
                 "settled": settled,
                 "redactions": len(index["redactions"]),
                 "artifacts": len(result["artifacts"]),
+                # an index written before the exclusion rules existed has neither key
+                "exclusion": index.get("exclusion"),
+                "excluded": dict(sorted(Counter(e["rule"] for e in index.get("excluded") or []).items())),
             }
         except BaseException:
             ctl.release("publish-failed")

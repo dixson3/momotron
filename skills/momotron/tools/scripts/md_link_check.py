@@ -7,7 +7,8 @@
 """Read-only Markdown link check (Momotron bundled tool `md-link-check`).
 
 Every relative link ``](target)`` in every ``*.md`` file under ``--root`` must resolve to an
-existing file (anchors and URLs are skipped). Prints ``{"ok", "files", "links", "problems"}``
+existing file (anchors and URLs are skipped; percent-encoded paths are decoded). Prints
+``{"ok", "files", "links", "problems"}``
 with root-relative paths; exits 0 when ok, 1 otherwise. Writes nothing.
 """
 
@@ -15,6 +16,7 @@ import argparse
 import json
 import re
 import sys
+import urllib.parse
 from pathlib import Path
 
 LINK = re.compile(r"\]\(([^)\s]+)\)")
@@ -31,7 +33,8 @@ def main(argv: list[str]) -> int:
             if "://" in target or target.startswith(("#", "mailto:")):
                 continue
             links += 1
-            if not (f.parent / target.split("#", 1)[0]).exists():
+            # a link may percent-encode characters of the file name (%23 for #, %20 for a space)
+            if not (f.parent / urllib.parse.unquote(target.split("#", 1)[0])).exists():
                 problems.append(f"{f.as_posix()}: broken link {target}")
     out = {"ok": not problems, "files": len(files), "links": links, "problems": sorted(problems)}
     print(json.dumps(out, sort_keys=True))

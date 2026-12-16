@@ -1,0 +1,36 @@
+{
+ "attempt": "66368965cef05be3ebb580816bfe0fc156e76bdbcf04bf5ec8814d10d208ef13",
+ "element": "plan-validation#round/review",
+ "kind": "complete",
+ "occurrence": "01db2118bdc9bcf530ad77c5c8402efb1d0f77ba9c0a38b83bcd05d024d09166",
+ "reason": null,
+ "result_sha256": "657c5d8f8c4cc14df1f0142de77d8f24ba297045cfebcd09b5545474945070ec",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "Pinned process directories can carry cache files into the index. _pin_processes copies the whole process directory (graph_layout.py:942, skipping only __pycache__ and *.pyc) and _files (graph_layout.py:924) lists every copied file in inputs/manifest.json, so a .lsp/ or .clj-kondo/ cache inside a process source directory becomes a named file. Rule cache then does not apply: outside Git the file is indexed, and in a repository that ignores it (this one does) publish refuses with evidence-ignored after the run has finished, leaving git add -f of a cache file as the remedy, which is the outcome issue 19 reports. Suggested: add the cache names to both filters, with a test."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "Git details checked in a scratch repository (git 2.56.1, GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1). git check-ignore --stdin exits 1 when no path is ignored, so only exit codes above 1 count as git-check-failed; the second publish of test 5 exercises this. git rev-parse --is-inside-work-tree exits 0 and prints false inside .git, so read its output, not only its status. Plain mode left out a tracked file and a file re-included by a negated pattern, as the plan states; -v also prints negated matches, so use -v only for paths the plain call reported. Including run.json in the same stdin batch detects an ignored run directory."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "The index acceptance requires that \"the guide states\" the Git rule depends on the machine's Git configuration, that the index records its outcome and that verification never re-evaluates it. No document is named, the repository has no file called a guide, and the docs issue's list for docs/graph-runtime.md omits the configuration statement. Write it in docs/graph-runtime.md, section Record: results and replayable provenance; name that file in the index criterion or move the sentence to the docs issue."
+    }
+   ],
+   "verdict": "accept"
+  },
+  "status": "succeeded",
+  "summary": "Revision 2 is executable as written: dependencies are acyclic (guard, then index, then docs), the criteria are testable and the cited code and Git behaviour were confirmed. Three nonblocking notes for the executor, all on the index issue."
+ }
+}

@@ -1,0 +1,77 @@
+{
+ "reviews": [
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "The record-file list omits three files verification reads: result.edn, graph.edn and artifacts/index.json (graph_record.py:528-536). They do not exist when the Git rule runs, so an ignore rule matching them is never refused; publish succeeds and a clone fails verify, which is the failure issue 19 reports. git check-ignore accepts paths that do not exist (scratch repository: a rule `graph.edn` is reported for an absent file). Fix: add those three paths to the check-ignore batch, refuse with evidence-ignored, and add a test case."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "The runtime writes record files named *.log: attempts/<id>/worker.log (graph_execute.py:293) and controller/<id>/acpx.log (graph_execute.py:1415). `git check-ignore -v --no-index` in this checkout attributes both to a `*.log` line in the machine's global excludes file. After this change every session-driven publish here, and in any project with a `*.log` rule, is refused until the logs are force-added; plan archive-tracking (#20) re-includes them only later. Name these two files in the guide, and add a test where a `*.log` rule refuses and the message names the rule's source file."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "Run start copies editor files from a process source directory: copytree skips only __pycache__ and *.pyc (graph_layout.py:942) and _files lists every copied file in manifest processes[pid].files (graph_layout.py:925-929). Such a .lsp/, .clj-kondo/ or .DS_Store file is a pinned input, so a named file: exempt from the cache rule and, where Git ignores it (this repository's .gitignore lines 17-18), publish refuses. Scratch check: inputs/processes/x/.lsp/db is reported. Either make run start skip the cache names, or state this outcome and test it."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "The description raises snapshot copies that match a workspace ignore pattern, but no test covers them; refusal follows only from `every file under artifacts/` being a record file. Scratch check: artifacts/workspace/test-artifacts/out.txt is reported under the rule `test-artifacts/`; this repository's dist/ and build/ rules match copies the same way. Test (3) runs without an ignore rule. Add a case: a copied artifact under an ignored workspace path in a Git repository refuses with evidence-ignored, and is listed after git add -f."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "Git call details the acceptance leaves open. (a) check-ignore exits 1 when no path is ignored (observed); that is not a failure. (b) `-v` prints negated patterns as matches (observed `!keep.log`), so the pattern lookup must be a second call limited to already-refused paths; `one call per publish` should say so. (c) A rev-parse failure other than `not a git repository` (dubious ownership, timeout) would be recorded as `not a work tree`, a silent fallback; classify it as git-check-failed."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "Isolation covers Git configuration but not inherited GIT_* variables or a parent work tree. `GIT_DIR=<repo>/.git git rev-parse --is-inside-work-tree` run from /tmp prints true, so a publish started from a Git hook or a harness that exports GIT_DIR consults the wrong repository, and test (7) fails there. Remove GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE from the environment of the Git calls, and set GIT_CEILING_DIRECTORIES in the outside-Git test."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "docs",
+     "text": "tests/test_coverage.py:40-41 requires the matrix rows to equal the modules carrying each requirement marker. Issue index adds tests but its acceptance neither updates docs/requirements-matrix.md nor requires the suite to pass; issue docs does both later. If index places tests in a new module or under a requirement whose row lacks that module, the suite fails between the two issues. Move the matrix update into index, as guard does. The matrix maps modules, not tests, so `maps every test` means module rows. Also read `excluded` with a default when a resumed publish finds an index written before this change (graph_record.py:356-361, 405)."
+    }
+   ],
+   "role": "red-team",
+   "verdict": "accept"
+  },
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "Pinned process directories can carry cache files into the index. _pin_processes copies the whole process directory (graph_layout.py:942, skipping only __pycache__ and *.pyc) and _files (graph_layout.py:924) lists every copied file in inputs/manifest.json, so a .lsp/ or .clj-kondo/ cache inside a process source directory becomes a named file. Rule cache then does not apply: outside Git the file is indexed, and in a repository that ignores it (this one does) publish refuses with evidence-ignored after the run has finished, leaving git add -f of a cache file as the remedy, which is the outcome issue 19 reports. Suggested: add the cache names to both filters, with a test."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "Git details checked in a scratch repository (git 2.56.1, GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1). git check-ignore --stdin exits 1 when no path is ignored, so only exit codes above 1 count as git-check-failed; the second publish of test 5 exercises this. git rev-parse --is-inside-work-tree exits 0 and prints false inside .git, so read its output, not only its status. Plain mode left out a tracked file and a file re-included by a negated pattern, as the plan states; -v also prints negated matches, so use -v only for paths the plain call reported. Including run.json in the same stdin batch detects an ignored run directory."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "The index acceptance requires that \"the guide states\" the Git rule depends on the machine's Git configuration, that the index records its outcome and that verification never re-evaluates it. No document is named, the repository has no file called a guide, and the docs issue's list for docs/graph-runtime.md omits the configuration statement. Write it in docs/graph-runtime.md, section Record: results and replayable provenance; name that file in the index criterion or move the sentence to the docs issue."
+    }
+   ],
+   "role": "review",
+   "verdict": "accept"
+  }
+ ],
+ "round": "7f57287abe75e8369f246a8a3e87c78356095aff227eaabac427dcbf3ed719f6"
+}

@@ -497,9 +497,9 @@ run and verifies it anywhere.
    `artifacts/workspace/` at their checked digest. Credentials (tokens, keys, private keys,
    `password=`/`api_key=`-style assignments) are redacted in place in `attempts/`, `controller/`,
    `sessions/` and `artifacts/`; each redaction records path, kind, count and the original
-   sha256, never the value. The artifact index `artifacts/index.json` lists every file of the
-   run directory with its sha256, except `store/`, `graph.edn`, `result.edn`, `archive.json` and
-   the mutable lease file `controller.json`.
+   sha256, never the value. The artifact index `artifacts/index.json` lists the files of the
+   run directory with their sha256, except `store/`, `graph.edn`, `result.edn`, `archive.json`,
+   the mutable lease file `controller.json` and the files the exclusion rules below leave out.
 4. A `momotron-result` node (planning namespace) records the outcome, the index digest and the
    closed and open owners, once.
 5. The full journal is exported to `graph.edn` through the installed `pim` CLI (the binding has
@@ -509,6 +509,58 @@ run and verifies it anywhere.
    export captures. On an EDN run the export is PIM's EDN store archive.
 6. The index, the export and the graph's evidence refs are verified (through
    `offline:graph.edn`), then `result.edn` is written atomically, last. The live store is kept.
+
+**What the index lists.** A clone holds only the files Git tracks, so an index that lists a
+cache file or an ignored file makes `graph verify` fail in the clone. Publish therefore leaves
+three kinds of file out of the index
+([`Recorder._index`](../skills/momotron/scripts/momotron_lib/graph_record.py)). The rules use
+two terms:
+
+- A **record file** is a file the published record names or verification reads: `run.json`,
+  `graph.edn`, `result.edn`, `archive.json`, the index itself, every file run start pins under
+  `inputs/` (the manifest, the plan, `planning.edn`, the process files, the tools with
+  `inputs/tools/registry.json`, guidance), `inputs/revisions/<digest>.edn`, and every file under
+  `attempts/`, `sessions/`, `controller/` and `artifacts/`.
+- A **named file** is a record file the record identifies by path: a pinned input, or a copy
+  under `artifacts/workspace/` that the workspace snapshot lists as copied.
+
+The rules are checked in this order, and the first that applies decides:
+
+| Rule | Leaves out |
+| :-- | :-- |
+| `cache` | A file that is not a named file and has a path component `.clj-kondo`, `.lsp`, `__pycache__` or `.DS_Store`, or whose name ends in `.pyc`, is `.intervention-answer.lock`, or is an atomic-write temporary (`.<name>.<random>.tmp`). |
+| `unpinned-input` | A file under `inputs/` that is not a record file, for example an editor cache or a note saved there. |
+| `git-ignored` | A file Git reports as ignored. A file Git already tracks is never reported and stays listed. |
+
+Git is consulted once per publish, with `git check-ignore` run from the run directory, so
+negated patterns are honoured. It is not consulted in three cases, and publish succeeds with
+the first two rules alone: there is no `git` executable (`no-git`), the run directory is not
+inside a work tree (`not-a-work-tree`), or Git ignores the run directory itself or its
+`run.json` (`run-ignored`: the project does not track its runs, so there is no clone to
+protect). Any other Git failure, such as a repository Git refuses to read, fails the publish
+with `git-check-failed` and Git's message; the index is never built from a guess. The variables
+`GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` are not passed to Git, so the run directory's
+own repository is the one consulted.
+
+A record file that Git ignores is not dropped, because a clone would then lack a file the
+record depends on. Publish refuses with `evidence-ignored` before the index is written and
+before anything is exported. The error lists each such file with the pattern and the ignore
+file and line that match it. This includes the files publish writes later (`graph.edn`,
+`result.edn`, `archive.json`, the index) and a snapshot copy whose path matches a pattern
+written for the workspace, such as `build/`. The remedies are to change the ignore rule or to
+track the file with `git add -f`, then publish again. A file that is not a record file, such
+as one under `evidence/`, is left out and reported, not refused.
+
+The index records what happened under two keys, added to schema `momotron-artifact-index/1`:
+`exclusion` (`rules`, the rules applied, and `git`, one of `consulted`, `no-git`,
+`not-a-work-tree`, `run-ignored`) and `excluded`, a sorted list of `{path, rule}`.
+`graph publish` returns `exclusion` and the number of excluded files by rule. The Git rule
+depends on the machine's Git configuration, including the user's global excludes file. The
+index records its outcome, and verification never evaluates the rules again: `verify`,
+`inspect` and `restore` read only the files a record lists. Archives published before these
+rules existed therefore verify unchanged, and an interrupted publish that is resumed keeps the
+index it stored. Run start also no longer copies `.clj-kondo`, `.lsp` or `.DS_Store` from a
+process source directory into `inputs/`.
 
 **`result.edn`** (EDN, string keys): format and version, plan, run id, outcome and reason;
 `graph` (`file:graph.edn`, sha256, head id and sequence, store and journal ids, command count);

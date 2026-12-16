@@ -1,0 +1,125 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "f47956ce8a38715b8f09ac0406f4b3c71c27d3231cb4b5e1895be74b5fa8f34e",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "A file under the run directory is left out of artifacts/index.json when one of three rules applies, checked in this order. Rule cache: the file is not a named file and a path component is .clj-kondo, .lsp, __pycache__ or .DS_Store, or the file name ends in .pyc, or is .intervention-answer.lock, or is a temporary written by ledger.atomic_write. Rule unpinned-input: the file is under inputs/ and is not a record file. Rule git-ignored: Git reports the file as ignored. The Git rule is applied only when git rev-parse --is-inside-work-tree succeeds in the run directory and Git does not report the run directory itself, or its run.json, as ignored; otherwise it is skipped and publish succeeds, with exclusion recording which of the three cases held (not a work tree or no git executable, run directory ignored, consulted). The decision uses one git check-ignore call per publish in its plain mode, which honours negated patterns, with the run directory as working directory; a file Git already tracks is not reported and stays listed. Any other Git failure makes publish fail with the new error git-check-failed carrying Git's message, before the index is written; there is no silent fallback. When the Git rule matches a record file, publish refuses with the new error evidence-ignored before the index is written and before anything is exported. The error names each such path and, where git check-ignore -v gives one, the pattern and the file that holds it, and states the remedies: change the ignore rule, or track the file with git add -f. It does not suggest removing the file. A file that is not a record file, such as one under evidence/, is excluded and reported, not refused. The index gains two additive keys and keeps schema momotron-artifact-index/1: exclusion, naming the rules applied and the Git case, and excluded, a sorted list of {path, rule}. The guide states that the Git rule depends on the machine's Git configuration, that the index records its outcome, and that verification never re-evaluates it. graph publish returns the count of excluded files by rule. Tests, on EDN run stores, with scratch repositories isolated from the user's and the system's Git configuration: (1) a clean run publishes with excluded empty and an index that lists every file run start and mount_revision wrote under inputs/, including inputs/tools/registry.json, and the same set of other files as before this change; (2) a cache file and an unlisted file under inputs/ created before publish are absent from the index and present in excluded, and a copy of the plan directory without them passes graph verify and graph inspect; (3) a declared artifact whose path has a cache component is copied, stays listed and verifies; (4) in a scratch Git repository an ignored file under evidence/ is excluded with rule git-ignored, a tracked file matching the same pattern stays listed, and a file re-included by a negated pattern stays listed; (5) an ignore rule matching attempts/*/result.json makes publish fail with evidence-ignored, naming the pattern, and leaves no index, graph.edn or result.edn, and after git add -f of those files publish succeeds; (6) a repository whose .gitignore ignores .momotron/plans/*/runs/ publishes, lists its record files and records the run-directory-ignored case; (7) a project outside Git publishes and records that Git was not consulted; (8) resuming an interrupted publish keeps the stored index. No existing index file in the repository is modified.",
+  "alias": "index",
+  "description": "Recorder._index (graph_record.py) is the only place that decides what a published record lists. It runs once per publish; an interrupted publish that is resumed compares the stored index digest and must not recompute the exclusions. _snapshot_workspace copies declared artifacts into artifacts/workspace/ before the index is built, on every publish, so a copy can match an ignore pattern written for the workspace (in this repository, test-artifacts/). copytree at run start skips only __pycache__ and .pyc files.",
+  "title": "Exclude cache, unpinned and ignored files when the index is built"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "e2eb24bb6dff72d495504b5938e04a15e114fb80915ebc18a320fae5622697f1",
+ "owner": "index",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r2-red-team-1",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "index",
+   "text": "The record-file list omits three files verification reads: result.edn, graph.edn and artifacts/index.json (graph_record.py:528-536). They do not exist when the Git rule runs, so an ignore rule matching them is never refused; publish succeeds and a clone fails verify, which is the failure issue 19 reports. git check-ignore accepts paths that do not exist (scratch repository: a rule `graph.edn` is reported for an absent file). Fix: add those three paths to the check-ignore batch, refuse with evidence-ignored, and add a test case."
+  },
+  {
+   "id": "g1-r2-red-team-2",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "index",
+   "text": "The runtime writes record files named *.log: attempts/<id>/worker.log (graph_execute.py:293) and controller/<id>/acpx.log (graph_execute.py:1415). `git check-ignore -v --no-index` in this checkout attributes both to a `*.log` line in the machine's global excludes file. After this change every session-driven publish here, and in any project with a `*.log` rule, is refused until the logs are force-added; plan archive-tracking (#20) re-includes them only later. Name these two files in the guide, and add a test where a `*.log` rule refuses and the message names the rule's source file."
+  },
+  {
+   "id": "g1-r2-red-team-3",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "index",
+   "text": "Run start copies editor files from a process source directory: copytree skips only __pycache__ and *.pyc (graph_layout.py:942) and _files lists every copied file in manifest processes[pid].files (graph_layout.py:925-929). Such a .lsp/, .clj-kondo/ or .DS_Store file is a pinned input, so a named file: exempt from the cache rule and, where Git ignores it (this repository's .gitignore lines 17-18), publish refuses. Scratch check: inputs/processes/x/.lsp/db is reported. Either make run start skip the cache names, or state this outcome and test it."
+  },
+  {
+   "id": "g1-r2-red-team-4",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "index",
+   "text": "The description raises snapshot copies that match a workspace ignore pattern, but no test covers them; refusal follows only from `every file under artifacts/` being a record file. Scratch check: artifacts/workspace/test-artifacts/out.txt is reported under the rule `test-artifacts/`; this repository's dist/ and build/ rules match copies the same way. Test (3) runs without an ignore rule. Add a case: a copied artifact under an ignored workspace path in a Git repository refuses with evidence-ignored, and is listed after git add -f."
+  },
+  {
+   "id": "g1-r2-red-team-5",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "index",
+   "text": "Git call details the acceptance leaves open. (a) check-ignore exits 1 when no path is ignored (observed); that is not a failure. (b) `-v` prints negated patterns as matches (observed `!keep.log`), so the pattern lookup must be a second call limited to already-refused paths; `one call per publish` should say so. (c) A rev-parse failure other than `not a git repository` (dubious ownership, timeout) would be recorded as `not a work tree`, a silent fallback; classify it as git-check-failed."
+  },
+  {
+   "id": "g1-r2-red-team-6",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "index",
+   "text": "Isolation covers Git configuration but not inherited GIT_* variables or a parent work tree. `GIT_DIR=<repo>/.git git rev-parse --is-inside-work-tree` run from /tmp prints true, so a publish started from a Git hook or a harness that exports GIT_DIR consults the wrong repository, and test (7) fails there. Remove GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE from the environment of the Git calls, and set GIT_CEILING_DIRECTORIES in the outside-Git test."
+  },
+  {
+   "id": "g1-r2-red-team-7",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "docs",
+   "text": "tests/test_coverage.py:40-41 requires the matrix rows to equal the modules carrying each requirement marker. Issue index adds tests but its acceptance neither updates docs/requirements-matrix.md nor requires the suite to pass; issue docs does both later. If index places tests in a new module or under a requirement whose row lacks that module, the suite fails between the two issues. Move the matrix update into index, as guard does. The matrix maps modules, not tests, so `maps every test` means module rows. Also read `excluded` with a default when a resumed publish finds an index written before this change (graph_record.py:356-361, 405)."
+  },
+  {
+   "id": "g1-r2-review-1",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "index",
+   "text": "Pinned process directories can carry cache files into the index. _pin_processes copies the whole process directory (graph_layout.py:942, skipping only __pycache__ and *.pyc) and _files (graph_layout.py:924) lists every copied file in inputs/manifest.json, so a .lsp/ or .clj-kondo/ cache inside a process source directory becomes a named file. Rule cache then does not apply: outside Git the file is indexed, and in a repository that ignores it (this one does) publish refuses with evidence-ignored after the run has finished, leaving git add -f of a cache file as the remedy, which is the outcome issue 19 reports. Suggested: add the cache names to both filters, with a test."
+  },
+  {
+   "id": "g1-r2-review-2",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "index",
+   "text": "Git details checked in a scratch repository (git 2.56.1, GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1). git check-ignore --stdin exits 1 when no path is ignored, so only exit codes above 1 count as git-check-failed; the second publish of test 5 exercises this. git rev-parse --is-inside-work-tree exits 0 and prints false inside .git, so read its output, not only its status. Plain mode left out a tracked file and a file re-included by a negated pattern, as the plan states; -v also prints negated matches, so use -v only for paths the plain call reported. Including run.json in the same stdin batch detects an ignored run directory."
+  },
+  {
+   "id": "g1-r2-review-3",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "index",
+   "text": "The index acceptance requires that \"the guide states\" the Git rule depends on the machine's Git configuration, that the index records its outcome and that verification never re-evaluates it. No document is named, the repository has no file called a guide, and the docs issue's list for docs/graph-runtime.md omits the configuration statement. Write it in docs/graph-runtime.md, section Record: results and replayable provenance; name that file in the index criterion or move the sentence to the docs issue."
+  }
+ ],
+ "process_run": "ca15f9923f929f4146bdeb9fc640d7d8d2d21b2ba5288dcb39d19e5105d9033c",
+ "result_path": "/Users/james.dixson/workspace/dixson3/momotron-wt/archive-index/.momotron/plans/archive-index/runs/20261216-01/attempts/f47956ce8a38715b8f09ac0406f4b3c71c27d3231cb4b5e1895be74b5fa8f34e/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261216-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "/Users/james.dixson/workspace/dixson3/momotron-wt/archive-index"
+}

@@ -100,10 +100,26 @@ def test_runtime_tree_has_no_rust_or_beads_dependency():
     assert not list(ROOT.glob("**/Cargo.toml"))
 
 
+def runtime_package_dirs(root: Path) -> list[Path]:
+    """Every ``momotron_lib`` directory under ``root``. Plan bundles (``.momotron``) are data: a
+    published run archive holds copies of the files its workers changed."""
+    skip = {".venv", ".momotron"}
+    return sorted(p for p in root.rglob("momotron_lib") if not skip & set(p.relative_to(root).parts))
+
+
 @pytest.mark.req("REQ-MOMO-002")
 def test_no_runtime_file_outside_skill_tree():
-    pkg = [p for p in ROOT.rglob("momotron_lib") if ".venv" not in p.parts]
-    assert pkg == [SKILL / "scripts" / "momotron_lib"]
+    assert runtime_package_dirs(ROOT) == [SKILL / "scripts" / "momotron_lib"]
+
+
+@pytest.mark.req("REQ-MOMO-002")
+def test_a_stray_runtime_package_is_found_outside_plan_bundles(tmp_path):
+    archived = tmp_path / ".momotron" / "plans" / "p" / "runs" / "r" / "artifacts" / "workspace"
+    (archived / "skills" / "momotron" / "scripts" / "momotron_lib").mkdir(parents=True)
+    assert runtime_package_dirs(tmp_path) == []
+    stray = tmp_path / "tools" / "momotron_lib"
+    stray.mkdir(parents=True)
+    assert runtime_package_dirs(tmp_path) == [stray]
 
 
 @pytest.mark.req("REQ-MOMO-002")
