@@ -115,7 +115,6 @@ EDN_STORE_FILE = "store.edn"
 #: What ``backends.edn`` of the capability manifest must offer for EDN run stores.
 EDN_BACKEND_REQUIRES = ("writable", "runs", "graph_export")
 #: The header form of a pim EDN store file (pim ADR 0021): its ``:id`` is the store identity.
-_EDN_HEADER = re.compile(r'^\(pim \{(?=[^}]*:format :pim/store[ }])[^}]*:id "([^"]+)"')
 BUNDLED_PROCESSES = (
     "plan-validation",
     "plan-research",
@@ -725,7 +724,7 @@ def serve_owner(pim: Any, store_dir: Path) -> subprocess.Popen | None:
 
 class StoreBackend:
     """What differs between run store backends: the recorded DSN, the pim store URI, creation,
-    whatever must run around an open store, identity, and cleanup after a failed start. Every
+    whatever must run around an open store, and cleanup after a failed start. Every
     backend keeps its files in the run's ``store/`` directory."""
 
     name: str
@@ -750,9 +749,6 @@ class StoreBackend:
     def session(self, pim: Any, store_dir: Path, create: bool) -> contextlib.AbstractContextManager:
         """Entered before a handle is opened and left after it is dropped; with ``create`` it
         first prepares the new, empty store location."""
-        raise NotImplementedError
-
-    def identity(self, pim: Any, store_dir: Path) -> str:
         raise NotImplementedError
 
     def discard(self, pim: Any, store_dir: Path) -> None:
@@ -800,9 +796,6 @@ class LadybugBackend(StoreBackend):
                     proc.kill()
                     proc.wait()
 
-    def identity(self, pim: Any, store_dir: Path) -> str:
-        return owner_status(pim, store_dir)["store_uuid"]
-
     def discard(self, pim: Any, store_dir: Path) -> None:
         if store_dir.is_dir():
             with contextlib.suppress(MomoError):
@@ -833,18 +826,6 @@ class EdnBackend(StoreBackend):
         if create:
             store_dir.mkdir(parents=True)
         yield
-
-    def identity(self, pim: Any, store_dir: Path) -> str:
-        """The ``:id`` of the store file's header line. The binding has no call for it."""
-        f = store_dir / EDN_STORE_FILE
-        try:
-            with f.open(encoding="utf-8") as fh:
-                m = _EDN_HEADER.match(fh.readline())
-        except (OSError, UnicodeDecodeError) as e:
-            raise MomoError("store-defective", f"cannot read the store file {f}: {e}", store=str(f)) from None
-        if not m:
-            raise MomoError("store-defective", f"{f} does not begin with a pim store header", store=str(f))
-        return m.group(1)
 
 
 BACKENDS: dict[str, StoreBackend] = {b.name: b for b in (EdnBackend(), LadybugBackend())}
@@ -949,7 +930,9 @@ def ready_nodes(pim: Any, store: Any, plan: PlanDir, namespace: str) -> list[dic
 
 
 def store_identity(pim: Any, store_dir: Path, backend: str | None = None) -> str:
-    return BACKENDS[backend or backend_at(store_dir)].identity(pim, store_dir)
+    b = BACKENDS[backend or backend_at(store_dir)]
+    with b.session(pim, store_dir, create=False):
+        return pim_handle(pim, b.uri(store_dir), None, store_dir.parent).store_identity()["store_id"]
 
 
 # ------------------------------------------------------------------- inputs
@@ -1112,7 +1095,7 @@ def start(
                 entry.update(mount=pid, mount_sha256=pm["sha256"], namespace=pm["namespace"])
             ready = ready_nodes(pim, store, plan, ns)
             mounts = store.graph_mounts()["mounts"]
-            store_uuid = b.identity(pim, store_dir)
+            store_uuid = store.store_identity()["store_id"]
         manifest = {
             "schema": INPUTS_SCHEMA,
             "plan": {
@@ -1193,7 +1176,7 @@ def resume(plan: PlanDir, pim: Any, run_id: str | None = None) -> dict:
     run = plan.run(run_id)
     store_dir = run.store_dir
     with open_run_store(pim, run) as store:
-        uuid_now = store_identity(pim, store_dir, run.backend)
+        uuid_now = store.store_identity()["store_id"]
         if uuid_now != run.meta["store"]["store_uuid"]:
             raise MomoError(
                 "store-identity-mismatch",

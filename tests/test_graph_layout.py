@@ -669,46 +669,46 @@ def test_only_a_lock_timeout_is_retried_and_store_errors_have_their_own_codes(pi
     assert not PB._writes("builtin", ("readiness", {})) and PB._writes("node_close", ())
 
 
-def test_the_pim_cli_reports_the_same_store_errors_for_an_edn_store(monkeypatch, tmp_path):
+def test_binding_transfers_use_run_store_error_handling(pim_binding, monkeypatch, tmp_path):
     from momotron_lib import graph_record as R
 
-    replies = []
+    calls = []
 
-    def fake_run(argv, **kw):
-        replies.append(kw.get("env", {}).get("PIM_EDN_LOCK_TIMEOUT_MS") if kw.get("env") else None)
-        error = script.pop(0)
-        body = {"ok": True, "data": {"head": "h"}} if error is None else {"ok": False, "error": error}
-        return subprocess.CompletedProcess(argv, 0 if error is None else 2, json.dumps(body), "")
+    def transfer(dsn, *, store, lock_timeout_ms=None):
+        calls.append((dsn, store, lock_timeout_ms))
+        error = replies.pop(0)
+        if error is not None:
+            raise pim_binding.PimError(error, f"{error}: simulated")
+        return {"head": "h"}
 
-    monkeypatch.setattr(R.subprocess, "run", fake_run)
+    monkeypatch.setattr(pim_binding, "graph_export", transfer)
+    monkeypatch.setattr(pim_binding, "graph_fork", transfer)
     monkeypatch.setenv("MOMOTRON_STORE_BUSY_BUDGET_MS", "300")
-    store = tmp_path / "store.edn"
-    busy = {"code": "db_busy", "message": "db_busy: locked"}
+    monkeypatch.setattr(PB, "PIM_LOCK_WAIT_MS", 100)
+    path = tmp_path / "export here.edn"
+    store = tmp_path / "store"
+    replies = ["db_busy", None]
+    assert R._transfer(pim_binding, "export", path, "edn", store, "demo") == {"head": "h"}
+    assert calls == [(R.file_dsn(path), G.BACKENDS["edn"].uri(store), 100)] * 2
+    for op, error, expected in (
+        ("export", "wal_error", "store-defective"),
+        ("fork", "io_error", "store-write-unknown"),
+        ("export", "not_found", "pim-not-found"),
+    ):
+        replies = [error]
+        with pytest.raises(MomoError) as ei:
+            R._transfer(pim_binding, op, path, "edn", store, "demo")
+        assert ei.value.code == expected
+    replies = ["db_busy"]
+    with pytest.raises(MomoError) as ei:
+        R._transfer(pim_binding, "export", path, "ladybug", store, "demo")
+    assert ei.value.code == "pim-db-busy" and calls[-1][-1] is None
 
-    script = [busy, None]
-    assert R._cli("pim", "graph", "export", "file:x.edn", edn_store=store) == {"head": "h"}
-    assert len(replies) == 2 and all(r and int(r) <= 150 for r in replies)  # pim's wait is bounded
-    script = [busy] * 10_000
-    with pytest.raises(MomoError) as ei:
-        R._cli("pim", "graph", "export", "file:x.edn", edn_store=store)
-    assert ei.value.code == "store-busy" and ei.value.detail["pim"]["op"] == "pim graph export"
-    script = [{"code": "wal_error", "message": "wal_error: bad digest"}]
-    with pytest.raises(MomoError) as ei:
-        R._cli("pim", "graph", "export", "file:x.edn", edn_store=store, plan="demo")
-    assert ei.value.code == "store-defective" and ei.value.detail["store"] == str(store)
-    script = [{"code": "io_error", "message": "io_error: write failed"}]
-    with pytest.raises(MomoError) as ei:
-        R._cli("pim", "graph", "import", "file:x.edn", edn_store=store)
-    assert ei.value.code == "store-write-unknown"
-    # a Ladybug store, or any other refusal, keeps the generic CLI error
-    script, n = [busy], len(replies)
-    with pytest.raises(MomoError) as ei:
-        R._cli("pim", "graph", "export", "file:x.edn")
-    assert ei.value.code == "pim-cli-failed" and replies[n] is None
-    script = [{"code": "not_found", "message": "no store"}]
-    with pytest.raises(MomoError) as ei:
-        R._cli("pim", "graph", "export", "file:x.edn", edn_store=store)
-    assert ei.value.code == "pim-cli-failed"
+
+def test_library_leaves_the_pim_lock_environment_alone():
+    library = Path(PB.__file__).parent
+    found = [p.name for p in library.glob("*.py") if "PIM_EDN_LOCK_TIMEOUT_MS" in p.read_text()]
+    assert not found
 
 
 def test_a_defective_edn_store_is_reported_with_its_file_and_is_not_repaired(pim_binding, project):
@@ -728,6 +728,7 @@ def test_a_defective_edn_store_is_reported_with_its_file_and_is_not_repaired(pim
     with pytest.raises(MomoError) as ei:
         G.resume(pd, pim_binding)
     assert ei.value.code == "store-defective"
+    assert ei.value.detail["store"] == str(f) and ei.value.detail["remedy"] == "momotron graph rerun broken"
     f.write_bytes(good)
     assert G.resume(pd, pim_binding)["store"]["store_uuid"] == out["store"]["store_uuid"]
 

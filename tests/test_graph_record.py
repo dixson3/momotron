@@ -77,9 +77,20 @@ BACKENDS = pytest.mark.parametrize("backend", ["edn", "ladybug"])
 
 
 @BACKENDS
-def test_a_published_run_moves_verifies_traces_and_restores(setup, workspace, tmp_path, fake_acpx, backend):
+def test_a_published_run_moves_verifies_traces_and_restores(
+    setup, workspace, tmp_path, fake_acpx, backend, monkeypatch
+):
     pl = setup(pol=policy(EPIC_ADR, DOCS_MAY), backend=backend)
     assert pl.run.backend == backend
+    if backend == "ladybug":
+        owner_id = G.owner_status(pl.pim, pl.run.store_dir)["store_uuid"]
+        assert pl.store.store_identity()["store_id"] == owner_id == pl.run.meta["store"]["store_uuid"]
+    for name in ("git", "ps", "uv"):
+        executable = shutil.which(name)
+        assert executable is not None
+        (fake_acpx["bin"] / name).symlink_to(executable)
+    monkeypatch.setenv("PATH", str(fake_acpx["bin"]))
+    assert shutil.which("pim") is None
     assert X.Controller(pl, workspace, LeakyWorker()).run_loop()["result"] == "completed"
     run_dir = pl.run.path
     ws = ("--workspace", workspace)
@@ -89,10 +100,12 @@ def test_a_published_run_moves_verifies_traces_and_restores(setup, workspace, tm
     assert code == 71 and not (run_dir / R.RESULT_FILE).exists(), out
     code, out = _cli(tmp_path, pl, fake_acpx, "publish", *ws, env={R.CRASH_ENV: "after-export"})
     assert code == 71 and not (run_dir / R.RESULT_FILE).exists(), out
-    head = json.loads((run_dir / R.ARCHIVE_FILE).read_text())["head"]
+    archive_bytes = (run_dir / R.ARCHIVE_FILE).read_bytes()
+    head = json.loads(archive_bytes)["head"]
     assert (run_dir / R.GRAPH_FILE).is_file()
     code, out = _cli(tmp_path, pl, fake_acpx, "publish", *ws)
     assert code == 0 and out["outcome"] == "completed", out
+    assert (run_dir / R.ARCHIVE_FILE).read_bytes() == archive_bytes
     assert out["head"] == head  # the resumed export reached the same terminal head
     assert len(pl._nodes(R.RESULT_LABEL)) == 1  # one terminal record
     res = R.read_edn((run_dir / R.RESULT_FILE).read_text())
@@ -135,6 +148,8 @@ def test_a_published_run_moves_verifies_traces_and_restores(setup, workspace, tm
     moved = checkout / "runs" / pl.run.run_id
     scope = str(tmp_path.resolve())
     before = _owners(scope)
+    code, seen = _archive_cli(tmp_path, pl, "verify", moved)
+    assert code == 0 and seen["result"] == "ok" and seen["problems"] == [], seen
     code, seen = _archive_cli(tmp_path, pl, "inspect", moved)
     assert code == 0 and seen["result"] == "ok" and seen["problems"] == [], seen
     assert _owners(scope) == before  # offline: no owner was started, the original store untouched

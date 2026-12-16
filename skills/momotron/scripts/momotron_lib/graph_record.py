@@ -22,17 +22,16 @@ Publishing a finished run (``publish``), in this order:
    (``exclusion``) and each file left out (``excluded``); verification reads only listed files.
 4. **Graph.** The terminal outcome and the index digest are recorded in the graph (a
    ``momotron-result`` node in the planning namespace, once).
-5. **Export.** The full journal is exported (``pim graph export``; the binding has no export
-   verb, so the installed CLI is used after checking it serves the binding's manifest) to
-   ``graph.edn`` at a head recorded in ``archive.json``. An interrupted publish exports again and
-   must reach the same terminal head (``head-moved`` otherwise).
+5. **Export.** The binding exports the full journal to ``graph.edn`` at a head recorded in
+   ``archive.json``. An interrupted publish exports again and must reach the same terminal head
+   (``head-moved`` otherwise).
 6. **Verify, then publish.** Every indexed file, the export and the graph's evidence refs are
    verified; ``result.edn`` is written atomically **last**. Its ``file:`` DSNs resolve against
    its own directory (the run directory); the live store is kept.
 
 ``verify`` and ``inspect`` work offline (``offline:graph.edn``, read-only, no owner).
-``restore`` imports the export into a fresh store (``graph import --fork``: a new identity that
-can serve next to the original) and answers the same provenance queries.
+``restore`` forks the export into a fresh store with a new identity and answers the same
+provenance queries.
 """
 
 from __future__ import annotations
@@ -45,7 +44,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-import time
 import urllib.parse
 from collections import Counter
 from pathlib import Path
@@ -285,26 +283,7 @@ def read_edn(text: str) -> Any:
     return out
 
 
-# ------------------------------------------------------------------------- pim CLI
-
-
-def pim_cli(pim: Any) -> str:
-    """The installed ``pim`` CLI, accepted only if it serves the binding's manifest (export and
-    import have no binding verb)."""
-    exe = shutil.which("pim")
-    if exe is None:
-        raise MomoError("pim-cli-missing", "graph export/import need the installed `pim` CLI on PATH")
-    p = subprocess.run([exe, "--json", "capabilities"], capture_output=True, text=True, timeout=60)
-    try:
-        cli = json.loads(p.stdout)["data"]["sha256"]
-    except (ValueError, KeyError, TypeError):
-        raise MomoError("pim-cli-mismatch", f"`{exe} capabilities` failed: {p.stderr[-300:]}") from None
-    want = pim.capabilities().get("sha256")
-    if cli != want:
-        raise MomoError(
-            "pim-cli-mismatch", f"{exe} serves manifest {cli}, the binding {want}", cli=cli, binding=want
-        )
-    return exe
+# --------------------------------------------------------------------- graph transfer
 
 
 def file_dsn(path: Path) -> str:
@@ -312,53 +291,23 @@ def file_dsn(path: Path) -> str:
     return "file:" + urllib.parse.quote(str(Path(path).resolve()), safe="/")
 
 
-def _cli(
-    exe: str,
-    *args: str,
-    cwd: Path | None = None,
-    edn_store: Path | None = None,
-    plan: str | None = None,
-) -> dict:
-    """One ``pim`` CLI command. With ``edn_store`` (the file of the EDN run store the command
-    reads or creates) the store errors are reported as from a binding call: a lock timeout is
-    retried within the same budget, then ``store-busy``; ``store-defective``;
-    ``store-write-unknown``."""
-    op = " ".join(a for a in args if not a.startswith("--") and ":" not in a)
-    budget, began = PB.store_busy_budget_ms(), time.monotonic()
-    while True:
-        elapsed = (time.monotonic() - began) * 1000
-        env = None
-        if edn_store is not None:
-            lock_env = "PIM_EDN_LOCK_TIMEOUT_MS"
-            configured = os.environ.get(lock_env, "")
-            cap = min(PB.PIM_LOCK_WAIT_MS, int(configured)) if configured.isdigit() else PB.PIM_LOCK_WAIT_MS
-            env = {**os.environ, lock_env: str(max(1, min(cap, int((budget - elapsed) // 2))))}
-        p = subprocess.run(
-            [exe, "--json", *args], capture_output=True, text=True, timeout=600, cwd=cwd, env=env
-        )
-        try:
-            reply = json.loads(p.stdout)
-        except ValueError:
-            raise MomoError("pim-cli-failed", f"pim {' '.join(args)}: {p.stderr[-400:]}") from None
-        if reply.get("ok"):
-            return reply["data"]
-        error = reply.get("error") or {}
-        if edn_store is not None:
-            elapsed = (time.monotonic() - began) * 1000
-            if error.get("code") == "db_busy" and elapsed < budget:
-                time.sleep(0.02)
-                continue
-            err = PB.edn_store_error(
-                error.get("code"),
-                str(error.get("message") or ""),
-                edn_store,
-                f"pim {op}",
-                plan=plan,
-                waited_ms=int(elapsed),
+def _transfer(pim: Any, op: str, path: Path, backend: str, store_dir: Path, plan: str) -> dict:
+    """Export or fork a run store using the binding's normal store error handling."""
+    uri = G.BACKENDS[backend].uri(store_dir)
+    verb = getattr(pim, f"graph_{op}")
+    source = file_dsn(path)
+
+    def transfer(wait: int | None = None) -> dict:
+        return verb(source, store=uri, lock_timeout_ms=wait)
+
+    try:
+        if backend == "edn":
+            return PB.edn_call(
+                pim, store_dir / G.EDN_STORE_FILE, f"graph-{op}", transfer, writes=op != "export", plan=plan
             )
-            if err is not None:
-                raise err
-        raise MomoError("pim-cli-failed", f"pim {' '.join(args)}: {error}", pim=error)
+        return transfer()
+    except pim.PimError as e:
+        raise PB.pim_error(e, f"graph-{op}") from None
 
 
 # --------------------------------------------------------------------- redaction
@@ -685,18 +634,10 @@ class Recorder:
         """Export the journal to graph.edn at the recorded terminal head (resumable). The
         terminal head is the head the first export captures; a later export of the same publish
         that finds another head is refused."""
-        exe = pim_cli(self.pl.pim)
         partial = self.run.path / "graph.partial.edn"
         partial.unlink(missing_ok=True)
-        out = _cli(
-            exe,
-            "--store",
-            G.BACKENDS[self.run.backend].uri(self.run.store_dir),
-            "graph",
-            "export",
-            file_dsn(partial),
-            edn_store=_edn_store(self.run.backend, self.run.store_dir),
-            plan=self.run.plan.name,
+        out = _transfer(
+            self.pl.pim, "export", partial, self.run.backend, self.run.store_dir, self.run.plan.name
         )
         state_f = self.run.path / ARCHIVE_FILE
         state = X._read(state_f)
@@ -723,11 +664,6 @@ def _resolve(base: Path, dsn: str) -> Path:
     if not dsn.startswith("file:"):
         raise MomoError("archive-invalid", f"not a file DSN: {dsn}")
     return (base / dsn[len("file:") :].split("#", 1)[0]).resolve()
-
-
-def _edn_store(backend: str, store_dir: Path) -> Path | None:
-    """The store file the pim CLI works on, for an EDN store (None for Ladybug)."""
-    return store_dir / G.EDN_STORE_FILE if backend == "edn" else None
 
 
 def archive_backend(run_dir: Path, res: dict | None, pim: Any = None) -> str:
@@ -921,16 +857,14 @@ def inspect(run_dir: Path, pim: Any) -> dict:
 
 
 def restore(run_dir: Path, dest: Path, pim: Any) -> dict:
-    """Import the export into a fresh store of the archive's backend as a fork (``graph import
-    --fork``: a separate writable identity) and answer the provenance queries from it. A
-    restored Ladybug store gets a fresh owner, stopped again afterwards."""
+    """Fork the export to a fresh writable store and answer its provenance queries.
+    A restored Ladybug store gets a fresh owner that is stopped afterwards."""
     run_dir, dest = Path(run_dir).resolve(), Path(dest).resolve()
     rep = verify(run_dir)  # never restore an archive that does not verify
     if rep["problems"]:
         raise MomoError("archive-invalid", "the archive does not verify", problems=rep["problems"])
     backend = archive_backend(run_dir, rep["result_doc"], pim)  # the gate, before a store is created
     b = G.BACKENDS[backend]
-    exe = pim_cli(pim)
     store = dest / G.STORE_DIRNAME
     if store.exists():
         raise MomoError("store-exists", f"{store} already exists")
@@ -938,17 +872,7 @@ def restore(run_dir: Path, dest: Path, pim: Any) -> dict:
     if backend == "edn":
         store.mkdir()  # pim creates the store file, not its directory
     plan = G.PlanDir(run_dir.parents[1])
-    imp = _cli(
-        exe,
-        "--store",
-        b.uri(store),
-        "graph",
-        "import",
-        file_dsn(run_dir / GRAPH_FILE),
-        "--fork",
-        edn_store=_edn_store(backend, store),
-        plan=plan.name,
-    )
+    imp = _transfer(pim, "fork", run_dir / GRAPH_FILE, backend, store, plan.name)
     with G.open_store(pim, plan, store, backend=backend):
         traced = trace(pim, b.uri(store), run_dir)
     return {"result": "ok", "store": str(store), "backend": backend, "import": imp, "provenance": traced}

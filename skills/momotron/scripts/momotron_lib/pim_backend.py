@@ -307,6 +307,7 @@ _READ_METHODS = frozenset(
         "invocations",
         "invocation_caller",
         "run_outcome",
+        "store_identity",
     }
 )
 _READ_RUN_OPS = frozenset({"show", "ready", "invocations", "caller", "rounds"})
