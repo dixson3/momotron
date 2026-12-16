@@ -1,0 +1,101 @@
+{
+ "reviews": [
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "index",
+     "text": "The git-ignored rule assumes the run directory is tracked. In a repository that ignores its runs, every candidate is reported, so every publish refuses with evidence-ignored. Reproduce: scratch repo with .gitignore `.momotron/plans/*/runs/`; from the run directory `printf 'attempts/a1/result.json\\0inputs/manifest.json\\0run.json\\0' | git check-ignore -v -z --stdin` reports all three paths. Today that project publishes: Recorder._index (graph_record.py:296-303) never consults Git. Minimum fix: add a criterion and a test that when the run directory itself is ignored the git-ignored rule is not applied, `exclusion` records that reason, and publish succeeds."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "The cache rule is checked first and the refusal applies only to git-ignored matches, so a file the record depends on is dropped silently when it matches the cache rule. _snapshot_workspace (graph_record.py:271-294) copies any declared artifact path, so an accepted artifact `.vscode/tasks.json` or `notes.tmp` is copied to artifacts/workspace/, excluded as cache, and still named in the index's workspace[].copied. `.idea`, `.vscode`, `.swp` and `.tmp` go beyond the issue's list. Fix: exempt attempts/, sessions/, controller/, artifacts/workspace/, artifacts/hooks/ and pinned inputs from the cache rule, or refuse there as well."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "The refusal set is an enumeration that misses files verification reads: run.json (graph_layout.py:292-296, graph_record.py:587), inputs/manifest.json (graph_record.py:588; exempt from unpinned-input but not manifest-listed) and inputs/revisions/<digest>.edn. With `*.json` ignored, check-ignore reports run.json; it is excluded, not refused, and a clone fails verify with run-not-found. 'A file under artifacts/ that publish or a hook wrote' cannot be decided from a path; artifacts/rounds, artifacts/policy and artifacts/experiments are unclassified. Fix: define the set by path prefix, refusing every file that survives rules 1 and 2 except evidence/ and named worker scratch directories."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "The stated remedy 'remove the file' contradicts the refusal. Publish refuses because the record depends on the file; deleting attempts/*/result.json then lets publish succeed with that evidence absent and unlisted. For snapshot copies the remedy does not work: _snapshot_workspace runs before the index on every publish and copies the file again while the workspace still holds it (graph_record.py:286-289). Fix: state the remedy as changing the ignore rule or tracking the file with `git add -f` (a tracked file is not reported), and drop 'remove the file' for record-dependent paths."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "Naming the pattern and source file requires `git check-ignore -v`, which also prints paths a negated pattern re-includes. With `*.log` and `!keep.log`, `-v` prints `.gitignore|2|!keep.log|evidence/keep.log`; plain mode prints only a.log. No test covers negation. Exit status 1 means nothing is ignored; exit 128 (dubious ownership, a submodule path) is not addressed, and a silent fallback would make the index depend on the machine. core.excludesFile and .git/info/exclude are consulted, yet `excluded` records only {path, rule}. Fix: add a negation test, state that a Git error fails publish, and record pattern and source per excluded file."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "No criterion requires that a run without stray files publishes the same file list as before. Over-exclusion passes every listed test. inputs/tools/registry.json is pinned in the manifest only as bundled_tools.registry_sha256, without a path, so an implementation that derives the allowed inputs from manifest paths excludes it as unpinned-input and nothing fails. Fix: add a test that a clean run publishes with `excluded` empty and lists every file that start (graph_layout.py:1010-1076) and mount_revision (graph_policy.py:425) write under inputs/."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "guard",
+     "text": "Dependency d1 makes guard wait for index, although guard uses nothing index adds. The suite fails today (tests/test_cli.py:104-106; `find . -type d -name momotron_lib` also returns the copy under .momotron/plans/edn-run-stores/runs/20261211-01/artifacts/workspace/), so the worker changing publish has no passing baseline to detect regressions against. Fix: reverse or remove d1. The new verify test also needs Git and a work tree; state that it skips outside a Git checkout, and note that its run time grows with every committed archive."
+    }
+   ],
+   "role": "red-team",
+   "verdict": "revise"
+  },
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "index",
+     "text": "A run directory that is ignored as a whole can no longer be published. In a scratch repo with `.momotron/` in .gitignore, `git check-ignore -v -z --stdin` run from the run directory reports attempts/a1/result.json and run.json (pattern `.momotron/`), so the acceptance mandates evidence-ignored on every publish. That contradicts the epic (tracking policy unchanged, #20) and the rule that a project outside Git publishes; such an archive is local and has no clone to protect. Minimum fix: state in the acceptance that when the run directory itself is ignored the git-ignored rule is not applied, `exclusion` records that, publish succeeds, and add a test (or state the refusal explicitly and test it)."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "The refusal set omits files that verify reads directly: run.json (archive_backend and trace, graph_record.py:507-510, 587), inputs/manifest.json (graph_record.py:588; it is exempt from unpinned-input but is not itself manifest-listed) and inputs/revisions/<digest>.edn. If Git ignores one of them it is silently excluded and a clone fails on a missing file, the failure this plan exists to prevent. Add them to the evidence-ignored set."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "`any file under artifacts/ that publish or a hook wrote` cannot be decided from the files: artifacts/rounds/*/findings.json comes from the planner and artifacts/policy/resolution-N.json from policy, with no provenance marker. Say `any file under artifacts/`. Also, snapshot copies inherit workspace ignore rules: `git check-ignore -v` in this repo matches artifacts/workspace/test-artifacts/x.json and artifacts/workspace/dist/a.whl (.gitignore:10, :4). `Remove the file` is not a remedy there, because _snapshot_workspace re-copies on each publish (graph_record.py:271-294); name `git add -f` (tracked files are not reported) or un-ignoring as the remedy."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "Rule cache is checked first and never refuses, so it can drop files the record depends on without an error: a manifest-listed process file (copytree ignores only __pycache__ and *.pyc, graph_layout.py:942, so a pinned .DS_Store or x.tmp is listed in the manifest) and a snapshot copy such as artifacts/workspace/.vscode/settings.json that index.workspace names as copied. State whether manifest-listed inputs and artifacts/workspace copies are exempt from rule cache, or that dropping them is intended, and test the chosen behaviour."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "index",
+     "text": "Git failure modes are underspecified. `git check-ignore` exits 128 outside a work tree (checked) but also for other fatal errors (safe.directory ownership, a broken GIT_DIR in the environment). Say how a work tree is detected (`git rev-parse --is-inside-work-tree`) and whether any other git error fails publish or is recorded in `exclusion`. The scratch-repository tests should isolate global configuration (GIT_CONFIG_GLOBAL=/dev/null or equivalent), since a developer's core.excludesFile changes what check-ignore reports."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "docs",
+     "text": "docs maps `the new tests` to docs/requirements-matrix.md but depends only on index, so it can run before guard adds its test. tests/test_coverage.py compares the matrix with test module names, so a new guard test module needs a matrix row; add (depends-on docs guard) or assign that row to guard. `The documentation link checks` names no command and no test in tests/ checks links in docs/; name the check (for example the bundled md_link_check.py and its arguments)."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "guard",
+     "text": "`Still fails when a momotron_lib directory appears anywhere else` is testable only if the search is a helper that takes a root, so a test can plant a stray directory under tmp_path; say so. The tracked-archive test needs git and the PIM binding: state that it is required, not skipped, under MOMOTRON_PIM_REQUIRE=1 and what it does outside a Git checkout. Premises checked: the test fails on 70fefd1, and a `git archive` copy of plans/edn-run-stores passes graph verify with no problems. guard does not need index; the dependency only keeps the suite red longer."
+    }
+   ],
+   "role": "review",
+   "verdict": "revise"
+  }
+ ],
+ "round": "ec169aec86ad67c71ac1f9e1c78018c15c65df4ca690f92d2154a94828c9a052"
+}
