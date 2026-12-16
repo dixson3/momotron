@@ -110,6 +110,11 @@ def _args(p):
         "--terminal", choices=["exception"], help="publish: record an unfinished run as a terminal exception"
     )
     p.add_argument("--reason", help="publish: why the run ends (with --terminal exception)")
+    p.add_argument(
+        "--refuse-drift",
+        action="store_true",
+        help="publish: fail when a declared artifact changed in the workspace since it was accepted",
+    )
     p.add_argument("--dest", help="restore: directory for the restored store (default: a new temp dir)")
     p.add_argument(
         "--wait",
@@ -265,7 +270,9 @@ def _execution(args, pd, run, pl) -> dict:
         from . import graph_record as R
 
         ws = Path(args.workspace) if args.workspace else None
-        return R.Recorder(pl, ws).publish(terminal=args.terminal, reason=args.reason)
+        return R.Recorder(pl, ws).publish(
+            terminal=args.terminal, reason=args.reason, refuse_drift=args.refuse_drift
+        )
     if a == "worker-reply":
         if not args.attempt:
             raise MomoError("attempt-missing", "worker-reply needs --attempt")

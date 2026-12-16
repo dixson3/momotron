@@ -5,6 +5,7 @@ offline, restore it under a fresh owner, detect missing artifacts. Real pim bind
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
@@ -546,3 +547,90 @@ def test_committed_run_archives_verify_from_tracked_files(tmp_path, pim_binding)
         for r in sorted(r for r in results if r.parents[2] == plan_dir):
             report = R.verify(dest / r.parent, offline_pim=pim_binding)
             assert report["problems"] == [], (r.parent.as_posix(), report["problems"])
+
+
+# ------------------------------------------------------------ drift since acceptance
+
+
+class SharingWorker(Worker):
+    """Every task also rewrites and declares ``shared.txt``, so the path has several accepted
+    digests and only the last one describes the workspace."""
+
+    def __call__(self, packet):
+        out: dict[str, Any] = super().__call__(packet)
+        if not packet.get("hook") and out["status"] == "succeeded":
+            (Path(packet["workspace"]) / "shared.txt").write_text(f"last written by {packet['owner']}\n")
+            out["outputs"]["artifacts"].append("shared.txt")
+        return out
+
+
+def test_publish_reports_artifacts_that_changed_since_their_last_acceptance(setup, workspace):
+    pl = setup(pol=policy(DOCS_MAY))
+    assert X.Controller(pl, workspace, SharingWorker()).run_loop()["result"] == "completed"
+    run = pl.run.path
+    accepted = {}
+    for pf in run.glob("attempts/*/pending.json"):
+        doc = json.loads(pf.read_text())
+        for rel, digest in ((doc.get("result") or {}).get("artifacts") or {}).items():
+            accepted.setdefault(rel, {})[doc["accepted_seq"]] = (doc["attempt"], digest)
+    assert len(accepted["shared.txt"]) == 3  # declared by three attempts, each with its own digest
+    assert len({d for _, d in accepted["shared.txt"].values()}) == 3
+    (workspace / "t1.txt").write_text("rewritten by a formatter\n")  # changed after acceptance
+    (workspace / "t3.txt").unlink()  # gone
+    expected = [
+        {
+            "path": "t1.txt",
+            "attempt": next(iter(accepted["t1.txt"].values()))[0],
+            "accepted_sha256": next(iter(accepted["t1.txt"].values()))[1],
+            "observed_sha256": hashlib.sha256(b"rewritten by a formatter\n").hexdigest(),
+        },
+        {
+            "path": "t3.txt",
+            "attempt": next(iter(accepted["t3.txt"].values()))[0],
+            "accepted_sha256": next(iter(accepted["t3.txt"].values()))[1],
+            "observed_sha256": None,
+        },
+    ]
+    rec = R.Recorder(pl, workspace)
+    with pytest.raises(MomoError) as ei:
+        rec.publish(refuse_drift=True)
+    assert ei.value.code == "artifacts-drifted" and ei.value.detail["drift"] == expected
+    assert "Restore the accepted bytes" in ei.value.message and "without --refuse-drift" in ei.value.message
+    for name in (R.INDEX_REL, R.GRAPH_FILE, R.RESULT_FILE):
+        assert not (run / name).exists()
+    assert not (run / "artifacts" / "workspace").exists() and pl._nodes(R.RESULT_LABEL) == []
+    # without the option the report is recorded with the run
+    out = rec.publish()
+    idx = json.loads((run / R.INDEX_REL).read_text())
+    assert out["drift"] == expected and idx["drift"] == expected
+    # shared.txt differs from two earlier digests and matches the last: that is not drift
+    copies = {(e["path"], e["sha256"]): e["copied"] for e in idx["workspace"]}
+    last = accepted["shared.txt"][max(accepted["shared.txt"])][1]
+    assert copies[("shared.txt", last)] == "artifacts/workspace/shared.txt"
+    assert [c for (path, d), c in copies.items() if path == "shared.txt" and d != last] == [None, None]
+    # a drifted file is not copied
+    assert copies[("t1.txt", expected[0]["accepted_sha256"])] is None
+    assert not (run / "artifacts" / "workspace" / "t1.txt").exists()
+    assert R.verify(run, offline_pim=pl.pim)["problems"] == []
+    # a second publish returns the stored report
+    again = rec.publish()
+    assert again["existing"] is True and again["drift"] == expected
+
+
+def test_an_unchanged_run_reports_no_drift(setup, workspace, tmp_path, fake_acpx):
+    pl = setup(pol=policy(DOCS_MAY))
+    assert X.Controller(pl, workspace, SharingWorker()).run_loop()["result"] == "completed"
+    code, out = _cli(tmp_path, pl, fake_acpx, "publish", "--workspace", workspace, "--refuse-drift")
+    assert code == 0 and out["outcome"] == "completed" and out["drift"] == [], out
+    assert json.loads((pl.run.path / R.INDEX_REL).read_text())["drift"] == []
+
+
+def test_publish_without_a_workspace_reports_no_comparison(setup, workspace):
+    pl = setup(pol=policy(DOCS_MAY))
+    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
+    with pytest.raises(MomoError) as ei:
+        R.Recorder(pl, None).publish(refuse_drift=True)
+    assert ei.value.code == "usage" and "--workspace" in ei.value.message
+    out = R.Recorder(pl, None).publish()
+    assert out["drift"] is None  # not an empty list: nothing was compared
+    assert json.loads((pl.run.path / R.INDEX_REL).read_text())["drift"] is None

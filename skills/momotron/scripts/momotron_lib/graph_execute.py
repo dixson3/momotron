@@ -603,6 +603,9 @@ def submit(
             claimant,
         )
         pending["persisted_at"] = _now()
+        # the order in which results were accepted in this run (publish needs "the last attempt
+        # that declared a path"; timestamps have one-second resolution and ids are hashes)
+        pending["accepted_seq"] = sum(1 for _ in (pl.run.path / "attempts").glob("*/pending.json")) + 1
         T._write_json(adir / "pending.json", pending)
     _crash("before-submit", element, owner)
     return _send(pl, pending, owner=owner)
