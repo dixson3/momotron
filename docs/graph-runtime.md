@@ -81,8 +81,8 @@ run's graph, and `graph verify` and `graph restore` refuse with `archive-unpubli
 Removing `run.json` makes `plan start` allocate a new run in a new directory if the plan has no
 other recognized run. A clone that contains an unpublished run's `run.json` lacks the store.
 `plan start` and resume fail with `store-missing`, while `graph start` refuses with `run-exists`.
-Use `graph rerun` to create a fresh run and store. Commit a run after publish, when Momotron
-has redacted credentials in worker output.
+Use `graph rerun` to create a fresh run and store. Commit a run after publish, when the index,
+export and rewritten evidence are available for verification.
 
 The managed block re-includes run contents so root rules such as `dist/` and `*.log` usually
 leave snapshots and logs trackable. Git cannot re-include files below an excluded parent, such
@@ -99,6 +99,26 @@ precedence and survive `momotron init`.
 Relative `file:`, `edn:` and `ladybug:` DSNs resolve against the plan directory, never the
 current directory, and `run.json` records them relative, so the plan directory carries its own
 paths.
+
+Graph records use `{{momotron:NAME}}` to stand for an absolute path base. A token can be
+followed by a path under that base.
+
+| Token name | Base |
+| :-- | :-- |
+| `run` | The run directory |
+| `plan` | The plan directory |
+| `project` | The project root |
+| `workspace` | A workspace outside the project, discovered from the run's packets or session receipts, or supplied to publish |
+| `skill` | The Momotron skill root |
+| `python` | An interpreter named by a controller verb in the run's packets |
+| `home` | The publisher's home directory |
+
+A new run records tokenized process and guidance sources, including the guidance repository,
+in its pinned `inputs/manifest.json`. It identifies the PIM binding by its build and digests.
+Policy decisions, gates and mounted guidance record a tokenized policy source. An earlier run
+keeps its pinned manifest and digest. While a run is unpublished, its controller and worker
+packets, prompts and logs can contain absolute paths. Publication rewrites those files in
+place. The legacy bundle engine is outside this graph archive format.
 
 ## Run store backends
 
@@ -609,19 +629,41 @@ run and verifies it anywhere.
 2. Outcome `completed` when every owner of the executing mount is closed. An unfinished run is
    refused (`run-not-terminal`) unless the operator records `--terminal exception`.
 3. Worker artifacts that accepted results reference are copied from the workspace into
-   `artifacts/workspace/` at their checked digest. Credentials (tokens, keys, private keys,
-   `password=`/`api_key=`-style assignments) are redacted in place in `attempts/`, `controller/`,
-   `sessions/` and `artifacts/`; each redaction records path, kind, count and the original
-   sha256, never the value. The artifact index `artifacts/index.json` lists the files of the
-   run directory with their sha256, except `store/`, `graph.edn`, `result.edn`, `archive.json`,
-   the mutable lease file `controller.json` and the files the exclusion rules below leave out.
+   `artifacts/workspace/` at their checked digest. Publish rewrites UTF-8 files in `attempts/`,
+   `controller/`, `sessions/` and `artifacts/` in place. The pass redacts credential patterns
+   and replaces known absolute bases with tokens. The longest matching base wins. A match
+   ends at the end of the text, a literal or encoded path separator, whitespace, NUL or one
+   of the delimiters `` "'`:,;|<>()[]{}=?!# ``. A sibling name that continues with a letter,
+   digit, dot, hyphen or underscore is left intact. The pass checks
+   the given and resolved forms, JSON escaping, percent encoding and, on macOS, case and
+   Unicode normalization variants. A base must be absolute and have at least two components.
+   Session receipts keep their host names.
+
+   A temporary file records the discovered bases and each rewrite before the file changes.
+   A retry reuses those bases, keeps the first digest, and adds the counts for later rewrites.
+   If the run is still open after an interrupted publish, Momotron can replay the original
+   protocol files and hand a worker an absolute packet again. The index and `result.edn`
+   record the rewritten paths, kinds, counts, original sha256 and counts by token where
+   applicable. The staging file is removed once `result.edn` is written.
+
+   The artifact index `artifacts/index.json` lists the run files and their sha256. It excludes
+   `store/`, `graph.edn`, `result.edn`, `archive.json`, the mutable lease file `controller.json`,
+   the index itself, the rewrite staging file and the files covered by the exclusion rules
+   below. Its `absolute_paths` report lists the file path, match kind and occurrence count for
+   remaining known prefixes or paths under `/Users/NAME/`, `/home/NAME/` or `/root/`. The
+   report omits the matched text. It counts known prefixes without applying the rewrite
+   boundary, so a sibling can appear in the report. It includes matches in indexed `inputs/`
+   and `evidence/` files, whose contents are left intact.
 4. A `momotron-result` node (planning namespace) records the outcome, the index digest and the
    closed and open owners, once.
 5. PIM's Python binding exports the full journal to `graph.edn`. Momotron records the head in
    `archive.json`. An interrupted publish exports again and must reach the same terminal head
    (`head-moved` if anything was written since). For an EDN run, the export is PIM's EDN store archive.
 6. The index, the export and the graph's evidence refs are verified (through
-   `offline:graph.edn`), then `result.edn` is written atomically, last. The live store is kept.
+   `offline:graph.edn`). Publish then scans `graph.edn` for the same path patterns. It adds
+   those matches to `absolute_paths` in the command output and in `result.edn`, which it writes
+   atomically as the last record file. The export and the values in its journal stay intact.
+   Path matches do not prevent publication. The live store is kept.
 
 **What the index lists.** A clone holds only the files Git tracks, so an index that lists a
 cache file or an ignored file makes `graph verify` fail in the clone. Publish therefore leaves
@@ -680,7 +722,7 @@ process source directory into `inputs/`.
 `graph` (`file:graph.edn`, sha256, head id and sequence, store and journal ids, command count);
 `graph.snapshot_seq` and `graph.from_genesis` (whether the export holds every command from
 genesis); `store` (`file:store`, backend, uuid, retained); `index` (DSN, sha256); `artifacts` (DSN and sha256 of every
-indexed file); `redactions`; `sessions` (controller and worker names with acpx record, ACP and
+indexed file); `redactions`; `absolute_paths`; `sessions` (controller and worker names with acpx record, ACP and
 agent session ids, receipt DSNs, the prompt event log and controller prompt receipts); the
 terminal node id; the pim build. Its `file:` DSNs resolve against its own directory (the run
 directory), so a moved plan directory verifies in place. Evidence refs written during execution
@@ -694,6 +736,10 @@ the same queries. The store has the backend `result.edn` names; a result without
 import an archive into the other backend. `result.edn` and `run.json` must name the same
 backend (`archive-invalid` otherwise), and the three verbs apply the backend gate before the
 archive is read or a store is created.
+
+`graph verify`, `graph inspect`, `graph restore` and `graph provenance` accept an evidence
+reference to a rewritten file when the reference matches the recorded original digest and the
+file matches its indexed digest. They mark the evidence as `rewritten`.
 
 ### Drift since acceptance
 

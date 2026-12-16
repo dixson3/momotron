@@ -98,3 +98,17 @@ The controller takes the sha256 of each artifact a worker declares when it accep
 Formatting is not a tool step of the `plan-task` process, for three reasons. A step after the worker's task would run after that task's result and digests were accepted. Tool arguments are single values and cannot carry the list of declared files. And a change to the process changes the pinned inputs of every run. The cost is that formatting is not a graph step: its evidence is in `attempt.json`, not in the journal.
 
 Files under `.momotron/` are plan data and are never formatted. Publish reports declared artifacts that changed in the workspace after their last acceptance, and `--refuse-drift` turns that report into a refusal. A file rewritten inside a published run directory is detected by `graph verify`; Momotron cannot prevent it.
+
+## ADR-014 · Replace absolute bases in published graph runs
+
+New runs tokenize process and guidance paths before pinning the inputs manifest digest. Policy
+sources use the same token notation before entering the journal. The controller and worker
+run in separate processes and use absolute paths for live handover. Maintaining both a
+portable packet and a live packet would require changes to every packet writer and reader.
+acpx could still echo the live paths in its output.
+
+Publish replaces known bases in the same files it checks for credentials. It stages the
+original digest and the information needed for a retry before rewriting a file. Verification
+checks the published bytes and can trace an evidence reference to its original digest. Publish
+reports remaining paths in indexed files and the graph export. The archive retains the bytes
+of the pinned inputs and exported journal.
