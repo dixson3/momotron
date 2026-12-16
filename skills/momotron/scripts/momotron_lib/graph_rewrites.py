@@ -96,10 +96,13 @@ def live_packet(run: Path, path: Path) -> dict | None:
         return None
     # Protocol preimages above retain the original workspace and interpreter for each
     # packet. An unambiguous token can also be expanded directly using the run bases.
-    bases = paths.run_bases(run.parents[1], run)
+    bases: dict[str, Path] | None = None
 
     def expand(value):
-        if isinstance(value, str):
+        nonlocal bases
+        if isinstance(value, str) and "{{momotron:" in value:
+            if bases is None:
+                bases = paths.run_bases(run.parents[1], run)
             return paths.expand_paths(value, bases)
         if isinstance(value, list):
             return [expand(item) for item in value]
@@ -107,7 +110,7 @@ def live_packet(run: Path, path: Path) -> dict | None:
             return {key: expand(item) for key, item in value.items()}
         return value
 
-    return expand(packet)
+    return {key: expand(value) for key, value in packet.items()}
 
 
 def indexed_rewrites(run: Path, index: dict | None = None) -> dict[Path, tuple[str, str]]:

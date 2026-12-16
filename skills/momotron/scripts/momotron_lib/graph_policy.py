@@ -118,15 +118,19 @@ class Policy:
         self.run = planner.run
         self.pim = planner.pim
         self.plan_ns = self.run.meta["plan"]["namespace"]
-        self.source_bases = {"project": self.run.plan.path.parents[2], "home": Path.home().resolve()}
+
+    @property
+    def source_bases(self) -> dict[str, Path]:
+        return {"project": self.run.plan.path.parents[2], "home": Path.home().resolve()}
 
     # -- guidance snapshot -------------------------------------------------------------
 
     def load(self, path: Path | None = None) -> tuple[dict, dict]:
         """The policy document and its source identity (path, sha256, git revision)."""
-        f = Path(path) if path else self.source_bases["project"] / POLICY_FILE
+        bases = self.source_bases
+        f = Path(path) if path else bases["project"] / POLICY_FILE
         absolute = f.resolve()
-        source = paths.record_path(absolute, self.source_bases)
+        source = paths.record_path(absolute, bases)
         if source == str(absolute):
             source = str(f)
         if not f.is_file():
@@ -220,13 +224,15 @@ class Policy:
         return out
 
     def _resolution_identity(self, record: dict) -> tuple:
+        bases = self.source_bases
+
         def normalize(entry: dict) -> dict:
             source = entry.get("source")
             if not isinstance(source, dict) or not source.get("source"):
                 return entry
             name = source["source"]
             path = Path(name)
-            normalized = paths.record_path(path.resolve(), self.source_bases) if path.is_absolute() else name
+            normalized = paths.record_path(path.resolve(), bases) if path.is_absolute() else name
             return {**entry, "source": {**source, "source": normalized}}
 
         return (
