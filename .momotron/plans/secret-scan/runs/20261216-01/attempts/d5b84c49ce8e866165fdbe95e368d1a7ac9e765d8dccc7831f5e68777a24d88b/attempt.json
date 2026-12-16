@@ -1,0 +1,78 @@
+{
+ "attempt": "d5b84c49ce8e866165fdbe95e368d1a7ac9e765d8dccc7831f5e68777a24d88b",
+ "element": "plan-validation#round/red-team",
+ "kind": "complete",
+ "occurrence": "38f6faefb3976f536465ec182cc3ba7490dad5cbaf6baf5f81f2dad367d71669",
+ "reason": null,
+ "result_sha256": "ad0ff78f2970fe5f4644df3c351e1f9be8c15f9233531f9657eb256a1aae16c9",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "publish",
+     "text": "Contradictory ordering. graph_record.py:370 writes artifacts/index.json, :377-391 commits its sha256 to the journal in the momotron-result node, and only :395 exports. The criteria need journal findings inside the index and journal-secret raised before the index exists. Scanning the export publish finalises (graph.partial.edn) leaves a terminal node and an index that cannot take findings: the --allow-journal-secrets retry then hits index-changed (:360). Minimum fix: state that the journal is scanned from a scratch export taken after settle and before the workspace snapshot, index and terminal node, then deleted; add a test that a refusal leaves no index and no result node and that the retry with the option succeeds on the same run."
+    },
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "sanitize",
+     "text": "Escaped literals survive and the final check reports success. _write_json (graph_tools.py:90-91) uses json.dumps with default ensure_ascii, and result.json is written the same way (graph_execute.py:470). Reproduced: json.dumps of a summary holding the literal M\u00fcller \"q\" a\\b gives M\\u00fcller \\\"q\\\" a\\\\b; the raw literal is not a substring. Raw replacement and the raw final search both miss it in pending.json, attempt.json, result.json, packet.json and session JSONL. PIM compress checks raw and escaped forms (ADR 0022, Checks before the file is replaced). Minimum fix: replace and search each literal in its JSON-escaped forms, including nested escaping, or in parsed JSON strings; test a literal with a quote, a backslash and a non-ASCII character."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "scan",
+     "text": "Redact-and-continue gives the operator no signal: the only record is attempt.json. A real token in a worker reply is already in the session transcript and needs rotation; PIM ADR 0022 (Who decides) has the orchestrator report the finding, and the comment on issue 5 asked for a refusal naming kind and location. Return redaction kinds and counts from dispatch and step, and show them in graph show and the publish findings."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "scan",
+     "text": "Tool path is underspecified. execute() writes attempt.json with the raw tool evidence: tool.runs[].stdout (graph_tools.py:529), tool.outputs and checks[].evidence, plus stdout-N.txt and stderr-N.txt. The acceptance scans only outputs, summary and failure reason, and tools have no result.json, yet the tool test requires the token absent from attempt.json. State that tool evidence in attempt.json is redacted and whether stdout and stderr files wait for publish; result.args (bound run params) is submitted unscanned."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "scan",
+     "text": "Text can enter the outcome after the scan. check_shape quotes undeclared output keys in its problems (graph_tools.py:108), which become the run_fail reason, so a token used as an output key reaches the store if only values are replaced before validation. Scan the built Outcome (outputs, result, reason, keys included) as well. Also, a crash between the result.json rewrite and pending.json (graph_execute.py:470-471) makes the re-accept write attempt.json with an empty redaction record."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "publish",
+     "text": "A token in inputs/ or evidence/ is only reported: publish succeeds without the operator option and the published archive holds the token in a file, while the same token in the journal blocks. run.json and files the index excludes (plan archive-index) are not scanned at all. Either require the same operator decision for file matches or have the docs issue state that a published archive with non-empty findings is not shareable."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "sanitize",
+     "text": "The pattern step contradicts the epic. The epic says assigned-secret is reported, not acted on, everywhere new; sanitize applies the pattern redaction publish applies to every copied text file, which includes inputs/, evidence/ and run.json that publish never rewrites. Name the patterns and directories. The final check fails with sanitize-incomplete naming a literal number, but a token-pattern match has none: state what is reported, and that a token in graph.edn must be named in the values file."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "sanitize",
+     "text": "Verify and provenance on DIR are undefined. verify() runs trace(), which takes run_dir.parents[1] as the plan directory and re-hashes evidence ref targets (graph_record.py:581-645). DIR is not under runs/<id>, and files changed by sanitize no longer match the #sha256 ref targets or the inputs manifest pins. State that the provenance trace is skipped on a sanitized archive and add it to the fixed list of unsupported guarantees."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "sanitize",
+     "text": "Missing failure paths. The scratch store holds the whole journal with the secret; its deletion is a step, with no cleanup stated for sanitize-refused, sanitize-incomplete or a crash. Use try/finally and test that no scratch store remains after a refusal. Removing DIR on failure deletes existing content if the operator names an existing directory: refuse a DIR that exists and is not empty."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "sanitize",
+     "text": "Literal numbering differs from PIM. Momotron numbers a literal by its line number; PIM numbers literals in the order given, ignores empty lines and a leading byte order mark, and accepts CRLF (ADR 0022, Naming the values). With a blank line the number in sanitize-refused disagrees with the [REDACTED:literal-N] markers and sanitized.json counts, and a CRLF file never matches in copied files. Parse the values file by PIM's rules."
+    }
+   ],
+   "verdict": "revise"
+  },
+  "status": "succeeded",
+  "summary": "Two ordering and coverage defects need a plan revision: the publish journal scan contradicts the existing index-then-export order, and sanitize misses JSON-escaped literals while reporting success. Eight further notes cover unstated behaviour and missing failure paths."
+ }
+}

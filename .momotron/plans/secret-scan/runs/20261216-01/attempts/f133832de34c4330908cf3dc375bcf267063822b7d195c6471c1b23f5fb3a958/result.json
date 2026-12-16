@@ -1,0 +1,57 @@
+{
+ "outputs": {
+  "findings": [
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "scan",
+    "text": "The scanned fields (outputs, summary, failure reason) are narrower than the files the tests require clean. A tool attempt.json holds tool.runs[].stdout, stderr and parsed (graph_tools.py:529-536, 639) and stdout-N.txt/stderr-N.txt are written beside it (646); an agent attempt.json holds submitted, the whole reply (786), and result.json keeps any extra reply keys. The test \"the same for a tool result\" cannot pass by redacting the three named fields only. Scan every string of the reply and of the tool evidence, and state whether stdout/stderr files are redacted at submission or left to publish."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "publish",
+    "text": "The refusal order is implicit. Recorder.publish writes the index (graph_record.py:370), then the terminal node holding index_sha256 (385), then exports (395), and _export records the terminal head in archive.json on its first call (477). Failing before the index exists while writing journal findings into the index needs a separate trial export taken before the index and the terminal node, written outside graph.edn, recording no archive.json and deleted afterwards. Also state that a refusal creates no terminal node: otherwise the retry with --allow-journal-secrets fails with index-changed (361)."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "publish",
+    "text": "The test needs a store written with the submission scan disabled, but issue scan defines no way to disable it. Say that the test patches the scan function (or submits through the binding directly) and that no environment variable or config key disables the scan in production; an executor could otherwise add a switch that reopens the gap."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "sanitize",
+    "text": "Two literal numberings. The plan numbers [REDACTED:literal-N] by line number; PIM numbers literals in order after dropping empty lines and a byte order mark (pim crates/pim-app/src/compress.rs:113, ADR 0022 Naming the values) and gives the number only in the message text (redact.rs:557), not in structured details. With one empty line the numbers differ, so sanitize-refused and sanitized.json name different literals. Define N as PIM ordinal, parse the file by PIM rules (BOM ignored, CRLF, spaces kept, empty lines skipped) and pass PIM message through."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "sanitize",
+    "text": "Import and scratch store are underspecified. restore imports with --fork (graph_record.py:714), which gives a new store id and chain (ADR 0022, What a recipient can verify); sanitize must use the plain import (graph_import), or the head and store id in DIR/graph.edn will not be the source ones and --against compares nothing. The scratch store is a full copy of the journal with the secret: require its removal, with any sidecar and temporary files, on every exit path including sanitize-refused, sanitize-incomplete and an exception. Refuse a binding whose Pim.compress lacks redact_values_file."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "sanitize",
+    "text": "sanitize-incomplete names a file and literal number, but the final search also covers token patterns, which have no literal number; name the kind for those. Related: the remedy publish offers for journal-secret is graph sanitize, which removes a journal token only when the values file holds its exact text, yet the publish finding gives only {path, kind, class, count} with path graph.edn. Report the node id and field of each journal match (the form of PIM positions), without the value, so the operator can find the text to name."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "sanitize",
+    "text": "Replacement changes copied files, so digests that DIR still carries stop matching DIR: index_sha256 on the terminal node, artifact digests in results, pinned input digests in the manifest and hook evidence refs. verify traces those refs today (graph_record.py:558). Add evidence references in the graph to the fixed unsupported list in sanitized.json and state that verify on DIR skips the trace. ADR 0022 also refuses a literal in an output named route, candidates or verdict and in outputs declared as numbers; the docs issue should list these with labels as sanitize-refused cases."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "plan",
+    "text": "The comment on Momotron #5 asks that a matching submission be refused and the worker asked again; issue scan redacts and accepts instead. The reason given holds (_dispatch_packet re-reads an existing result.json without prompting, graph_execute.py:957). Record the change as a decision in docs/architecture.md and in the issue update, so the delivered behaviour is not read as a missed requirement. The cross-plan prerequisites (#17, #19, #22) exist only in the epic description; the executor must confirm they are merged before starting."
+   }
+  ],
+  "verdict": "accept"
+ },
+ "status": "succeeded",
+ "summary": "Dependencies are acyclic (scan -> publish -> sanitize -> docs) and the four issues cover Momotron #5; the code and PIM claims checked hold at this checkout and PIM b1ad0f6. No blocking finding; eight nonblocking notes for the executor, mostly places where an acceptance text is narrower than its own test or leaves an ordering implicit."
+}

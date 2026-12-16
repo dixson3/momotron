@@ -1,0 +1,13 @@
+{
+ "status": "succeeded",
+ "summary": "Publish checks a scratch journal export and all indexed paths and content that cannot be rewritten, before snapshotting the workspace or writing the index or terminal result. The scratch export is removed on success and failure. Findings omit matched content. --allow-secrets is an operator decision, with an EDN sanitize remedy and a Ladybug-specific private archive message. Interrupted publication resumes from the pinned index and its findings without requiring the flag a second time. Existing hook rewrite fixtures now use suspected assignments so they still exercise publish-time rewriting after ingress began redacting tokens. Targeted PIM checks passed (9 tests), including both backends, interruption, the default empty findings list, and coverage. Ruff lint and format checks passed.",
+ "outputs": {
+  "summary": "Publish checks a scratch journal export and all indexed paths and content that cannot be rewritten, before snapshotting the workspace or writing the index or terminal result. The scratch export is removed on success and failure. Findings omit matched content. --allow-secrets is an operator decision, with an EDN sanitize remedy and a Ladybug-specific private archive message. Interrupted publication resumes from the pinned index and its findings without requiring the flag a second time. Existing hook rewrite fixtures now use suspected assignments so they still exercise publish-time rewriting after ingress began redacting tokens. Targeted PIM checks passed (9 tests), including both backends, interruption, the default empty findings list, and coverage. Ruff lint and format checks passed.",
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_record.py",
+   "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+   "skills/momotron/SKILL.md",
+   "tests/test_graph_record.py"
+  ]
+ }
+}
