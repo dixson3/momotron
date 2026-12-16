@@ -1,0 +1,42 @@
+{
+ "artifacts": {
+  ".gitignore": "046b8635551843f9396199b2e689bb32142877adbeba1173fe4608098e2a71f6",
+  ".momotron/.gitignore": "659251661d52b7a7a3ea8e6bb7e15a102555447afce6ab377813ea0a12f7a827",
+  ".momotron/plans/archive-tracking/runs/20261216-01/run.json": "ad3876acdf9f837c1325501fd6d2734b8e62f3cdccacd09a574b5aeb34978eef",
+  "docs/requirements-matrix.md": "126c1606c95f40305f27810b7280f41426a65b2b44253fdac429463d56563f95",
+  "skills/momotron/scripts/momotron_lib/config.py": "3dbcc7a897e8ec02d71124cea780b175d4f9f112688a772bf508715c0f32fa9a",
+  "skills/momotron/scripts/momotron_lib/engine.py": "2bf0c36378a94ffddcbf5d143a4b23497b3972e2d7548f1ea6349c3025b35f9b",
+  "skills/momotron/scripts/momotron_lib/graph_record.py": "d3e005746cf5a5f4328583c98ebd562c8179e0e8249211c097315dfa59df72c2",
+  "skills/momotron/scripts/momotron_lib/verbs_graph.py": "e84a4eb79a0ba517203dde8ce338c0febbe00063c4a2ccb81da088180f713fc5",
+  "tests/test_config.py": "4c6c1e649a64fe014304ca893fe116d8c774512097efe08e64ee53da6f9be810",
+  "tests/test_graph_e2e.py": "9ecebdb347a083476147fbec060113159db0b793b8a91cebe202c2466acb7584",
+  "tests/test_graph_record.py": "8f3549d72895e0dd27d3e8387049ff49bdd246013b95633a8473ca00c4629a7b"
+ },
+ "attempt": "4ffe7c25025afabfad5d998dca793505fe07d331907c258acb77617b53c1f5b5",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "occurrence": "cea81d794496e65632c384caf16eb6e92acc90badc4e6b29ce9509c37985f4fb",
+ "reason": null,
+ "result_sha256": "7c65dfb0566590387c58a6d923dbdb80a3d3994e6416b3f7b8bd448a61188c72",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    ".gitignore",
+    ".momotron/.gitignore",
+    ".momotron/plans/archive-tracking/runs/20261216-01/run.json",
+    "docs/requirements-matrix.md",
+    "skills/momotron/scripts/momotron_lib/config.py",
+    "skills/momotron/scripts/momotron_lib/engine.py",
+    "skills/momotron/scripts/momotron_lib/graph_record.py",
+    "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+    "tests/test_config.py",
+    "tests/test_graph_e2e.py",
+    "tests/test_graph_record.py"
+   ],
+   "summary": "Implemented the managed .momotron/.gitignore block, shared the machine-local patterns with the artifact index, and added warnings for stale rules and excluded run directories. Init validates the ignore file before writing project files. It preserves LF and CRLF, preserves bytes outside the block in mixed files, and rejects nonregular, unreadable, and invalid UTF-8 ignore files. Both ignore files in this repository match the requested rule placement and order.\n\nThe archive-index merge is present at the base (1920c43). A scratch comparison at that base found that only the two ignore files changed, the same four tracked cache files remained ignored, and no existing path became ignored or unignored. Previously committed archive files are byte-identical to the base. The preexisting archive-index tests still cover projects without the managed block. New tests cover the managed override, a nested snapshot .gitignore, a persistent exception after the end marker, and forced tracking. Machine-local files are planted before publish, including in attempts and outside Git. The end-to-end tests check the full untracked path set and clone, verify and restore on EDN and Ladybug.\n\nWith MOMOTRON_PIM_REQUIRE=1, pytest on test_config, test_graph_e2e, test_graph_record and test_coverage with the rules-relevant selection reported 27 passed and 13 deselected. A standalone config and coverage run reported 20 passed. Ruff format --check passed on all seven changed Python files, Ruff lint passed repository-wide, and git diff --check passed. Four preexisting repository-wide formatting findings remain in the scope of #18. Git line-ending conversion was reproduced in a scratch repository and will be documented in the docs issue, including the opt-in Git attribute tested to preserve bytes."
+  },
+  "status": "succeeded",
+  "summary": "Implemented the managed .momotron/.gitignore block, shared the machine-local patterns with the artifact index, and added warnings for stale rules and excluded run directories. Init validates the ignore file before writing project files. It preserves LF and CRLF, preserves bytes outside the block in mixed files, and rejects nonregular, unreadable, and invalid UTF-8 ignore files. Both ignore files in this repository match the requested rule placement and order.\n\nThe archive-index merge is present at the base (1920c43). A scratch comparison at that base found that only the two ignore files changed, the same four tracked cache files remained ignored, and no existing path became ignored or unignored. Previously committed archive files are byte-identical to the base. The preexisting archive-index tests still cover projects without the managed block. New tests cover the managed override, a nested snapshot .gitignore, a persistent exception after the end marker, and forced tracking. Machine-local files are planted before publish, including in attempts and outside Git. The end-to-end tests check the full untracked path set and clone, verify and restore on EDN and Ladybug.\n\nWith MOMOTRON_PIM_REQUIRE=1, pytest on test_config, test_graph_e2e, test_graph_record and test_coverage with the rules-relevant selection reported 27 passed and 13 deselected. A standalone config and coverage run reported 20 passed. Ruff format --check passed on all seven changed Python files, Ruff lint passed repository-wide, and git diff --check passed. Four preexisting repository-wide formatting findings remain in the scope of #18. Git line-ending conversion was reproduced in a scratch repository and will be documented in the docs issue, including the opt-in Git attribute tested to preserve bytes."
+ }
+}

@@ -1,0 +1,41 @@
+{
+ "accepts": {
+  "findings": {
+   "required": true,
+   "type": "array"
+  },
+  "verdict": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "reviewer",
+ "attempt": "77d8270e457bda344f59efc6e311548c7f41891327c3ef5c90e08c4cd1fe437b",
+ "description": null,
+ "element": "plan-validation#round/review",
+ "kind": "agent",
+ "occurrence": "65b349d60fc5ed6e4f4c5993d8be90614e2a5188044aa89e9cfc0aab03570769",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-validation",
+ "process_run": "1292d372f1b182938ca51e5907e4f764e05d9d6cf9f93280068b97c05ef6d60a",
+ "result_path": "/Users/james.dixson/workspace/dixson3/momotron-wt/archive-tracking/.momotron/plans/archive-tracking/runs/20261216-01/attempts/77d8270e457bda344f59efc6e311548c7f41891327c3ef5c90e08c4cd1fe437b/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-validation/agents/reviewer.md",
+  "sha256": "546dff54eb16d4ec66434121e5c15520e2828cda370e9457d23a9926bcff0491",
+  "text": "# Plan reviewer\n\nReview only the plan revision in the packet (`subject.plan`, digest `subject.digest`). Check that\ndependencies are acyclic and complete, that acceptance criteria are testable and consistent with\neach other, and that the issues cover the objective.\n\nReturn `outputs.verdict` (`accept` or `revise`) and `outputs.findings`: a list of\n`{\"subject\": <issue alias or plan>, \"severity\": \"blocking|nonblocking\", \"text\": \u2026,\n\"disposition\": \"open\"}`. A finding without a subject, a severity of `blocking` or `nonblocking`,\nor a disposition fails the round check.\n\nMark a finding `blocking` only when the plan cannot be executed correctly as written. A round in\nwhich both reviews accept and no finding is `blocking` is accepted: its `nonblocking` findings are\nkept as notes with the accepted revision for the executor, and do not cause another revision.\n"
+ },
+ "round": "1292d372f1b182938ca51e5907e4f764e05d9d6cf9f93280068b97c05ef6d60a",
+ "run_id": "20261216-01",
+ "schema": "momotron-graph-packet/1",
+ "subject": {
+  "digest": "67d288ee29272145b5d78f6f72d2a1310a679b15aee4331d43a1bc91ff9ad3ac",
+  "file": "file:revisions/67d288ee29272145b5d78f6f72d2a1310a679b15aee4331d43a1bc91ff9ad3ac.edn",
+  "plan": "(pim {:format :pim/document :version 1 :role :definition :id \"archive-tracking\"}\n  (namespace work {:app issue}\n    (epic delivery {:title \"Say which run files are tracked and write the ignore rules at init (Momotron #20)\" :description \"Momotron does not say which files of a run directory belong in version control. momotron init writes .momotron/.gitignore holding only cache/ and never changes an existing file (config.init_project). For plan edn-run-stores the published archive was committed (commits daba9bf, 70fefd1) and the repository's root .gitignore was given rules for runs/*/store/, runs/*/controller.json, runs/*/graph.partial.edn and *.edn.lock by hand. Decision recorded by this plan: the run directory is the record and is tracked, published or not; only files that are machine-local or rebuilt from the record are ignored. Those are the run store (graph restore rebuilds it from graph.edn), the controller lease file, a partial export, store lock files, the intervention answer lock and atomic-write temporaries. Momotron never runs git add or git commit; it only writes ignore rules. Depends on plan archive-index (#19) being merged first: that plan keeps cache and ignored files out of the artifact index, which is what makes a clone of a tracked archive verify. Out of scope: reducing archive size by referencing Git objects, redaction (#5), absolute paths (#22).\"})\n    (issue rules {:title \"Write and maintain the ignore rules from momotron init\" :description \"config.init_project is idempotent and never overwrites; tests/test_config.py::test_init_is_idempotent_from_git_subdirectory requires a second run to report created == []. Projects initialised before this change have a .momotron/.gitignore without the new rules.\" :acceptance \"momotron init writes a managed block into .momotron/.gitignore, delimited by a begin and an end marker line that name momotron, holding these patterns relative to .momotron/: cache/, plans/*/runs/*/store/, plans/*/runs/*/controller.json, plans/*/runs/*/graph.partial.edn, plans/**/*.edn.lock, plans/*/runs/*/.intervention-answer.lock, plans/**/.*.tmp, plans/**/.clj-kondo/ and plans/**/.lsp/. When the file is missing it is created with the block. When the file exists without the block, the block is appended and every existing line is kept. When the block exists and differs from the current rules, only the text between the markers is replaced. Lines outside the markers are never changed. init reports the file under created when it creates it and under a new key updated when it changes it; a second run reports both lists empty, and the file's bytes are unchanged. The root .gitignore is never touched by init. In this repository the hand-written .momotron rules are removed from the root .gitignore and .momotron/.gitignore carries the managed block; git status reports the same set of untracked and ignored files under .momotron before and after, checked with git status --porcelain --ignored, and the four cache files force-added in 70fefd1 stay tracked. A test in a scratch Git repository runs init, new, plan start, the review doubles, run with the fake worker and graph publish on an EDN run store, then requires that git status --porcelain --untracked-files=all lists no path under store/, no controller.json, no graph.partial.edn and no lock or temporary file, that it lists run.json, inputs/, attempts/, artifacts/, graph.edn, result.edn and archive.json, and that after git add -A and a commit a fresh clone passes graph verify and graph restore. A second test covers the three file states (missing, present without the block, present with an outdated block) and the unchanged second run. The Ladybug backend is covered by one parametrized case of the first test showing its store directory is ignored.\"})\n    (issue docs {:title \"Document the tracked and ignored parts of a run directory\" :acceptance \"docs/graph-runtime.md, section Layout, lists every top-level name Momotron writes under runs/<id>/ (run.json, inputs/, attempts/, artifacts/, sessions/, controller/, evidence/ when a worker writes it, graph.edn, archive.json, result.edn, store/, controller.json, graph.partial.edn, lock and temporary files) with three facts for each: whether it is tracked, whether it can change after publish, and what is lost by deleting it. It states that deleting store/ keeps the run verifiable and restorable but ends status, resume and observe on it; that deleting run.json makes plan start create a new run in a new directory; that an unpublished run directory may be committed at any time and its tracked files keep changing until publish; and that Momotron writes ignore rules and never stages or commits. README.md (Review and publish) and skills/momotron/SKILL.md each say in one or two sentences what to commit after publish. docs/architecture.md records the decision, as an amendment to the ADR that covers the run directory or as a new ADR, and docs/requirements-matrix.md maps the new tests to a requirement. The documentation link checks and tests/test_coverage.py pass.\"})\n    (contains c1 delivery rules) (contains c2 delivery docs)\n    (depends-on d1 docs rules)))\n",
+  "revision": 1
+ },
+ "title": "Review dependencies, criteria and consistency"
+}

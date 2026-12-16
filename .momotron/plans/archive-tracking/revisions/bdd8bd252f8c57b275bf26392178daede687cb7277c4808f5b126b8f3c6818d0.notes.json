@@ -1,0 +1,125 @@
+{
+ "notes": [
+  {
+   "id": "g1-r2-red-team-1",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "rules",
+   "text": "A .gitignore inside the run directory overrides the block. Recorder._snapshot_workspace (graph_record.py:271-294) copies declared artifacts by relative path, so a worker that declares .gitignore produces artifacts/workspace/.gitignore, which Git ranks above .momotron/.gitignore. Reproduced with the block installed: after copying a root .gitignore holding dist/ there, git check-ignore -v reports artifacts/workspace/dist/a.whl ignored by the copy. This plan's own workers edit and will likely declare .gitignore. Test (2) does not cover it. Add a test case and document the outcome (archive-index refuses with evidence-ignored; remedy git add -f)."
+  },
+  {
+   "id": "g1-r2-red-team-2",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "rules",
+   "text": "The re-include line cannot help when a project rule excludes a parent of the run directory. Reproduced: a root .gitignore holding runs/ (common in ML projects) makes git check-ignore -v report runs/r1/run.json ignored by .gitignore:1 despite the block, because Git does not re-include below an excluded directory. Plan archive-index then skips its Git rule and publish succeeds, so the whole record is silently untracked. The planned warning checks only that the block is present. Have init or the run-creating verbs also warn when git check-ignore reports the run directory ignored, or document the case."
+  },
+  {
+   "id": "g1-r2-red-team-3",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "rules",
+   "text": "Ignore rules alone do not make a clone verify: Git line-ending conversion changes bytes. Reproduced: with a root .gitattributes holding '* text=auto', a CRLF file under artifacts/workspace/ has sha256 58055bdc... before commit and 911169dd... in the clone, which graph verify reports as digest-mismatch (graph_record.py:551-556). core.autocrlf=true has the same effect on LF files. The tests isolate Git configuration and so cannot see it. Either have init write a managed .momotron/.gitattributes line (plans/*/runs/** -text), or state the limit in the guide."
+  },
+  {
+   "id": "g1-r2-red-team-4",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "rules",
+   "text": "The block changes outcomes that plan archive-index specifies. Its tests (4) and (5) rely on an ignore rule hiding a file under evidence/ and attempts/*/result.json; if their scratch project runs momotron init and the rule sits in the root .gitignore, the re-include line cancels it and both tests fail. The shared table also widens archive-index's cache rule, which names only .clj-kondo, .lsp, __pycache__, .DS_Store, *.pyc, .intervention-answer.lock and atomic_write temporaries, to *.edn.lock, .*.lock and PIM temporaries. State that this plan updates those tests and the archive-index guide text."
+  },
+  {
+   "id": "g1-r2-red-team-5",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "rules",
+   "text": "Two acceptance tests can pass without proving the objective. The per-pattern test plants files 'in a published run directory' and requires them absent from the index: a file planted after publish is trivially absent, since the index is built once at publish (Recorder._index, graph_record.py:296-303). Plant before publish, including under attempts/ (a record file), and require publish to succeed and the clone to verify. Test (1) checks seven names present and three absent, while issue #20 requires that git status show only documented files: assert every untracked path under the run directory falls under a name the guide marks tracked."
+  },
+  {
+   "id": "g1-r2-red-team-6",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "docs",
+   "text": "The required sentence 'start is refused with run-exists' is true only for graph start (graph_layout.py:986-992). On a clone holding run.json and no store, plan start does not call G.start because latest_run_id() is set (engine.py:95-98); it opens the run store and fails with store-missing (graph_layout.py:834-835), as resume does. The guide should name the verb and give both errors, otherwise the documented behaviour does not match what the user of plan start sees."
+  },
+  {
+   "id": "g1-r2-red-team-7",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "docs",
+   "text": "For a declared artifact that matches a block pattern, the guide is to repeat archive-index's remedies, one of which is 'change the ignore rule'. Inside the managed block that remedy does not last: the next momotron init replaces the text between the markers, and until then every run-creating verb warns that the block is not current. State the two remedies that hold: git add -f on the file, or a negation line placed after the end marker. A test for the second would also confirm that lines after the block survive init."
+  },
+  {
+   "id": "g1-r2-red-team-8",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "rules",
+   "text": "'Nothing is written' on gitignore-malformed needs a reorder the acceptance does not mention: init_project creates processes/, cache/ and config.json before it reaches .gitignore (config.py:210-223), so the file must be parsed before any creation, and the malformed test should assert those paths are absent. Unspecified inputs: .momotron/.gitignore that is a directory, a symlink, unreadable or not UTF-8, and a file with mixed LF and CRLF endings. Name an error for each or state that init fails without writing."
+  },
+  {
+   "id": "g1-r2-red-team-9",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "plan",
+   "text": "The dependency on plan archive-index exists only as prose in the epic description, and the execution checkout is at 70fefd1 without it (no evidence-ignored or cache rule in momotron_lib). Nothing stops the rules issue from starting on that base, where the shared table has no second user and test (4) cannot pass. Add a first acceptance step to issue rules: confirm the base contains archive-index's index rules and stop with a clear message otherwise. The cache-rule name list here should also be re-read against archive-index's accepted revision before execution."
+  },
+  {
+   "id": "g1-r2-review-1",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "rules",
+   "text": "A declared artifact named .gitignore is copied to artifacts/workspace/.gitignore (graph_record.py:282-290 copies by workspace-relative path) and Git treats the copy as a live ignore file that outranks .momotron/.gitignore. Scratch check: with the block in place, adding artifacts/workspace/.gitignore holding dist/ makes git check-ignore -v report artifacts/workspace/dist/app.js as ignored by that copy. The re-include line therefore does not protect such a snapshot, and archive-index would refuse the publish with evidence-ignored. This plan itself edits the root .gitignore, so its own run will hold such a copy. Add this case to test (2) or state the limit in the guide."
+  },
+  {
+   "id": "g1-r2-review-2",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "rules",
+   "text": "The shared table is wider than the cache rule plan archive-index specifies (.clj-kondo, .lsp, __pycache__, .DS_Store, *.pyc, .intervention-answer.lock, atomic_write temporaries): it adds *.edn.lock, every .*.lock and both PIM temporary forms. Sharing the table therefore widens that rule, which the acceptance implies but does not state. The planted-file test does not say where or when files are planted; at the run root in a Git repository the git-ignored rule alone satisfies it. Plant them before publish under attempts/ (a record-file location, where an unwidened rule gives evidence-ignored) and also outside Git, and update the rule list archive-index adds to the Record section and the graph_record.py docstring."
+  },
+  {
+   "id": "g1-r2-review-3",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "rules",
+   "text": "Two clauses need a fixed reading. (a) \"git status --porcelain shows no tracked file changed apart from the two ignore files\" is false while this issue has uncommitted code, test and doc edits, and ignore rules never change a tracked file; the checks that carry weight are the ls-files -ci comparison and the newly-ignored list. State the comparison baseline, and also require that no path becomes newly unignored (today none would: the ignored paths under .momotron are store/, controller.json, .clj-kondo/ and .lsp/). (b) On gitignore-malformed \"nothing is written\": init_project creates processes/, cache/ and config.json before it reaches .gitignore (config.py:205-224), so say whether the check precedes those."
+  },
+  {
+   "id": "g1-r2-review-4",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "rules",
+   "text": "In the appended file state, existing lines are kept but lose their effect inside run directories, because the later line !plans/*/runs/*/** wins within one file. Scratch check: with cache/ and plans/*/runs/*/attempts/*/worker.log placed before the block, git check-ignore -v reports both artifacts/workspace/cache/y and the worker log matched by the negation, so not ignored. The acceptance says a user may rely on the kept cache/ line. The guide (docs issue) should say that a project rule for a run directory, including the negation that remedies evidence-ignored, goes after the end marker, and a file-state test should assert it."
+  },
+  {
+   "id": "g1-r2-review-5",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "docs",
+   "text": "Issue #20 requires that git status shows only files the documentation says to track. The docs acceptance classifies names under runs/<id>/ only, and test (1) asserts selected present and absent paths instead of the whole untracked set. After init, new, plan start and render, git status also lists .momotron/.gitignore, config.json, plan.edn, revisions/<digest>.edn with its notes file, and plan.html. Classify the plan-directory and .momotron top-level names in the same table, and have test (1) compare the full untracked list against that set so an unclassified new file fails the test."
+  },
+  {
+   "id": "g1-r2-review-6",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "plan",
+   "text": "The dependency on plan archive-index is stated in prose only. The worktree is at 70fefd1 without it: graph_record.py:61 still has EXCLUDE_TOP as the only exclusion, there is no shared table, and archive-index reports that the full suite fails on main (tests/test_cli.py::test_no_runtime_file_outside_skill_tree). Test (4) and the final full-suite criterion cannot pass until archive-index is merged into this branch. The executor should confirm that merge before starting issue rules; a precondition line in its acceptance would make the order checkable."
+  }
+ ],
+ "subject": "bdd8bd252f8c57b275bf26392178daede687cb7277c4808f5b126b8f3c6818d0"
+}

@@ -192,6 +192,10 @@ def cmd_graph(args):
             guidance=guidance,
             process_dirs=_pairs(args.process_dir),
         )
+    if args.action in ("start", "rerun"):  # a new run directory: its store should be ignored by Git
+        from . import engine as E
+
+        out = E.with_gitignore_warning(cfg, out, out.get("run_dir"))
     return {"result": "ok", "plan": pd.name, **out}
 
 

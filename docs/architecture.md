@@ -87,6 +87,8 @@ Momotron never compresses a run store. Compression keeps the resulting graph and
 
 A lock timeout, a defective store file and a write of unknown outcome are reported as `store-busy`, `store-defective` and `store-write-unknown`. Only the lock timeout is retried, for at most 30 seconds per call. A submission is recorded as refused only when PIM refused it.
 
+**Amendment for version control.** The [published run directory](graph-runtime.md#layout) is the versioned record. The export, index and evidence travel together so a clone can verify and restore the run. The store, live lease, partial export, locks, temporaries and caches are machine-local. `momotron init` maintains the rules in `.momotron/.gitignore`, and the artifact index uses the same machine-local patterns. Staging and committing are operator actions.
+
 ## ADR-013 · Format declared artifacts when a result is accepted
 
 Requirements: REQ-MOMO-008

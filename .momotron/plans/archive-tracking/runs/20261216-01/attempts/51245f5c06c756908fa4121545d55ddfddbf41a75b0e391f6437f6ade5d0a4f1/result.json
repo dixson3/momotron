@@ -1,0 +1,63 @@
+{
+ "outputs": {
+  "findings": [
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "rules",
+    "text": "A .gitignore inside the run directory overrides the block. Recorder._snapshot_workspace (graph_record.py:271-294) copies declared artifacts by relative path, so a worker that declares .gitignore produces artifacts/workspace/.gitignore, which Git ranks above .momotron/.gitignore. Reproduced with the block installed: after copying a root .gitignore holding dist/ there, git check-ignore -v reports artifacts/workspace/dist/a.whl ignored by the copy. This plan's own workers edit and will likely declare .gitignore. Test (2) does not cover it. Add a test case and document the outcome (archive-index refuses with evidence-ignored; remedy git add -f)."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "rules",
+    "text": "The re-include line cannot help when a project rule excludes a parent of the run directory. Reproduced: a root .gitignore holding runs/ (common in ML projects) makes git check-ignore -v report runs/r1/run.json ignored by .gitignore:1 despite the block, because Git does not re-include below an excluded directory. Plan archive-index then skips its Git rule and publish succeeds, so the whole record is silently untracked. The planned warning checks only that the block is present. Have init or the run-creating verbs also warn when git check-ignore reports the run directory ignored, or document the case."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "rules",
+    "text": "Ignore rules alone do not make a clone verify: Git line-ending conversion changes bytes. Reproduced: with a root .gitattributes holding '* text=auto', a CRLF file under artifacts/workspace/ has sha256 58055bdc... before commit and 911169dd... in the clone, which graph verify reports as digest-mismatch (graph_record.py:551-556). core.autocrlf=true has the same effect on LF files. The tests isolate Git configuration and so cannot see it. Either have init write a managed .momotron/.gitattributes line (plans/*/runs/** -text), or state the limit in the guide."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "rules",
+    "text": "The block changes outcomes that plan archive-index specifies. Its tests (4) and (5) rely on an ignore rule hiding a file under evidence/ and attempts/*/result.json; if their scratch project runs momotron init and the rule sits in the root .gitignore, the re-include line cancels it and both tests fail. The shared table also widens archive-index's cache rule, which names only .clj-kondo, .lsp, __pycache__, .DS_Store, *.pyc, .intervention-answer.lock and atomic_write temporaries, to *.edn.lock, .*.lock and PIM temporaries. State that this plan updates those tests and the archive-index guide text."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "rules",
+    "text": "Two acceptance tests can pass without proving the objective. The per-pattern test plants files 'in a published run directory' and requires them absent from the index: a file planted after publish is trivially absent, since the index is built once at publish (Recorder._index, graph_record.py:296-303). Plant before publish, including under attempts/ (a record file), and require publish to succeed and the clone to verify. Test (1) checks seven names present and three absent, while issue #20 requires that git status show only documented files: assert every untracked path under the run directory falls under a name the guide marks tracked."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "docs",
+    "text": "The required sentence 'start is refused with run-exists' is true only for graph start (graph_layout.py:986-992). On a clone holding run.json and no store, plan start does not call G.start because latest_run_id() is set (engine.py:95-98); it opens the run store and fails with store-missing (graph_layout.py:834-835), as resume does. The guide should name the verb and give both errors, otherwise the documented behaviour does not match what the user of plan start sees."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "docs",
+    "text": "For a declared artifact that matches a block pattern, the guide is to repeat archive-index's remedies, one of which is 'change the ignore rule'. Inside the managed block that remedy does not last: the next momotron init replaces the text between the markers, and until then every run-creating verb warns that the block is not current. State the two remedies that hold: git add -f on the file, or a negation line placed after the end marker. A test for the second would also confirm that lines after the block survive init."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "rules",
+    "text": "'Nothing is written' on gitignore-malformed needs a reorder the acceptance does not mention: init_project creates processes/, cache/ and config.json before it reaches .gitignore (config.py:210-223), so the file must be parsed before any creation, and the malformed test should assert those paths are absent. Unspecified inputs: .momotron/.gitignore that is a directory, a symlink, unreadable or not UTF-8, and a file with mixed LF and CRLF endings. Name an error for each or state that init fails without writing."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "plan",
+    "text": "The dependency on plan archive-index exists only as prose in the epic description, and the execution checkout is at 70fefd1 without it (no evidence-ignored or cache rule in momotron_lib). Nothing stops the rules issue from starting on that base, where the shared table has no second user and test (4) cannot pass. Add a first acceptance step to issue rules: confirm the base contains archive-index's index rules and stop with a clear message otherwise. The cache-rule name list here should also be re-read against archive-index's accepted revision before execution."
+   }
+  ],
+  "verdict": "accept"
+ },
+ "status": "succeeded",
+ "summary": "Revision 2 is executable as written: the cited code, the PIM temporary and lock names and the Git re-include behaviour were checked and hold (git 2.56.1 scratch repository). Nine nonblocking findings cover cases where the record is still hidden from a clone, interactions with plan archive-index, and acceptance tests that can pass without proving the objective."
+}

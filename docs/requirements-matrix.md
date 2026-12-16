@@ -11,7 +11,7 @@ The [architecture decisions](architecture.md) define these IDs. The coverage tes
 | :-- | :-- |
 | REQ-MOMO-001 | `test_coverage.py` |
 | REQ-MOMO-002 | `test_cli.py`, `test_installation.py` |
-| REQ-MOMO-003 | `test_config.py` |
+| REQ-MOMO-003 | `test_config.py`, `test_graph_e2e.py` |
 | REQ-MOMO-004 | `test_graph_layout.py` |
 | REQ-MOMO-005 | `test_graph_execute.py` |
 | REQ-MOMO-006 | `test_graph_execute.py`, `test_ledger.py` |

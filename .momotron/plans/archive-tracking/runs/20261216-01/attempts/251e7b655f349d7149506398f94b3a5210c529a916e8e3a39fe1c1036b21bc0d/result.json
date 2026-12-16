@@ -1,0 +1,45 @@
+{
+ "outputs": {
+  "findings": [
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "rules",
+    "text": "A declared artifact named .gitignore is copied to artifacts/workspace/.gitignore (graph_record.py:282-290 copies by workspace-relative path) and Git treats the copy as a live ignore file that outranks .momotron/.gitignore. Scratch check: with the block in place, adding artifacts/workspace/.gitignore holding dist/ makes git check-ignore -v report artifacts/workspace/dist/app.js as ignored by that copy. The re-include line therefore does not protect such a snapshot, and archive-index would refuse the publish with evidence-ignored. This plan itself edits the root .gitignore, so its own run will hold such a copy. Add this case to test (2) or state the limit in the guide."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "rules",
+    "text": "The shared table is wider than the cache rule plan archive-index specifies (.clj-kondo, .lsp, __pycache__, .DS_Store, *.pyc, .intervention-answer.lock, atomic_write temporaries): it adds *.edn.lock, every .*.lock and both PIM temporary forms. Sharing the table therefore widens that rule, which the acceptance implies but does not state. The planted-file test does not say where or when files are planted; at the run root in a Git repository the git-ignored rule alone satisfies it. Plant them before publish under attempts/ (a record-file location, where an unwidened rule gives evidence-ignored) and also outside Git, and update the rule list archive-index adds to the Record section and the graph_record.py docstring."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "rules",
+    "text": "Two clauses need a fixed reading. (a) \"git status --porcelain shows no tracked file changed apart from the two ignore files\" is false while this issue has uncommitted code, test and doc edits, and ignore rules never change a tracked file; the checks that carry weight are the ls-files -ci comparison and the newly-ignored list. State the comparison baseline, and also require that no path becomes newly unignored (today none would: the ignored paths under .momotron are store/, controller.json, .clj-kondo/ and .lsp/). (b) On gitignore-malformed \"nothing is written\": init_project creates processes/, cache/ and config.json before it reaches .gitignore (config.py:205-224), so say whether the check precedes those."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "rules",
+    "text": "In the appended file state, existing lines are kept but lose their effect inside run directories, because the later line !plans/*/runs/*/** wins within one file. Scratch check: with cache/ and plans/*/runs/*/attempts/*/worker.log placed before the block, git check-ignore -v reports both artifacts/workspace/cache/y and the worker log matched by the negation, so not ignored. The acceptance says a user may rely on the kept cache/ line. The guide (docs issue) should say that a project rule for a run directory, including the negation that remedies evidence-ignored, goes after the end marker, and a file-state test should assert it."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "docs",
+    "text": "Issue #20 requires that git status shows only files the documentation says to track. The docs acceptance classifies names under runs/<id>/ only, and test (1) asserts selected present and absent paths instead of the whole untracked set. After init, new, plan start and render, git status also lists .momotron/.gitignore, config.json, plan.edn, revisions/<digest>.edn with its notes file, and plan.html. Classify the plan-directory and .momotron top-level names in the same table, and have test (1) compare the full untracked list against that set so an unclassified new file fails the test."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "plan",
+    "text": "The dependency on plan archive-index is stated in prose only. The worktree is at 70fefd1 without it: graph_record.py:61 still has EXCLUDE_TOP as the only exclusion, there is no shared table, and archive-index reports that the full suite fails on main (tests/test_cli.py::test_no_runtime_file_outside_skill_tree). Test (4) and the final full-suite criterion cannot pass until archive-index is merged into this branch. The executor should confirm that merge before starting issue rules; a precondition line in its acceptance would make the order checkable."
+   }
+  ],
+  "verdict": "accept"
+ },
+ "status": "succeeded",
+ "summary": "Revision 2 is executable as written: the two issues form an acyclic chain (docs after rules), cover every request in issue #20, and the cited code, repository state and gitignore semantics check out in the worktree and a scratch repository. Six nonblocking notes for the executor, no blocking finding."
+}
