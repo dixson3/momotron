@@ -41,7 +41,7 @@ Resume reopens the same run and store. A run keeps the store backend it was crea
 
 Completion hooks come from `.momotron/policy.json` and the plan's `:hooks` selections. `graph policy-why` explains the resolution. Relay a conflict or failed guarded close to the operator with its evidence.
 
-After completion, `graph publish <plan> --workspace <checkout>` records the run. `graph inspect <run-dir>` traces the record offline. Publishing an unfinished run with `--terminal exception` requires an operator decision.
+After completion, `graph publish <plan> --workspace <checkout>` records the run. `graph inspect <run-dir>` traces the record offline. Publishing an unfinished run with `--terminal exception` requires an operator decision. Publish reports `drift`: declared files that changed in the workspace since they were accepted. Relay a non-empty list to the operator; `--refuse-drift` makes publish fail on it instead and is the operator's choice.
 
 ## Render and review
 

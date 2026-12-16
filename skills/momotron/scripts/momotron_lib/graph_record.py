@@ -426,6 +426,45 @@ class Recorder:
                     out.append({**entry, "copied": None, "note": "changed or missing in the workspace"})
         return out
 
+    def _drift(self) -> list[dict] | None:
+        """Declared artifacts whose workspace file differs from the digest of the last accepted
+        attempt that declared the path (``observed_sha256`` None: the file is gone). A path that
+        only differs from an earlier attempt's digest is not drift: a later task rewrote it and
+        declared it again. None when publish was given no workspace to compare with."""
+        if self.workspace is None:
+            return None
+        last: dict[str, tuple[tuple, str, str]] = {}
+        for pf in (self.run.path / "attempts").glob("*/pending.json"):
+            pending = X._read(pf) or {}
+            arts = (
+                (pending.get("result") or {}).get("artifacts") if pending.get("kind") == "complete" else None
+            )
+            if not arts or (X._read(pf.parent / "ack.json") or {}).get("refused"):
+                continue
+            # runs accepted before accepted_seq existed fall back to time, then to the id
+            order = (
+                pending.get("accepted_seq") or 0,
+                pending.get("persisted_at") or "",
+                pf.stat().st_mtime_ns,
+                pending["attempt"],
+            )
+            for rel, digest in arts.items():
+                if rel not in last or order > last[rel][0]:
+                    last[rel] = (order, pending["attempt"], digest)
+        out = []
+        for rel, (_, attempt, digest) in sorted(last.items()):
+            f = self.workspace / rel
+            observed = _sha(f) if f.is_file() else None
+            if observed != digest:
+                out.append(
+                    {"path": rel, "attempt": attempt, "accepted_sha256": digest, "observed_sha256": observed}
+                )
+        return out
+
+    def _stored_drift(self) -> list[dict] | None:
+        idx = X._read(self.run.path / INDEX_REL) or {}
+        return idx.get("drift")
+
     def _index(self, snapshot: list[dict]) -> tuple[list[dict], dict, list[dict]]:
         """The files the published record lists, the exclusion rules applied and the files left
         out, each with its rule. Checked in this order: ``cache`` (never a named file),
@@ -495,12 +534,18 @@ class Recorder:
     def terminal_nodes(self) -> list[dict]:
         return [{"id": n["id"], **(n.get("props") or {})} for n in self.pl._nodes(RESULT_LABEL)]
 
-    def publish(self, *, terminal: str | None = None, reason: str | None = None) -> dict:
+    def publish(
+        self, *, terminal: str | None = None, reason: str | None = None, refuse_drift: bool = False
+    ) -> dict:
         busy = X.active_prompt(self.run)
         if busy:
             raise MomoError("controller-busy", f"controller prompt {busy['prompt_id']} is still running")
+        if refuse_drift and self.workspace is None:
+            raise MomoError(
+                "usage", "--refuse-drift compares declared artifacts with a workspace: give --workspace"
+            )
         if (self.run.path / RESULT_FILE).is_file():
-            return {"result": "ok", "existing": True, **self.verify_here()}
+            return {"result": "ok", "existing": True, "drift": self._stored_drift(), **self.verify_here()}
         ctl = X.Controller(self.pl, self.workspace or self.run.path, None, owner="momotron-publish")
         ctl.acquire()  # no controller verb can claim while the run is being recorded
         try:
@@ -518,9 +563,21 @@ class Recorder:
                     f"open owners {sorted(a for a, o in st.items() if not o['closed'])}; finish the run or "
                     "publish an explicit terminal exception (--terminal exception --reason …)",
                 )
+            prior = self.terminal_nodes()
+            # compared before anything is copied or rewritten; an interrupted publish keeps the
+            # report its stored index holds
+            drift = self._stored_drift() if prior else self._drift()
+            if refuse_drift and drift and not prior:
+                raise MomoError(
+                    "artifacts-drifted",
+                    f"{len(drift)} declared artifact(s) changed in the workspace since they were accepted: "
+                    f"{[d['path'] for d in drift]}. Nothing was published. Restore the accepted bytes, or "
+                    "publish without --refuse-drift to record the report with the run.",
+                    drift=drift,
+                    remedies=["restore the accepted bytes", "publish without --refuse-drift"],
+                )
             snapshot = self._snapshot_workspace()  # copies first, so they are redacted too
             redactions = self._redact()
-            prior = self.terminal_nodes()
             if prior:  # an interrupted publish: the terminal record stands, files must not change
                 rec = prior[-1]
                 idx = self.run.path / INDEX_REL
@@ -536,6 +593,7 @@ class Recorder:
                     "workspace": snapshot,
                     "exclusion": exclusion,
                     "excluded": excluded,
+                    "drift": drift,
                 }
                 T._write_json(self.run.path / INDEX_REL, index)
                 rec = {
@@ -615,6 +673,8 @@ class Recorder:
                 # an index written before the exclusion rules existed has neither key
                 "exclusion": index.get("exclusion"),
                 "excluded": dict(sorted(Counter(e["rule"] for e in index.get("excluded") or []).items())),
+                # None: no workspace was given, or the index predates the drift report
+                "drift": index.get("drift"),
             }
         except BaseException:
             ctl.release("publish-failed")

@@ -3,6 +3,7 @@
 Usage: python check_citations.py <artifact_dir> <min_sources>. Exit 0 when report.md cites at
 least <min_sources> distinct sources inline and lists every cited source under '## Sources'.
 """
+
 import re
 import sys
 from pathlib import Path

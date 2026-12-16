@@ -1,5 +1,6 @@
 """Stand-in for a fresh harness session: fake_harness.py <packet> <result>.
 FAKE_HARNESS_MODE: succeed | hang | noresult | decide-accept."""
+
 import json
 import os
 import sys
@@ -15,6 +16,10 @@ if mode == "hang":
 if mode == "noresult":
     sys.exit(0)
 if packet.get("schema") == "momotron-controller-packet/1":
-    json.dump({"decision": "accept", "reason": "agent controller verified", "evidence": ["fake"]}, open(result, "w"))
+    json.dump(
+        {"decision": "accept", "reason": "agent controller verified", "evidence": ["fake"]}, open(result, "w")
+    )
 else:
-    json.dump({"status": "succeeded", "summary": f"fresh session did {packet['node']['id']}"}, open(result, "w"))
+    json.dump(
+        {"status": "succeeded", "summary": f"fresh session did {packet['node']['id']}"}, open(result, "w")
+    )

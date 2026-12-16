@@ -86,3 +86,13 @@ An EDN store has no owner to start, find or stop, and its file can be read witho
 Momotron never compresses a run store. Compression keeps the resulting graph and discards the individual events, their actors and the command boundaries. A published run exports every command from genesis, and `result.edn` records whether the export does.
 
 A lock timeout, a defective store file and a write of unknown outcome are reported as `store-busy`, `store-defective` and `store-write-unknown`. Only the lock timeout is retried, for at most 30 seconds per call. A submission is recorded as refused only when PIM refused it.
+
+## ADR-013 · Format declared artifacts when a result is accepted
+
+Requirements: REQ-MOMO-008
+
+The controller takes the sha256 of each artifact a worker declares when it accepts the reply. Formatters configured under `format` in `.momotron/policy.json` run in that acceptance path, immediately before the digests, so the accepted digest is of the formatted bytes. The [graph runtime guide](graph-runtime.md#formatting-declared-artifacts) describes the key, the failure cases and the record in `attempt.json`.
+
+Formatting is not a tool step of the `plan-task` process, for three reasons. A step after the worker's task would run after that task's result and digests were accepted. Tool arguments are single values and cannot carry the list of declared files. And a change to the process changes the pinned inputs of every run. The cost is that formatting is not a graph step: its evidence is in `attempt.json`, not in the journal.
+
+Files under `.momotron/` are plan data and are never formatted. Publish reports declared artifacts that changed in the workspace after their last acceptance, and `--refuse-drift` turns that report into a refusal. A file rewritten inside a published run directory is detected by `graph verify`; Momotron cannot prevent it.

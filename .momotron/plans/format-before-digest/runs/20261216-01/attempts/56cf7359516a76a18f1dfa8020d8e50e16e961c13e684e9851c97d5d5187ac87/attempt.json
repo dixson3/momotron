@@ -1,0 +1,28 @@
+{
+ "artifacts": {
+  ".momotron/policy.json": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9",
+  "skills/momotron/scripts/momotron_lib/graph_execute.py": "e93558df690203b3985cc3ee41d2a0496aceaf68200a368bd2045d353b6fd8b4",
+  "skills/momotron/scripts/momotron_lib/graph_policy.py": "6ce0d2aa47b367b5680955d33a0b384462b865d57f89403fc06d3be72a5dc0ce",
+  "tests/test_graph_execute.py": "abbe56d1c7044fe1e20996617e44e20acc229255e6be3ff921eb8fd65a9a895b"
+ },
+ "attempt": "56cf7359516a76a18f1dfa8020d8e50e16e961c13e684e9851c97d5d5187ac87",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "occurrence": "e91c8381d3e9975a86ef2ff02cc53dda172d7b1abc1aae7709a4fb4de6191bfa",
+ "reason": null,
+ "result_sha256": "b65a4014c4f50aca816768f024b94c4fad2528b96d219c30d2fc58b57412a431",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    ".momotron/policy.json",
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/graph_policy.py",
+    "tests/test_graph_execute.py"
+   ],
+   "summary": "graph_policy.py: policy.json accepts the top-level key format, a list of {match, command[, timeout]}; format_problems validates it at load (policy-invalid), with a default timeout of 30 s and a maximum of 50 s so a formatter stays inside the 60 s controller lease. graph_execute.py: format_artifacts runs each entry once, in the workspace, on the declared artifacts whose file name matches, never on a file under .momotron/, and records command, files, exit status, changed files and the policy sha256. _outcome runs it after the declared paths are checked and before any digest is taken, so the accepted digest is of the formatted bytes; the records go to attempt.json only. A non-zero exit fails the attempt with a reason quoting up to five lines of formatter output, so the worker is asked again. A formatter that cannot be started or times out raises formatter-unavailable before attempt.json, pending.json or the store is written. Following the plan notes, formatters run only when a reply can still be accepted: not for a replay of an accepted attempt (which re-hashes the files) and not for a reply to a superseded attempt; a repeat of a reply whose attempt failed on its formatter carries the recorded failure. The entries are read from the plan project's policy file, and commands run in the packet's workspace. The repository gains .momotron/policy.json with one entry running `uv run --quiet ruff format --force-exclude` on *.py, which uses the locked ruff the suite checks with. Tests in tests/test_graph_execute.py (EDN run store, a formatter double that upper-cases files): the accepted digest equals the formatted bytes and differs from what the worker wrote, a file under .momotron/ and a file matching no pattern are untouched, attempt.json holds the record, a repeated reply is one accepted result and does not run the formatter again; a failing formatter fails the attempt and the task is dispatched again; cannot-start and timeout raise formatter-unavailable with nothing persisted and the same reply is accepted after the policy is fixed; malformed entries are policy-invalid. Results: tests/test_graph_execute.py, test_graph_policy.py, test_cli.py, test_coverage.py: 56 passed, 1 failed (test_no_runtime_file_outside_skill_tree, which fails on main and is fixed by plan archive-index)."
+  },
+  "status": "succeeded",
+  "summary": "graph_policy.py: policy.json accepts the top-level key format, a list of {match, command[, timeout]}; format_problems validates it at load (policy-invalid), with a default timeout of 30 s and a maximum of 50 s so a formatter stays inside the 60 s controller lease. graph_execute.py: format_artifacts runs each entry once, in the workspace, on the declared artifacts whose file name matches, never on a file under .momotron/, and records command, files, exit status, changed files and the policy sha256. _outcome runs it after the declared paths are checked and before any digest is taken, so the accepted digest is of the formatted bytes; the records go to attempt.json only. A non-zero exit fails the attempt with a reason quoting up to five lines of formatter output, so the worker is asked again. A formatter that cannot be started or times out raises formatter-unavailable before attempt.json, pending.json or the store is written. Following the plan notes, formatters run only when a reply can still be accepted: not for a replay of an accepted attempt (which re-hashes the files) and not for a reply to a superseded attempt; a repeat of a reply whose attempt failed on its formatter carries the recorded failure. The entries are read from the plan project's policy file, and commands run in the packet's workspace. The repository gains .momotron/policy.json with one entry running `uv run --quiet ruff format --force-exclude` on *.py, which uses the locked ruff the suite checks with. Tests in tests/test_graph_execute.py (EDN run store, a formatter double that upper-cases files): the accepted digest equals the formatted bytes and differs from what the worker wrote, a file under .momotron/ and a file matching no pattern are untouched, attempt.json holds the record, a repeated reply is one accepted result and does not run the formatter again; a failing formatter fails the attempt and the task is dispatched again; cannot-start and timeout raise formatter-unavailable with nothing persisted and the same reply is accepted after the policy is fixed; malformed entries are policy-invalid. Results: tests/test_graph_execute.py, test_graph_policy.py, test_cli.py, test_coverage.py: 56 passed, 1 failed (test_no_runtime_file_outside_skill_tree, which fails on main and is fixed by plan archive-index)."
+ }
+}

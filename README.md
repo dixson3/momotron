@@ -34,6 +34,8 @@ momotron graph publish demo --workspace ../checkout
 
 The HTML review page includes nodes, dependencies and run history. The loopback review server saves comments into the page. Feedback import writes snapshots under the plan's `reviews/` directory.
 
+A `format` key in `.momotron/policy.json` names formatters that run on a worker's declared files before their digests are accepted. `graph publish` reports declared files that changed afterwards as `drift`.
+
 ## Development
 
 Use `uv sync` and `uv run pytest`. PIM-backed tests require an installed binding. See the [graph runtime guide](docs/graph-runtime.md) for CLI details and the [architecture decisions](docs/architecture.md) for the runtime contract.

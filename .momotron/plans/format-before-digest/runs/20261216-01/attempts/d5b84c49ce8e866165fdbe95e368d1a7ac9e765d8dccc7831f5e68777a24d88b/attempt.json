@@ -1,0 +1,66 @@
+{
+ "attempt": "d5b84c49ce8e866165fdbe95e368d1a7ac9e765d8dccc7831f5e68777a24d88b",
+ "element": "plan-validation#round/red-team",
+ "kind": "complete",
+ "occurrence": "38f6faefb3976f536465ec182cc3ba7490dad5cbaf6baf5f81f2dad367d71669",
+ "reason": null,
+ "result_sha256": "5aa3ad294865f3f748bcdd4066510c7d67dcd45c36b0e2586a9f7bd29ad2aea9",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "drift",
+     "text": "\"Last accepted attempt\" has no defined order. Publish iterates attempts/*/pending.json sorted by attempt hash (graph_record.py:274); persisted_at and acked_at have one-second resolution (graph_execute.py:97-98), so two test-double acceptances tie and the 'declared by two attempts' test becomes order-dependent. pending.json also exists for a submission pim refused (ack.json {refused}, graph_execute.py:855); counting it as accepted reports false drift or hides real drift. Fix: name the order source (pim journal or ack order) and exclude attempts whose ack is a refusal."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "drift",
+     "text": "Publish without --workspace is undefined. verbs_graph.py:267 passes None and docs/graph-runtime.md:485 documents the flag as optional. Every declared path then reads as missing: drift lists all artifacts with observed_sha256 null and --refuse-drift always refuses. The acceptance tests all supply a workspace, so they pass while the default invocation reports false drift. Fix: state the rule: use the workspace recorded in each attempt's packet.json, or default to the project root as the other execution verbs do (verbs_graph.py:274), or report drift as not evaluated and reject --refuse-drift."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "drift",
+     "text": "Momotron's own tool writes count as drift. The index-entry write tool (plan-adr-sync/process.edn:16, plan-docs-sync/process.edn:15) edits a workspace index file; its digest is recorded in attempt.json paths (graph_tools.py:591-598, 641), not in result.artifacts, which is all publish reads (graph_record.py:276-281). If a worker declared that file earlier, a clean run reports drift, --refuse-drift refuses it, and the remedy 'restore the accepted bytes' removes the hook's entry. Fix: treat an accepted write-tool attempt's recorded path digest as a later declaration of the path, with a test."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "drift",
+     "text": "Refusal and resume ordering. publish copies artifacts and redacts run files in place before the index (graph_record.py:354-355), so refusing 'before the index is written' still leaves those changes. An interrupted publish with a terminal node keeps its old index (357-361): drift recomputed then can differ from the list in the index, and --refuse-drift can refuse a run whose terminal record is already in the store. The existing-result return (336) has no drift key. Fix: evaluate drift before snapshot and redaction; on a resumed or existing publish return the list stored in the index and do not apply the option."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "format",
+     "text": "The formatter runs while the run directory is locked. Controller callers invoke accept_reply inside _lease_guard (graph_execute.py:965-966, 979-980), an exclusive flock on the run directory with no heartbeat (718-722); the lease TTL is 60 s (603). A slow or hung formatter (cold uv run, or up to the unspecified timeout) blocks every verb that needs the lock, and beat('dispatched') then raises controller-fenced after the result was submitted. Fix: state a timeout well below the TTL, or run formatters before the guard under _keepalive and take only the digest inside it."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "format",
+     "text": "Formatters run for replies that are then refused. _outcome is called before the pending and stale checks (graph_execute.py:458-469). A late reply for a superseded attempt, or a replay of an accepted attempt after the policy or formatter version changed, rewrites workspace files that a later accepted attempt owns; Momotron then causes the drift the next issue reports, and the replay becomes a conflicting probe. Fix: refuse stale and unknown attempts before formatting, and when pending.json exists hash the current bytes without running formatters; test that a stale reply leaves files untouched."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "format",
+     "text": "Exit status cannot separate the two failure cases, and the retry is blind. `uv run <missing tool>` exits 2, the same as `ruff format` on a syntax error (both run in a scratch directory, ruff 0.17.5). A launcher-wrapped formatter that is missing is therefore a failed attempt: it uses the single retry (plan-task/process.edn header) and pauses the task. The retry packet carries no prior failure reason (graph_execute.py:385-398, prompt 284-290), so the worker cannot act on the formatter output. Fix: specify this repository's argv, and either add the previous reason to the retry packet or state that a formatter failure ends at the human request."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "format",
+     "text": "Policy location and argv are underspecified. Policy.load reads the plan project's .momotron/policy.json (graph_policy.py:95), but formatters run in packet.workspace, which --workspace can point at another checkout (verbs_graph.py:274); 'configured per repository' does not say which one applies. Declared paths are appended to argv unguarded, so a file named like an option (--config=x.py) is read as one. Fix: state that the plan project's policy applies (or the workspace's), and pass paths after `--` or with a ./ prefix."
+    }
+   ],
+   "verdict": "accept"
+  },
+  "status": "succeeded",
+  "summary": "No blocking finding: the plan's claims about the code hold at 70fefd1 (four unformatted files with ruff 0.17.5, _outcome and accept_reply, policy load ignoring unknown keys, the publish snapshot). Eight nonblocking gaps remain, mostly in the drift definition (attempt order, publish without a workspace, tool writes) and in where the formatter runs relative to the lease guard and the stale-attempt checks."
+ }
+}
