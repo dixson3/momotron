@@ -319,6 +319,8 @@ guards (ADR 0019) and runs each hook as its own invocation (ADR 0016).
 `select` (`kind`, `alias` list, `prop` match), `params` (paths for the hook tools), `text` and
 `rationale`. The plan selects per owner with `:hooks {:adr-sync "include" :docs-sync "exclude"}`. `select.alias` is one alias or a list, matched exactly.
 Optional `gates` require a human decision before an owner starts or closes (see Execution).
+The same file configures formatters under `format` (see
+[Formatting declared artifacts](#formatting-declared-artifacts)).
 
 **Resolution** (`momotron graph policy-resolve <plan>`, against the latest plan revision):
 
@@ -475,6 +477,61 @@ proceeds. Planning (`plan-next`) is not blocked by execution requests.
 executing mount from pim. The tests check that each accepted result's `pim.result_digest`
 equals the persisted `result_sha256`, which gives one accepted result per attempt.
 
+## Formatting declared artifacts
+
+A worker declares the files it changed as `artifacts`, and the controller records the sha256 of
+each when it accepts the reply. A formatter that runs afterwards changes the bytes behind an
+accepted digest. To prevent that, the controller formats declared artifacts itself, immediately
+before it takes the digests
+([`format_artifacts`](../skills/momotron/scripts/momotron_lib/graph_execute.py)).
+
+The formatters are configured in the plan project's `.momotron/policy.json`, under `format`:
+
+```json
+{
+  "schema": "momotron-policy/1",
+  "rules": [],
+  "format": [
+    {"match": ["*.py"], "command": ["uv", "run", "--quiet", "ruff", "format", "--force-exclude"]}
+  ]
+}
+```
+
+Each entry has `match`, a list of file name patterns, and `command`, an argument list. An
+optional `timeout` gives seconds (default 30, at most 50, so that a formatter finishes inside
+the 60-second controller lease). A malformed entry is a `policy-invalid` error when the policy
+is loaded. With no policy file or no `format` key nothing runs.
+
+- **When it runs.** Once per entry, when a reply is first accepted, after the declared paths
+  are checked and before any digest is taken. The command gets the matching artifacts appended
+  and runs in the packet's workspace. A repeated reply for an accepted attempt and a reply for
+  a superseded attempt do not run it.
+- **What is never formatted.** A file under `.momotron/` is plan data, and a file that matches
+  no pattern is left alone. Both keep the digest of the bytes the worker wrote.
+- **What is recorded.** `attempt.json` gains `format`: for each entry that ran, the command,
+  the files passed, the exit status, the files that changed and the policy file's sha256.
+  Nothing is added to the journal; the accepted result holds the digests of the formatted
+  bytes.
+- **A formatter that exits non-zero** fails the attempt. The reason quotes the first lines of
+  its output, and the worker is asked again under the usual retry rule.
+- **A formatter that cannot be started or times out** is a configuration problem. The verb
+  fails with `formatter-unavailable` before `attempt.json`, `pending.json` or the store is
+  written, and the same reply is accepted once the policy is fixed. A launcher such as
+  `uv run` that starts and then reports a missing tool exits non-zero, so that case is reported
+  as a failed attempt; name the formatter directly if the difference matters.
+
+The formatter must be idempotent: formatting a formatted file must leave it unchanged.
+Otherwise a later run of the same formatter changes an accepted file, and a repeated reply for
+the attempt no longer matches the accepted digest. Use the formatter and version the project's
+own checks use. This repository's entry runs the locked `ruff` through `uv run`, the same one
+`tests/test_cli.py` checks with.
+
+Momotron cannot stop another tool from rewriting a file later. Two checks report it: the
+[drift report](#drift-since-acceptance) at publish, for workspace files, and `graph verify`,
+for files inside a published run directory. A file under `.momotron/`, such as a script a
+worker saves under a run's `evidence/`, is never formatted, so an editor that formats it after
+publish still breaks that file's digest and `graph verify` names it.
+
 ## Record: results and replayable provenance
 
 [`graph_record`](../skills/momotron/scripts/momotron_lib/graph_record.py) publishes a finished
@@ -482,7 +539,7 @@ run and verifies it anywhere.
 
 | Command | Effect |
 | :-- | :-- |
-| `momotron graph publish <plan> [--workspace DIR] [--terminal exception --reason TEXT]` | record the terminal outcome, export the journal, verify, write `result.edn` last |
+| `momotron graph publish <plan> [--workspace DIR] [--terminal exception --reason TEXT] [--refuse-drift]` | record the terminal outcome, export the journal, verify, write `result.edn` last; reports `drift` |
 | `momotron graph verify <run-dir \| plan>` | offline: every artifact digest, the export, every evidence ref in the graph; `archive-invalid` names each missing or altered file |
 | `momotron graph inspect <run-dir \| plan>` | offline verification plus provenance: each epic's close → seal → hook run → accepted attempts → evidence file and digest; sessions and prompt references |
 | `momotron graph restore <run-dir \| plan> [--dest DIR]` | import the export into a fresh store of the archive's backend (`graph import --fork`, a new identity), answer the same provenance queries from it, stop the owner of a restored Ladybug store |
@@ -580,6 +637,27 @@ the same queries. The store has the backend `result.edn` names; a result without
 import an archive into the other backend. `result.edn` and `run.json` must name the same
 backend (`archive-invalid` otherwise), and the three verbs apply the backend gate before the
 archive is read or a store is created.
+
+### Drift since acceptance
+
+Publish compares each declared artifact in the workspace with the digest of the last accepted
+attempt that declared it. The same path can be declared by several attempts, and only the last
+one describes what the workspace should hold: a file that differs from an earlier attempt's
+digest because a later task rewrote and declared it is not drift. Results record the order in
+which they were accepted (`accepted_seq` in `pending.json`).
+
+`graph publish` returns `drift`, a list of `{path, attempt, accepted_sha256, observed_sha256}`,
+and writes the same list into the index. `observed_sha256` is null when the file is gone. A
+drifted file is not copied into `artifacts/workspace/`. The list is empty when nothing changed,
+and null when publish was given no `--workspace`, because nothing was compared. Files a write
+tool such as `index-entry` edits are recorded with that tool's attempt and are not part of this
+report.
+
+By default drift does not stop a publish. With `--refuse-drift` publish fails with
+`artifacts-drifted` before anything is copied, redacted, indexed or exported. The error names
+the files and the two remedies: restore the accepted bytes, or publish without the option and
+keep the report with the run. The option needs `--workspace`. An interrupted publish that
+already wrote its terminal record keeps the report in its stored index.
 
 ## Store owners (Ladybug)
 
