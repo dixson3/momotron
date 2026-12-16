@@ -12,9 +12,14 @@ Publishing a finished run (``publish``), in this order:
    prompts, receipts, artifacts) before anything is hashed; each redaction is recorded
    (path, pattern kind, count, original sha256 — never the value). Worker artifacts that results
    reference are copied from the workspace into ``artifacts/workspace/`` at their checked digest.
-   The artifact index (``artifacts/index.json``: every file of the run directory except the live
-   store, ``graph.edn``, ``result.edn``, ``archive.json`` and the mutable lease/heartbeat file
-   ``controller.json``, with sha256) is written.
+   The artifact index (``artifacts/index.json``: the files of the run directory with sha256,
+   except the live store, ``graph.edn``, ``result.edn``, ``archive.json``, the mutable
+   lease/heartbeat file ``controller.json`` and the files three rules leave out) is written.
+   The rules, in order: ``cache`` (editor and interpreter caches and Momotron's transient files,
+   never a file the record names by path), ``unpinned-input`` (a file under ``inputs/`` the
+   manifest does not pin) and ``git-ignored``. A file the record depends on that Git ignores is
+   not dropped: publish is refused (``evidence-ignored``). The index records the rules applied
+   (``exclusion``) and each file left out (``excluded``); verification reads only listed files.
 4. **Graph.** The terminal outcome and the index digest are recorded in the graph (a
    ``momotron-result`` node in the planning namespace, once).
 5. **Export.** The full journal is exported (``pim graph export``; the binding has no export

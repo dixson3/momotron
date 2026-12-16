@@ -211,7 +211,7 @@
    }
   },
   "md-link-check": {
-   "version": "1.0.0",
+   "version": "1.0.1",
    "script": "scripts/md_link_check.py",
    "mode": "read-only",
    "description": "Every relative Markdown link under a docs root resolves.",

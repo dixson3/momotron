@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -458,3 +459,20 @@ def test_agent_with_inline_instructions_and_a_failed_report(started):
     assert p["instructions"] == {"text": "Say accept.", "sha256": T.sha256_bytes(b"Say accept.")}
     out = d.submit_agent(step, p, {"status": "failed", "summary": "could not decide"})
     assert out["outcome"] == "fail" and out["reason"] == "agent reported failure: could not decide"
+
+
+def test_the_link_check_decodes_percent_encoded_paths(tmp_path):
+    """A link to a file whose name holds ``#`` or a space is written percent-encoded."""
+    script = (
+        Path(__file__).resolve().parents[1] / "skills" / "momotron" / "tools" / "scripts" / "md_link_check.py"
+    )
+    docs = tmp_path / "docs"
+    (docs / "attempt#1").mkdir(parents=True)
+    (docs / "attempt#1" / "result file.json").write_text("{}")
+    (docs / "index.md").write_text(
+        "[ok](attempt%231/result%20file.json) [anchor](index.md#top) [gone](attempt%232/result.json)\n"
+    )
+    proc = subprocess.run([sys.executable, str(script), "--root", str(docs)], capture_output=True, text=True)
+    out = json.loads(proc.stdout)
+    assert proc.returncode == 1 and out["links"] == 3
+    assert out["problems"] == [f"{(docs / 'index.md').as_posix()}: broken link attempt%232/result.json"]
