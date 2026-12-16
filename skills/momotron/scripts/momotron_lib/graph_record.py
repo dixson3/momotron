@@ -37,7 +37,6 @@ provenance queries.
 from __future__ import annotations
 
 import fnmatch
-import hashlib
 import json
 import os
 import re
@@ -54,17 +53,26 @@ from . import graph_execute as X
 from . import graph_layout as G
 from . import graph_planning as P
 from . import graph_policy as Y
+from . import graph_rewrites as rewrites
 from . import graph_tools as T
 from . import ledger as L
 from . import pim_backend as PB
 from .errors import MomoError
 
 RESULT_FILE, GRAPH_FILE, ARCHIVE_FILE = "result.edn", "graph.edn", "archive.json"
-INDEX_REL = "artifacts/index.json"
+INDEX_REL = rewrites.INDEX
 RESULT_FORMAT, RESULT_VERSION = "momotron-result", 1
 RESULT_LABEL = "momotron-result"
 CRASH_ENV = "MOMOTRON_RECORD_CRASH"  # test fault injection: after-terminal | after-export
-EXCLUDE_TOP = {"store", GRAPH_FILE, RESULT_FILE, ARCHIVE_FILE, "graph.partial.edn", X.CONTROLLER_FILE}
+EXCLUDE_TOP = {
+    "store",
+    GRAPH_FILE,
+    RESULT_FILE,
+    ARCHIVE_FILE,
+    "graph.partial.edn",
+    X.CONTROLLER_FILE,
+    rewrites.STAGE,
+}
 EVIDENCE_DIRS = ("attempts", "controller", "sessions", "artifacts")
 # -- what the artifact index lists ------------------------------------------------------------
 # A record file is one the published record names or verification reads. A named file is a
@@ -316,22 +324,13 @@ def _transfer(pim: Any, op: str, path: Path, backend: str, store_dir: Path, plan
 # --------------------------------------------------------------------- redaction
 
 
-def redact_file(path: Path) -> list[dict]:
-    """Replace credentials in one text file in place; returns what was redacted (no values)."""
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (UnicodeDecodeError, OSError):
-        return []
-    found = []
-    original = hashlib.sha256(text.encode()).hexdigest()
+def _redact_text(text: str) -> tuple[str, dict[str, int]]:
+    found = {}
     for kind, rx in SECRETS:
-        text, n = rx.subn(f"[REDACTED:{kind}]", text)
-        if n:
-            found.append({"kind": kind, "count": n})
-    if found:
-        L.atomic_write(path, text.encode())
-        return [{"kind": f["kind"], "count": f["count"], "original_sha256": original} for f in found]
-    return []
+        text, count = rx.subn(f"[REDACTED:{kind}]", text)
+        if count:
+            found[kind] = count
+    return text, found
 
 
 # ------------------------------------------------------------------------ publish
@@ -345,20 +344,29 @@ class Recorder:
         self.workspace = Path(workspace).resolve() if workspace else None
         self.pol = Y.Policy(pl)
 
-    def _redact(self) -> list[dict]:
-        out = []
+    def _redact(self, stage: rewrites.RewriteStage) -> list[dict]:
+        run = self.run.path
         for d in EVIDENCE_DIRS:
-            for f in sorted((self.run.path / d).rglob("*")) if (self.run.path / d).is_dir() else []:
-                if f.is_file() and f.name != "index.json":
-                    for r in redact_file(f):
-                        out.append({"path": f.relative_to(self.run.path).as_posix(), **r})
-        return out
+            for f in sorted((run / d).rglob("*")):
+                if not f.is_file() or f == run / INDEX_REL:
+                    continue
+                try:
+                    original = f.read_bytes()
+                    text = original.decode()
+                except (UnicodeDecodeError, OSError):
+                    continue
+                text, counts = _redact_text(text)
+                if counts:
+                    stage.replace(f, original, text.encode(), counts, {})
+        return stage.records()
 
     def _snapshot_workspace(self) -> list[dict]:
         """Copy worker artifacts that accepted results reference into artifacts/workspace/."""
         out = []
         for pf in sorted((self.run.path / "attempts").glob("*/pending.json")):
-            pending = json.loads(pf.read_text(encoding="utf-8"))
+            pending = rewrites.live_json(self.run.path, pf)
+            if pending is None:
+                continue
             arts = (
                 ((pending.get("result") or {}).get("artifacts"))
                 if pending.get("kind") == "complete"
@@ -367,7 +375,7 @@ class Recorder:
             for rel, digest in sorted((arts or {}).items()):
                 dest = self.run.path / "artifacts" / "workspace" / rel
                 entry = {"path": rel, "attempt": pending["attempt"], "sha256": digest}
-                if dest.is_file() and _sha(dest) == digest:
+                if dest.is_file() and rewrites.evidence_digest(self.run.path, dest) == digest:
                     out.append({**entry, "copied": f"artifacts/workspace/{rel}"})
                     continue
                 src = (self.workspace / rel) if self.workspace else None
@@ -499,7 +507,10 @@ class Recorder:
                 "usage", "--refuse-drift compares declared artifacts with a workspace: give --workspace"
             )
         if (self.run.path / RESULT_FILE).is_file():
-            return {"result": "ok", "existing": True, "drift": self._stored_drift(), **self.verify_here()}
+            verified = self.verify_here()
+            if not verified["problems"]:
+                (self.run.path / rewrites.STAGE).unlink(missing_ok=True)
+            return {"existing": True, "drift": self._stored_drift(), **verified}
         ctl = X.Controller(self.pl, self.workspace or self.run.path, None, owner="momotron-publish")
         ctl.acquire()  # no controller verb can claim while the run is being recorded
         try:
@@ -517,9 +528,9 @@ class Recorder:
                     f"open owners {sorted(a for a, o in st.items() if not o['closed'])}; finish the run or "
                     "publish an explicit terminal exception (--terminal exception --reason …)",
                 )
+            stage = rewrites.RewriteStage(self.run.path)
             prior = self.terminal_nodes()
-            # compared before anything is copied or rewritten; an interrupted publish keeps the
-            # report its stored index holds
+            # Compare before copying or rewriting. A resumed publish uses its stored report.
             drift = self._stored_drift() if prior else self._drift()
             if refuse_drift and drift and not prior:
                 raise MomoError(
@@ -530,14 +541,14 @@ class Recorder:
                     drift=drift,
                     remedies=["restore the accepted bytes", "publish without --refuse-drift"],
                 )
-            snapshot = self._snapshot_workspace()  # copies first, so they are redacted too
-            redactions = self._redact()
             if prior:  # an interrupted publish: the terminal record stands, files must not change
                 rec = prior[-1]
                 idx = self.run.path / INDEX_REL
                 if not idx.is_file() or _sha(idx) != rec["index_sha256"]:
                     raise MomoError("index-changed", "the artifact index changed since the terminal record")
             else:
+                snapshot = self._snapshot_workspace()  # copies first, so they are redacted too
+                redactions = self._redact(stage)
                 files, exclusion, excluded = self._index(snapshot)
                 index = {
                     "schema": "momotron-artifact-index/1",
@@ -614,7 +625,8 @@ class Recorder:
                 "published_at": X._now(),
                 "pim": self.run.meta.get("pim"),
             }
-            L.atomic_write(self.run.path / RESULT_FILE, (edn(result) + "\n").encode())  # last
+            L.atomic_write(self.run.path / RESULT_FILE, (edn(result) + "\n").encode())  # last record
+            stage.file.unlink(missing_ok=True)
             ctl.release("published")
             return {
                 "result": "ok",
@@ -698,6 +710,7 @@ def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = Tru
     and every evidence ref in the graph (read through ``offline:graph.edn``, no owner)."""
     run_dir = Path(run_dir).resolve()
     problems: list[dict] = []
+    entries: list[dict] = []
     rf = run_dir / RESULT_FILE
     res = read_edn(rf.read_text(encoding="utf-8")) if rf.is_file() else None
     if offline_pim is not None:
@@ -710,15 +723,18 @@ def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = Tru
         ]
     elif require_result:
         raise MomoError("archive-unpublished", f"{rf} does not exist (the run was not published)")
-    else:
-        try:
-            entries = json.loads((run_dir / INDEX_REL).read_text(encoding="utf-8"))["files"]
-        except (OSError, ValueError, KeyError, TypeError) as e:
+    try:
+        index = json.loads((run_dir / INDEX_REL).read_text(encoding="utf-8"))
+        if res is None:
+            entries = index["files"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        if res is None:
             raise MomoError(
                 "archive-invalid",
                 f"the artifact index {run_dir / INDEX_REL} cannot be read: {e}",
                 problems=[{"dsn": f"file:{INDEX_REL}", "problem": "unreadable"}],
             ) from None
+        index = {}  # the indexed digest check below reports the missing or altered index
     for e in entries:
         f = _resolve(run_dir, e["dsn"])
         if not f.is_file():
@@ -729,16 +745,11 @@ def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = Tru
             )
     traced = None
     if offline_pim is not None and (run_dir / GRAPH_FILE).is_file():
-        traced = trace(offline_pim, f"offline:{run_dir / GRAPH_FILE}", run_dir)
-        redacted = {r["path"]: r["original_sha256"] for r in (res or {}).get("redactions") or []}
+        traced = trace(offline_pim, f"offline:{run_dir / GRAPH_FILE}", run_dir, index=index)
         for ep in traced["epics"]:
             for hk in ep["hooks"]:
                 ev = hk.get("evidence")
-                if (
-                    ev
-                    and not ev["ok"]
-                    and redacted.get(ev["path"].split(f"runs/{run_dir.name}/", 1)[-1]) != ev["sha256"]
-                ):
+                if ev and not ev["ok"]:
                     problems.append({"dsn": ev["target"], "problem": ev["problem"], "owner": ep["owner"]})
     return {
         "result": "ok" if not problems else "failed",
@@ -749,7 +760,7 @@ def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = Tru
 
 
 @PB.read_scope()
-def trace(pim: Any, store_uri: str, run_dir: Path, *, source: Any = None) -> dict:
+def trace(pim: Any, store_uri: str, run_dir: Path, *, source: Any = None, index: dict | None = None) -> dict:
     """Provenance of every epic of the executing mount: close → guard seal → hook invocation run →
     accepted attempts → checked evidence file (digest re-hashed). Read-only; works on
     ``offline:`` exports and on live (restored) stores alike."""
@@ -758,6 +769,7 @@ def trace(pim: Any, store_uri: str, run_dir: Path, *, source: Any = None) -> dic
     meta = json.loads((run_dir / G.RUN_FILE).read_text(encoding="utf-8"))
     manifest = json.loads((run_dir / "inputs" / "manifest.json").read_text(encoding="utf-8"))
     plan_ns, pns = meta["plan"]["namespace"], manifest["planning"]["namespace"]
+    rewritten = rewrites.indexed_rewrites(run_dir, index)
     handles: dict[str | None, Any] = {}
 
     def h(ns: str | None) -> Any:
@@ -810,7 +822,10 @@ def trace(pim: Any, store_uri: str, run_dir: Path, *, source: Any = None) -> dic
                     if target:
                         path = _resolve(plan_dir, target)
                         want = target.split("#sha256=", 1)[-1]
-                        ok = path.is_file() and _sha(path) == want
+                        tracked = rewritten.get(path)
+                        actual = _sha(path) if path.is_file() else None
+                        changed = bool(tracked and tracked == (want, actual) and actual != want)
+                        ok = actual == want or changed
                         item["evidence"] = {
                             "target": target,
                             "path": path.relative_to(plan_dir).as_posix()
@@ -818,6 +833,7 @@ def trace(pim: Any, store_uri: str, run_dir: Path, *, source: Any = None) -> dic
                             else str(path),
                             "sha256": want,
                             "ok": ok,
+                            **({"rewritten": True} if changed else {}),
                             "problem": None
                             if ok
                             else ("missing" if not path.is_file() else "digest-mismatch"),

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from . import pim_backend as PB
 from .cli import command
@@ -201,8 +202,12 @@ def cmd_graph(args):
     return {"result": "ok", "plan": pd.name, **out}
 
 
-def _read_json(path: str | Path, what: str):
+def _read_json(path: str | Path, what: str, *, run: Path | None = None) -> Any:
     try:
+        if run is not None and Path(path).is_file():
+            from . import graph_rewrites as rewrites
+
+            return rewrites.live_json(run, Path(path))
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise MomoError("usage", f"cannot read {what} {path}: {e}") from None
@@ -283,7 +288,8 @@ def _execution(args, pd, run, pl) -> dict:
         if not args.attempt:
             raise MomoError("attempt-missing", "worker-reply needs --attempt")
         path = args.result or (run.path / "attempts" / args.attempt / "result.json")
-        return {"result": "ok", **X.accept_reply(pl, args.attempt, _read_json(path, "result"))}
+        reply = _read_json(path, "result", run=run.path if not args.result else None)
+        return {"result": "ok", **X.accept_reply(pl, args.attempt, reply)}
     workspace = Path(args.workspace) if args.workspace else pd.path.parents[2]
     sessions = X.Sessions(run, agent=args.acpx_agent, cwd=workspace, model=args.model)
     if a == "sessions":
@@ -333,7 +339,14 @@ def _archive(args, root, pim) -> dict:
                 + ", ".join(f"{p['dsn']} ({p['problem']})" for p in rep["problems"]),
                 problems=rep["problems"],
             )
-        return out
+        trace = rep["trace"] or {}
+        rewritten = [
+            h["evidence"]
+            for epic in trace.get("epics", [])
+            for h in epic["hooks"]
+            if (h.get("evidence") or {}).get("rewritten")
+        ]
+        return {**out, "rewritten": rewritten}
     if args.action == "inspect":
         return R.inspect(run_dir, pim)
     return R.restore(run_dir, Path(args.dest) if args.dest else R.scratch_dir(), pim)

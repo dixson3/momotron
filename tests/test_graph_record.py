@@ -19,11 +19,13 @@ from momotron_lib import config as C
 from momotron_lib import graph_execute as X
 from momotron_lib import graph_layout as G
 from momotron_lib import graph_record as R
+from momotron_lib import graph_rewrites as rewrites
 from momotron_lib import skill_root
 from momotron_lib.errors import MomoError
 from test_graph_execute import DOCS_MAY, EPIC_ADR, Worker
 from test_graph_execute import _x as _xcli
 from test_graph_layout import _owners, no_leaked_owners  # noqa: F401 - owner hygiene
+from test_graph_planning import AGENTS, RESEARCH_AGENTS, drive
 from test_graph_policy import policy
 
 pytestmark = [pytest.mark.pim, pytest.mark.req("REQ-MOMO-019")]
@@ -75,6 +77,91 @@ def _strip(trace: dict) -> list:
 
 
 BACKENDS = pytest.mark.parametrize("backend", ["edn", "ladybug"])
+
+
+def credential_worker(packet):
+    result: dict[str, Any] = LeakyWorker()(packet)
+    if packet.get("hook"):
+        result["outputs"]["evidence"] = ["synthetic credential: " + "ghp_" + "q" * 36]
+    return result
+
+
+@BACKENDS
+def test_publish_verifies_rewritten_hook_evidence_before_result(setup, workspace, tmp_path, backend):
+    pl = setup(backend=backend)
+    assert X.Controller(pl, workspace, credential_worker).run_loop()["result"] == "completed"
+    assert R.Recorder(pl, workspace).publish()["result"] == "ok"
+    for trace in (
+        R.verify(pl.run.path, offline_pim=pl.pim)["trace"],
+        R.inspect(pl.run.path, pl.pim)["provenance"],
+        R.restore(pl.run.path, tmp_path / "restore rewritten", pl.pim)["provenance"],
+    ):
+        evidence = [h["evidence"] for epic in trace["epics"] for h in epic["hooks"]]
+        assert evidence and all(e["ok"] and e["rewritten"] for e in evidence)
+
+
+@BACKENDS
+def test_publication_retry_preserves_original_digests_and_snapshot_copies(
+    setup, workspace, backend, monkeypatch
+):
+    pl = setup(backend=backend)
+    ctl = X.Controller(pl, workspace, credential_worker)
+    assert ctl.run_loop()["result"] == "completed"
+    run = pl.run.path
+    hook_files = {
+        f.relative_to(run).as_posix(): G.sha256_file(f) for f in run.glob("artifacts/hooks/**/evidence.json")
+    }
+    assert hook_files
+    recorder = R.Recorder(pl, workspace)
+
+    def fail(snapshot):
+        raise MomoError("evidence-ignored", "test failure after rewrites")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(recorder, "_index", fail)
+        with pytest.raises(MomoError, match="test failure after rewrites"):
+            recorder.publish()
+    assert (run / rewrites.STAGE).is_file()
+    assert not recorder.terminal_nodes()
+    snap = run / "artifacts/workspace/t1.txt"
+    assert snap.is_file()
+    post_rewrite = snap.read_bytes(), snap.stat().st_mtime_ns
+
+    # Re-finishing a succeeded hook after a refused publish reuses its original reference.
+    for sealed in ctl.pol.sealed_hooks("e1"):
+        invocation = ctl.pol.hook_invocation(sealed)
+        before = ctl.pl._h(ctl.pol.plan_ns).ref_list({"node": sealed["owner_id"]})
+        assert invocation is not None
+        ctl.pol.finish_hook(sealed, invocation)
+        assert ctl.pl._h(ctl.pol.plan_ns).ref_list({"node": sealed["owner_id"]}) == before
+
+    assert R.Recorder(pl).publish()["result"] == "ok"
+    index = json.loads((run / R.INDEX_REL).read_text())
+    result = R.read_edn((run / R.RESULT_FILE).read_text())
+    assert index["redactions"] == result["redactions"]
+    assert hook_files.items() <= {r["path"]: r["original_sha256"] for r in index["redactions"]}.items()
+    assert any(
+        e["path"] == "t1.txt" and e["copied"] == "artifacts/workspace/t1.txt" for e in index["workspace"]
+    )
+    assert (snap.read_bytes(), snap.stat().st_mtime_ns) == post_rewrite
+    assert not (run / rewrites.STAGE).exists()
+    assert not any(e["path"] == rewrites.STAGE for e in index["excluded"])
+
+
+def test_provenance_verifies_a_rewritten_research_artifact(setup, workspace):
+    pl = setup()
+    pl.research("What latency budget is realistic?")
+
+    def publish(packet):
+        reply = RESEARCH_AGENTS["research:publish"](packet)
+        reply["outputs"]["report"] += "\\nSynthetic credential: " + "ghp_" + "q" * 36
+        return reply
+
+    assert drive(pl, {**AGENTS, **RESEARCH_AGENTS, "research:publish": publish})["state"] == "validated"
+    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
+    assert R.Recorder(pl, workspace).publish()["result"] == "ok"
+    report = next(e for e in pl.provenance()["revisions"][0]["evidence"] if e["file"].endswith("/report.md"))
+    assert report["verified"] and report["rewritten"]
 
 
 def test_policy_source_is_portable_in_the_export(setup, workspace, tmp_path, monkeypatch):

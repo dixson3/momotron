@@ -57,6 +57,7 @@ from typing import Any
 from . import graph_layout as G
 from . import graph_paths as paths
 from . import graph_planning as P
+from . import graph_rewrites as rewrites
 from . import graph_tools as T
 from . import ledger as L
 from .errors import MomoError
@@ -767,7 +768,7 @@ class Policy:
         f = self.run.path / "artifacts" / "hooks" / s["hook"] / s["owner"] / pr.run[:16] / "evidence.json"
         if not f.exists():
             L.atomic_write(f, (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode())
-        digest = T.sha256_file(f)
+        digest = rewrites.evidence_digest(self.run.path, f)
         target = f"file:{f.relative_to(self.run.plan.path).as_posix()}#sha256={digest}"
         wh = self.pl._h(self.plan_ns)
         have = {
