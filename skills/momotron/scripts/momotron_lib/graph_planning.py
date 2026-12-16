@@ -44,6 +44,7 @@ from typing import Any
 
 from . import graph_layout as G
 from . import graph_rewrites as rewrites
+from . import graph_secrets as secrets
 from . import graph_tools as T
 from . import ledger as L
 from . import pim_backend as PB
@@ -182,6 +183,7 @@ class Planner:
         """Snapshot an edited plan as the next revision (``plan.edn`` by default). Every open
         finding of the current revision needs a disposition: ``fixed``, ``rejected`` or
         ``deferred`` (a string, or ``{"disposition", "note"}``)."""
+        secrets.refuse_input("plan-revise", dispositions=dispositions)
         cur = self.latest()
         v = self.run.plan.validate(source)
         if v.digest == cur["digest"]:
@@ -753,7 +755,7 @@ class Planner:
             "request_id": rid,
             "generation": generation,
             "hook": hook,
-            "reason": reason,
+            "reason": secrets.scan_text(reason)[0],
             "subject": subject,
             "request_status": "open",  # `status` is the issue app's own field
             "options": options,
@@ -776,6 +778,7 @@ class Planner:
         self, request_id: str, generation: int, action: str, actor: str, note: str | None = None
     ) -> dict:
         """Record the first human answer for a request and generation."""
+        secrets.refuse_input("answer", note=note, actor=actor)
         with (self.run.path / ".intervention-answer.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             return self._answer(request_id, generation, action, actor, note)
@@ -833,6 +836,7 @@ class Planner:
         return out
 
     def _invoke_aux(self, pid: str, hook: str, name: str | None, params: dict) -> dict:
+        secrets.refuse_input(hook, question=params["question"], name=name)
         rev = self.latest()
         h = self._h(self._ns(pid))
         r = self._call(

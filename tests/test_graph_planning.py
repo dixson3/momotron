@@ -281,6 +281,36 @@ def _check_evidence(run_dir: Path) -> str:
 # --------------------------------------------------------------------- exhausted budget
 
 
+def test_planning_reports_reply_redactions_and_refuses_an_answer_note(planner, tmp_path):
+    pl = planner(plan_text(FAST, FAST))
+    token = "ghp_" + "q" * 36
+    packet = pl.next()["packet"]
+    result = Path(packet["result_path"])
+    result.write_text(json.dumps({**reviewer(packet), "summary": token}))
+    code, out = _cli(tmp_path, pl, "plan-submit", "--attempt", packet["attempt"])
+    assert code == 0 and "rotate" in out["redaction_warning"], out
+    assert out["redactions"][0]["attempt"] == packet["attempt"]
+    assert token not in result.read_text()
+
+    request = pl.raise_request(
+        "synthetic",
+        hook="validation",
+        generation=1,
+        reason=token,
+        subject=pl.latest()["digest"],
+        options=["stop"],
+        title="Stop",
+    )
+    assert request["reason"] == "[REDACTED:github-token]"
+    store = pl.run.store_dir / G.EDN_STORE_FILE
+    before = store.read_bytes()
+    with pytest.raises(MomoError) as error:
+        pl.answer(request["request_id"], 1, "stop", "operator", note=token)
+    assert error.value.code == "secret-in-input"
+    assert error.value.detail == {"operation": "answer", "field": "note", "kind": "github-token"}
+    assert store.read_bytes() == before and token.encode() not in before
+
+
 def test_an_exhausted_review_budget_yields_a_visible_intervention(planner, tmp_path, pim_binding):
     pl = planner(plan_text(FAST, FAST))
     agents = {"validation:review": always_revise, "validation:red-team": always_revise}

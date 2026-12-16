@@ -1,0 +1,69 @@
+{
+ "outputs": {
+  "findings": [
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "sanitize",
+    "text": "Sanitize removes a journal token only if the operator names it. Pim.compress replaces literals from the values file (PIM ADR 0022, Naming the values); pattern replacement applies to copied files, not to graph.edn. A run published with --allow-secrets because of a journal token, the case secret-in-record sends to sanitize, ends in sanitize-incomplete until the operator extracts the token text from graph.edn by hand, since findings omit it. No test sanitizes such a run. Fix: collect token-pattern matches from the scratch store and pass them to compress as redact_value in-process, or state the manual step in the error and guide; add that test."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "scan",
+    "text": "The EDN test has one worker double with a token in an output key complete its task. check_shape (graph_tools.py:108) rejects every undeclared key and agent_outcome (graph_tools.py:764-767) makes that a failed attempt, so the summary and outputs of that reply are never submitted; plan-task retries once, then exhausts. A declared key cannot carry the token either, because the process definition is stored in store.edn, where the test requires the token absent. Write it as two replies: one with the key (attempt fails, reason holds the marker), one with summary and output value (completes)."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "scan",
+    "text": "graph plan-submit accepts reviewer, red-team, research and experiment replies through Planner.submit and Dispatcher.submit_agent (graph_planning.py:525, graph_tools.py:791-799), with no pending.json. A scan inside agent_outcome covers that path, but the verbs that must report redactions are listed as worker-reply, dispatch, controller-step and run. A token in a planning reply would be replaced with no rotation warning. Add plan-submit to the list and to a test, and say that submit_agent rewrites result.json too."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "scan",
+    "text": "Crash window: accept_reply writes result.json and attempt.json before submit writes pending.json (graph_execute.py:469-471, 515-530). After a crash between them, _dispatch_packet re-reads the already redacted result.json (graph_execute.py:957), finds no match and rewrites attempt.json without the redaction record, so neither the verb result nor graph observe tells the operator to rotate. Fix: keep an existing redaction record when an attempt is accepted again, or write the record before result.json is rewritten and never drop it; add a test that re-accepts a redacted result.json."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "scan",
+    "text": "Text from the operator or foreground outside the five refused fields still reaches the journal unscanned: the plan document and guidance through graph-mount (graph_policy.py) and the policy record, which the description names and the acceptance omits. Publish reports it only as secret-in-record, and graph rerun reproduces it. Separately, the intervention reason is derived from a run outcome (graph_planning.py:339), not typed; refusing it leaves no remedy for a run whose store predates the scan. Refuse typed text, redact derived text, and say which of these fields are left to publish."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "publish",
+    "text": "Coverage gap among indexed files. _redact rewrites attempts/, controller/, sessions/ and artifacts/; the new scan covers run.json, inputs/ and evidence/. _index (graph_record.py:296-303) lists every other file of the run directory as well, and evidence/ is only a convention: no library code creates it. A token in any other top-level file or directory is indexed, not redacted and not reported. Fix: scan every file the index will list that _redact does not rewrite, not two named directories."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "sanitize",
+    "text": "graph verify on DIR must check the graph.edn digest recorded in sanitized.json, but the stated contents hold only the source's result.edn, archive.json and graph.edn digests. Nothing records the sha256 of DIR/graph.edn or of DIR's artifacts/index.json, and it is not said whether that index lists sanitized.json. State both graph digests (source for --against, sanitized for verify) and the index digest in sanitized.json, as result.edn does for a published run; otherwise verify on DIR cannot detect a replaced graph or index."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "sanitize",
+    "text": "PIM's replacement differs from the one specified for files. A redacting compress replaces the whole value that contains a literal with the fixed text [pim:redacted] (ADR 0022, What is replaced, The marker), not the literal with [REDACTED:literal-N], and refuses a literal that is part of that marker. The test that the marker number equals PIM's can read PIM's number only from the matched list or a refusal message. sanitized.json and the guide should state that graph.edn carries PIM's marker with whole-value replacement, and take graph.edn counts from matched."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "publish",
+    "text": "For a Ladybug run, secret-in-record names graph sanitize as a remedy, and the sanitize issue refuses that run with sanitize-unsupported. The error should offer only what works for the run's backend: for Ladybug, graph rerun or --allow-secrets with the statement that no shareable archive can be produced (dixson3/pim#119). Add the Ladybug case to the publish refusal test or the docs issue."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "plan",
+    "text": "tests/test_coverage.py:40-41 requires the requirement markers in test modules to equal the rows of docs/requirements-matrix.md. Only the docs issue updates the matrix, so a new test module with a req marker added by scan, publish or sanitize fails the suite until the last issue. Put the new tests in modules the matrix already maps, or update the matrix in the issue that adds the module, as plan archive-index does."
+   }
+  ],
+  "verdict": "accept"
+ },
+ "status": "succeeded",
+ "summary": "Revision 2 can be executed as written: its claims about the publish order, the submission paths and PIM's redacting compress hold against the code and ADR 0022. Ten nonblocking findings, the main ones being that sanitize cannot remove a journal token the operator has not named, one test that needs two replies, and gaps in what is scanned and reported."
+}

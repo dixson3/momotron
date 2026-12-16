@@ -1,0 +1,14 @@
+{
+ "status": "succeeded",
+ "summary": "Sanitize verifies the published source, compresses an identity-preserving EDN import in an isolated scratch store, and installs a separate indexed copy only after the final scan passes. Operator literals are parsed with PIM numbering and passed in-process before automatically detected journal tokens, including a multiline synthetic PEM fixture. The graph uses PIM's whole-value marker and counts. Verify compares the copied graph and index digests and can check the source relation. Inspect reports relation and index summary, and restore refuses the sanitized form. Both scratch directories are cleaned on refusal or exception, and a digest test checks every original file including the live store. Also retained Git-ignore diagnostics, and added publish preflight coverage for binary workspace snapshot files before copying. Focused PIM and coverage tests passed (8 tests), Ruff lint and format checks passed. No Ladybug sanitization or protected-value rewrite is attempted.",
+ "outputs": {
+  "summary": "Sanitize verifies the published source, compresses an identity-preserving EDN import in an isolated scratch store, and installs a separate indexed copy only after the final scan passes. Operator literals are parsed with PIM numbering and passed in-process before automatically detected journal tokens, including a multiline synthetic PEM fixture. The graph uses PIM's whole-value marker and counts. Verify compares the copied graph and index digests and can check the source relation. Inspect reports relation and index summary, and restore refuses the sanitized form. Both scratch directories are cleaned on refusal or exception, and a digest test checks every original file including the live store. Also retained Git-ignore diagnostics, and added publish preflight coverage for binary workspace snapshot files before copying. Focused PIM and coverage tests passed (8 tests), Ruff lint and format checks passed. No Ladybug sanitization or protected-value rewrite is attempted.",
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_record.py",
+   "skills/momotron/scripts/momotron_lib/graph_sanitize.py",
+   "skills/momotron/scripts/momotron_lib/graph_secrets.py",
+   "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+   "tests/test_graph_record.py"
+  ]
+ }
+}

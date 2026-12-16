@@ -617,10 +617,11 @@ run and verifies it anywhere.
 
 | Command | Effect |
 | :-- | :-- |
-| `momotron graph publish <plan> [--workspace DIR] [--terminal exception --reason TEXT] [--refuse-drift]` | record the terminal outcome, export the journal, verify, write `result.edn` last; reports `drift` |
-| `momotron graph verify <run-dir \| plan>` | offline: every artifact digest, the export, every evidence ref in the graph; `archive-invalid` names each missing or altered file |
-| `momotron graph inspect <run-dir \| plan>` | offline verification plus provenance: each epic's close → seal → hook run → accepted attempts → evidence file and digest; sessions and prompt references |
-| `momotron graph restore <run-dir \| plan> [--dest DIR]` | fork the export into a fresh store of the archive's backend, answer the same provenance queries, stop the owner of a restored Ladybug store |
+| `momotron graph publish <plan> [--workspace DIR] [--terminal exception --reason TEXT] [--refuse-drift] [--allow-secrets]` | record the terminal outcome, export the journal, verify and write `result.edn` last |
+| `momotron graph verify <run-dir \| plan> [--against SOURCE]` | check recorded digests and optionally compare a sanitized copy with its stated source |
+| `momotron graph inspect <run-dir \| plan>` | show verification and the available record details offline |
+| `momotron graph restore <run-dir \| plan> [--dest DIR]` | fork a published journal into a fresh store of the same backend |
+| `momotron graph sanitize <plan> --dest DIR --values-file FILE [--run ID]` | create an independently verifiable, sanitized copy of a published EDN run |
 
 **Publish**, in order:
 1. Refused while a controller prompt is running (`controller-busy`). The publisher holds the
@@ -628,7 +629,10 @@ run and verifies it anywhere.
    submissions.
 2. Outcome `completed` when every owner of the executing mount is closed. An unfinished run is
    refused (`run-not-terminal`) unless the operator records `--terminal exception`.
-3. Worker artifacts that accepted results reference are copied from the workspace into
+3. The publisher checks a temporary journal export and the files that will be indexed for
+   [credential patterns](#credential-handling). An interrupted publish with a terminal node
+   already recorded reuses the index and its findings.
+4. Worker artifacts that accepted results reference are copied from the workspace into
    `artifacts/workspace/` at their checked digest. Publish rewrites UTF-8 files in `attempts/`,
    `controller/`, `sessions/` and `artifacts/` in place. The pass redacts credential patterns
    and replaces known absolute bases with tokens. The longest matching base wins. A match
@@ -654,12 +658,12 @@ run and verifies it anywhere.
    report omits the matched text. It counts known prefixes without applying the rewrite
    boundary, so a sibling can appear in the report. It includes matches in indexed `inputs/`
    and `evidence/` files, whose contents are left intact.
-4. A `momotron-result` node (planning namespace) records the outcome, the index digest and the
+5. A `momotron-result` node (planning namespace) records the outcome, the index digest and the
    closed and open owners, once.
-5. PIM's Python binding exports the full journal to `graph.edn`. Momotron records the head in
+6. PIM's Python binding exports the full journal to `graph.edn`. Momotron records the head in
    `archive.json`. An interrupted publish exports again and must reach the same terminal head
    (`head-moved` if anything was written since). For an EDN run, the export is PIM's EDN store archive.
-6. The index, the export and the graph's evidence refs are verified (through
+7. The index, the export and the graph's evidence refs are verified (through
    `offline:graph.edn`). Publish then scans `graph.edn` for the same path patterns. It adds
    those matches to `absolute_paths` in the command output and in `result.edn`, which it writes
    atomically as the last record file. The export and the values in its journal stay intact.
@@ -687,10 +691,11 @@ The rules are checked in this order, and the first that applies decides:
 | `unpinned-input` | A file under `inputs/` that is not a record file, for example an editor cache or a note saved there. |
 | `git-ignored` | A file Git reports as ignored. A file Git already tracks is never reported and stays listed. |
 
-Git is consulted once per publish, with `git check-ignore` run from the run directory, so
-negated patterns are honoured. It is not consulted in three cases, and publish succeeds with
-the first two rules alone: there is no `git` executable (`no-git`), the run directory is not
-inside a work tree (`not-a-work-tree`), or Git ignores the run directory itself or its
+Git is consulted during the credential preflight and when selecting the final index. The
+publisher runs `git check-ignore` from the run directory, which honours negated patterns.
+The cache and pinned-input rules are sufficient in three cases: there is no `git` executable
+(`no-git`), the run directory is outside a work tree (`not-a-work-tree`), or Git ignores the
+run directory itself or its
 `run.json` (`run-ignored`: the project does not track its runs, so there is no clone to
 protect). Any other Git failure, such as a repository Git refuses to read, fails the publish
 with `git-check-failed` and Git's message; the index is never built from a guess. The variables
@@ -699,7 +704,7 @@ own repository is the one consulted.
 
 A record file that Git ignores is not dropped, because a clone would then lack a file the
 record depends on. Publish refuses with `evidence-ignored` before the index is written and
-before anything is exported. The error lists each such file with the pattern and the ignore
+before the journal is exported to the run directory. The error lists each such file with the pattern and the ignore
 file and line that match it. This includes the files publish writes later (`graph.edn`,
 `result.edn`, `archive.json`, the index) and a snapshot copy hidden by an ignore rule, for
 example `build/` in a copied `.gitignore`. Change the rule or track the file with `git add -f`,
@@ -722,7 +727,7 @@ process source directory into `inputs/`.
 `graph` (`file:graph.edn`, sha256, head id and sequence, store and journal ids, command count);
 `graph.snapshot_seq` and `graph.from_genesis` (whether the export holds every command from
 genesis); `store` (`file:store`, backend, uuid, retained); `index` (DSN, sha256); `artifacts` (DSN and sha256 of every
-indexed file); `redactions`; `absolute_paths`; `sessions` (controller and worker names with acpx record, ACP and
+indexed file); `redactions`; credential `findings`; `absolute_paths`; `sessions` (controller and worker names with acpx record, ACP and
 agent session ids, receipt DSNs, the prompt event log and controller prompt receipts); the
 terminal node id; the pim build. Its `file:` DSNs resolve against its own directory (the run
 directory), so a moved plan directory verifies in place. Evidence refs written during execution
@@ -740,6 +745,77 @@ archive is read or a store is created.
 `graph verify`, `graph inspect`, `graph restore` and `graph provenance` accept an evidence
 reference to a rewritten file when the reference matches the recorded original digest and the
 file matches its indexed digest. They mark the evidence as `rewritten`.
+
+### Credential handling
+
+Momotron recognizes two pattern classes. **Token** patterns match GitHub, OpenAI, Anthropic,
+AWS and Slack credentials and private key blocks. The **suspected** pattern matches
+assignments such as a `password` or `api_key` followed by a value. Ordinary text can match
+that pattern.
+
+At submission, Momotron scans the validated worker reply or tool outcome, including output
+keys, generated failure reasons, formatter output and tool stdout and stderr. It replaces
+tokens with `[REDACTED:kind]` before writing Momotron's result, evidence and pending files or
+submitting them to PIM. Suspected matches are counted and left in place. The attempt record
+lists the kind, location and count. `worker-reply`, `dispatch`, `controller-step`, `run`,
+`plan-submit`, `plan-next` and `observe` report redactions. A token finding includes a rotation
+message because the worker session was exposed. Typed dispositions, answer notes, questions,
+policy input and publication reasons that match token patterns are refused as `secret-in-input`.
+Derived intervention reasons are redacted. Worker-written replies and separate session logs
+can hold the original text before Momotron accepts or publishes them. Publish also checks the
+pinned inputs, including the plan and guidance.
+
+After settling pending attempts, `graph publish` scans a temporary journal export, `run.json`
+and the indexed content that cannot be rewritten, including inputs, evidence outside the
+rewrite directories and binary snapshot files. It also checks indexed paths. Files excluded
+from the index are outside this scan. Publish still rewrites token and suspected patterns in
+indexed UTF-8 files under `attempts/`, `controller/`, `sessions/` and `artifacts/`. The command,
+index and `result.edn` report preflight `findings` as paths, kinds, classes and counts. The
+report omits matched text. Suspected matches leave publication open. A token match in the
+preflight raises `secret-in-record` before copying the workspace snapshot or writing the index,
+terminal node and export. The operator can start again with `graph rerun` or publish with
+`--allow-secrets` and keep the authoritative archive private. A published archive with any
+findings is unsuitable for sharing. Use `graph sanitize` to prepare a separate EDN copy.
+Ladybug runs have no sanitized archive support ([dixson3/pim#119](https://github.com/dixson3/pim/issues/119)).
+
+### Sanitized copies
+
+```bash
+momotron graph sanitize demo --dest ../shareable-run --values-file ../values.txt
+momotron graph verify ../shareable-run --against .momotron/plans/demo/runs/20261216-01
+```
+
+Use the published run ID in the source path.
+The destination must be absent or empty. Keep the UTF-8 values file outside both archive
+directories. Numbering starts at one after skipping empty lines and a leading byte order mark.
+LF and CRLF are accepted. Every other character, including spaces, belongs to the literal.
+Delete the values file when finished. It contains a copy of the secrets.
+
+Sanitize verifies the source and replaces named literals and token patterns in copies of
+indexed UTF-8 files. A literal matches exactly, including its JSON-escaped forms in nested
+JSON strings. Suspected patterns are counted and left unless a named literal covers them.
+The graph is imported into a scratch EDN store with the original identity. PIM compression
+uses the named literals and detected journal tokens, replacing whole values with
+`[pim:redacted]`. A protected value leads to `sanitize-refused` with PIM's literal number.
+The new index pins the copied files, and `sanitized.json` pins the new graph and index,
+records the source head and digests, and reports replacement and suspected counts. File
+counts are occurrences. The graph counts values that PIM replaced. The final scan checks
+every copied file for remaining literals or tokens, including binary files and the graph.
+`sanitize-incomplete` identifies the file and the pattern kind or literal number. A refusal
+leaves the destination in its original state. The source archive and its live store retain
+their original bytes, including any secret already present.
+
+| Record | `graph verify` | `graph inspect` | `graph restore` | Provenance |
+| :-- | :-- | :-- | :-- | :-- |
+| Unpublished run directory | Requires publication | Requires publication | Requires publication | Available against the live run with `graph provenance` |
+| Published archive | Checks the export, indexed files and evidence references | Shows outcome, graph, sessions and provenance | Forks the journal into the same backend | Traces closes, seals, hooks, attempts and evidence |
+| Sanitized archive | Checks the snapshot and indexed file digests. `--against` compares the source head, identity and digests | Shows the source relation and index summary without opening the graph | Refused as `sanitized-archive` | Carries a snapshot with no command history, command actors or evidence trace |
+
+Sanitized copies retain some digests from the source, such as manifest pins, result digests
+and evidence references. These can differ from the digest of a copied file. An original
+digest in a redaction record or a result digest can help confirm a guessed value. The scan
+covers recognized patterns and exact named values. It does not detect arbitrary credentials,
+encoded or split values, or workspace files outside those selected for the archive.
 
 ### Drift since acceptance
 
@@ -802,8 +878,6 @@ The regression tests count native loads with `PIM_EDN_LOAD_TRACE=1`, including l
 
 ## Not yet
 
-Credentials that reach the pim journal itself (for example inside worker outputs) cannot be redacted from the
-export without breaking its digests; keep secrets out of result outputs. A real-acpx smoke of the controller path is
-`tests/smoke/real_acpx_execute.py` (marker `real_acpx`, run explicitly with
+A real-acpx smoke of the controller path is `tests/smoke/real_acpx_execute.py` (marker `real_acpx`, run explicitly with
 `MOMOTRON_REAL_ACPX=1`). `start` has no lock against two
 concurrent `start` calls on the same plan beyond the exclusive run-directory allocation.

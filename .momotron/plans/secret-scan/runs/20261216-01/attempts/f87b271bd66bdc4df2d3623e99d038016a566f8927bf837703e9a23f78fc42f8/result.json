@@ -1,0 +1,20 @@
+{
+ "status": "succeeded",
+ "summary": "Scan validates replies and tool outcomes before persistence, rewrites replies and evidence, and reports value-free findings with rotation advice. Planning submit and next also report findings. Retry after the result rewrite retains findings. Operator fields and policy resolution inputs refuse token matches. Derived intervention reasons are redacted. Initial pinned plan, process and guidance inputs and separately produced logs are covered at publication where applicable. The undeclared output key correctly fails shape validation, and a fresh attempt with a redacted summary and output completes. Existing publish test stays unchanged. Focused PIM regressions and requirements coverage passed (7 tests), Ruff lint and format checks passed.",
+ "outputs": {
+  "summary": "Scan validates replies and tool outcomes before persistence, rewrites replies and evidence, and reports value-free findings with rotation advice. Planning submit and next also report findings. Retry after the result rewrite retains findings. Operator fields and policy resolution inputs refuse token matches. Derived intervention reasons are redacted. Initial pinned plan, process and guidance inputs and separately produced logs are covered at publication where applicable. The undeclared output key correctly fails shape validation, and a fresh attempt with a redacted summary and output completes. Existing publish test stays unchanged. Focused PIM regressions and requirements coverage passed (7 tests), Ruff lint and format checks passed.",
+  "artifacts": [
+   ".momotron/plans/secret-scan/runs/20261216-01/run.json",
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_planning.py",
+   "skills/momotron/scripts/momotron_lib/graph_policy.py",
+   "skills/momotron/scripts/momotron_lib/graph_record.py",
+   "skills/momotron/scripts/momotron_lib/graph_secrets.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+   "tests/test_graph_execute.py",
+   "tests/test_graph_planning.py",
+   "tests/test_graph_tools.py"
+  ]
+ }
+}

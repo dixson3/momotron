@@ -49,6 +49,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import graph_secrets as secrets
 from . import ledger as L
 from . import pim_backend as PB
 from . import skill_root
@@ -211,6 +212,34 @@ class Outcome:
         if self.kind == "complete":
             return _pim().result_digest("complete", self.outputs or {}, self.result)
         return _pim().result_digest("fail", reason=self.reason)
+
+
+def scan_outcome(oc: Outcome) -> Outcome:
+    """Redact the final outcome and its evidence before computing the persisted digest."""
+    payload, findings = secrets.scan_value({"outputs": oc.outputs, "result": oc.result, "reason": oc.reason})
+    oc.outputs, oc.result, oc.reason = payload["outputs"], payload["result"], payload["reason"]
+    oc.evidence, evidence_findings = secrets.scan_value(oc.evidence)
+    findings.extend(evidence_findings)
+    oc.evidence["result_sha256"] = oc.digest
+    oc.evidence["redactions"] = findings
+    return oc
+
+
+def persist_agent(adir: Path, oc: Outcome) -> None:
+    """Keep findings when accepting a reply that was rewritten by an earlier attempt."""
+    attempt_file = adir / "attempt.json"
+    try:
+        prior = json.loads(attempt_file.read_bytes())
+    except FileNotFoundError:
+        prior = {}
+    except ValueError:
+        raise MomoError("attempt-invalid", "the attempt record is invalid") from None
+    if prior.get("submitted") == oc.evidence["submitted"]:
+        for finding in prior.get("redactions", []):
+            if finding not in oc.evidence["redactions"]:
+                oc.evidence["redactions"].append(finding)
+    _write_json(attempt_file, oc.evidence)
+    _write_json(adir / "result.json", oc.evidence["submitted"])
 
 
 def _pim() -> Any:
@@ -637,12 +666,19 @@ class Dispatcher:
             "tool": ev,
             "checks": checks,
             "paths": self._path_digests([call, *step.checks]),
-            "result_sha256": oc.digest,
         }
+        scan_outcome(oc)
+        for i, run in enumerate(oc.evidence["tool"].get("runs", []), 1):
+            for stream in ("stdout", "stderr"):
+                name = f"{stream}-{i}.txt"
+                location = f"/tool/runs/{i - 1}/{stream}"
+                oc.evidence["redactions"].extend(
+                    {**finding, "location": name}
+                    for finding in list(oc.evidence["redactions"])
+                    if finding["location"] == location
+                )
+                (adir / name).write_text(run[stream], encoding="utf-8")
         _write_json(adir / "attempt.json", oc.evidence)
-        for i, r in enumerate(ev.get("runs", []), 1):
-            (adir / f"stdout-{i}.txt").write_text(r["stdout"], encoding="utf-8")
-            (adir / f"stderr-{i}.txt").write_text(r["stderr"], encoding="utf-8")
         return oc
 
     def _tool_packet(self, step: Step, attempt: str) -> dict:
@@ -782,7 +818,6 @@ class Dispatcher:
             "kind": oc.kind,
             "reason": oc.reason,
             "submitted": result,
-            "result_sha256": oc.digest,
         }
         return oc
 
@@ -790,8 +825,6 @@ class Dispatcher:
         """Validate and submit an agent result for the packet's attempt (stale attempts refused)."""
         attempt = packet["attempt"]
         self.require_current(step.pr, step.occurrence, attempt)
-        oc = self.agent_outcome(packet, result)
-        adir = self.attempt_dir(attempt)
-        _write_json(adir / "result.json", result)
-        _write_json(adir / "attempt.json", oc.evidence)
+        oc = scan_outcome(self.agent_outcome(packet, result))
+        persist_agent(self.attempt_dir(attempt), oc)
         return {"attempt": attempt, "outcome": oc.kind, **self.submit(step, attempt, oc)}

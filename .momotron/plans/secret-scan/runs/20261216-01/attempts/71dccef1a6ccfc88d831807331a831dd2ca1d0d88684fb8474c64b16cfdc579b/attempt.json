@@ -1,0 +1,32 @@
+{
+ "artifacts": {
+  "README.md": "ffb111fa4ba5ce5c570d700cc7642a6c5adfc680c7b7ade91d171c55bff31ead",
+  "docs/architecture.md": "da89107343d0a8a754aa701a5d69d15bec15d0557dae6bc87ea88df9ae5bd312",
+  "docs/graph-runtime.md": "68dfb0ee371e22d6bc24be191d9fdc27cada6c746f542f14fafa66dd0a63bfe8",
+  "docs/requirements-matrix.md": "cacf52904511987eb9b3945ddb8f57dcebe0b1d26d90a58f2e2319736fff0dfd",
+  "skills/momotron/SKILL.md": "7930bb1aec749ef5c490dc7cf5002b77bd9785ccc8666ed45cb17384c42bc1a7",
+  "tests/test_graph_tools.py": "9aa96105aab7aac81fb8ac9dc3bcf478c52a275fe9c459a24b98ab4ecd627578"
+ },
+ "attempt": "71dccef1a6ccfc88d831807331a831dd2ca1d0d88684fb8474c64b16cfdc579b",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "occurrence": "569b4b6320a3e4a347f54fcedd82eea6c7c314eb72e8a3c361e674ee691e8dac",
+ "reason": null,
+ "result_sha256": "61552dedfb2a5a224fe0eedeef0b55222f2ee885601632edc89dbbdde01f9b55",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "docs/architecture.md",
+    "docs/graph-runtime.md",
+    "docs/requirements-matrix.md",
+    "README.md",
+    "skills/momotron/SKILL.md",
+    "tests/test_graph_tools.py"
+   ],
+   "summary": "Documented the submission, publication and sanitize scans, the two pattern classes, backend support, operator decisions, and how verify, inspect, restore and provenance behave for each record. The guide describes exact literals, encoded and split values, retained digest commitments and the need to delete the values file. README and SKILL describe --allow-secrets and graph sanitize. The architecture records why Momotron compresses only a scratch EDN import. The requirements matrix maps the new tool regression and describes the covered cases in the existing modules. Coverage and the tool test passed (2 tests). Ruff lint and format passed. The Markdown link checker reported 14 files, 66 links and no problems. The full mandatory regression follows controller completion."
+  },
+  "status": "succeeded",
+  "summary": "Documented the submission, publication and sanitize scans, the two pattern classes, backend support, operator decisions, and how verify, inspect, restore and provenance behave for each record. The guide describes exact literals, encoded and split values, retained digest commitments and the need to delete the values file. README and SKILL describe --allow-secrets and graph sanitize. The architecture records why Momotron compresses only a scratch EDN import. The requirements matrix maps the new tool regression and describes the covered cases in the existing modules. Coverage and the tool test passed (2 tests). Ruff lint and format passed. The Markdown link checker reported 14 files, 66 links and no problems. The full mandatory regression follows controller completion."
+ }
+}
