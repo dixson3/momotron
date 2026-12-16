@@ -488,7 +488,8 @@ class EdnHandle:
             if revision is None:
                 revision = _REVISIONS[self._file] = _StoreRevision()
             self._revision = revision
-        if source is None:
+        # Within a verb, a namespace can read from the store's existing handle before it opens its own.
+        if source is None or _READ_VIEW.get() is None:
             edn_call(
                 pim,
                 self._file,
