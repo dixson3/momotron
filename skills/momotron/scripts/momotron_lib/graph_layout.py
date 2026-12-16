@@ -20,8 +20,8 @@ Ownership: pim owns the graph. The plan revision is *instantiated* by mounting t
 definition into the run store (``Pim.graph_mount``, ADR 0015); process definitions the plan
 invokes are mounted next to it. Momotron owns only the directory layout, the pinned inputs and
 ``run.json``. Every operation that opens or creates a store first checks the published pim
-capability manifest (ADR 0020) and refuses, creating nothing, when the contract or a capability
-this runtime uses is missing or too old.
+capability manifest (ADR 0020) and the binding features this runtime calls, and refuses, creating
+nothing, when the contract, a capability or a binding feature is missing or too old.
 
 Lifecycle: ``start`` creates the first run of a plan (one unique store, created at planning time);
 ``resume`` reopens a run's same store (the latest run by default); ``rerun`` is the only way to get
@@ -43,6 +43,7 @@ from __future__ import annotations
 import contextlib
 import datetime as _dt
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -69,19 +70,31 @@ ACTOR = "momotron"
 PLAN_MOUNT = "plan"
 
 CONTRACT_NAME = "pim-plan-contract"
-SUPPORTED_CONTRACT_VERSIONS = (2, 3)
+SUPPORTED_CONTRACT_VERSIONS = (3,)
 #: Capabilities this runtime uses, with the minimum version (ADR 0020: a capability's version
 #: only rises for additive changes, so a higher version still satisfies the requirement).
 REQUIRED_CAPABILITIES: dict[str, int] = {
     "graph_mount": 1,
     "invoke": 2,
     "run_outcomes": 1,
-    "attempt_identity": 1,
+    "attempt_identity": 2,
     "guarded_close": 2,
     "repeat_rounds": 1,
     "export_restore": 1,
     "offline_inspection": 1,
 }
+#: Calls this runtime makes on the Python binding that no capability manifest describes (ADR 0020
+#: covers the engine's contract, not the binding's surface), so the gate detects them on the
+#: loaded module. They arrived together in PIM b1ad0f6.
+REQUIRED_PIM_METHODS = ("read_session", "store_identity")
+REQUIRED_MODULE_FUNCTIONS = ("graph_export", "graph_import", "graph_fork")
+REQUIRED_PIM_INIT_PARAMETERS = ("lock_timeout_ms",)
+#: Every required binding feature by the name the gate reports, in the order it checks them.
+REQUIRED_BINDING_FEATURES: tuple[str, ...] = (
+    *(f"Pim.{n}" for n in REQUIRED_PIM_METHODS),
+    *REQUIRED_MODULE_FUNCTIONS,
+    *(f"Pim({n}=)" for n in REQUIRED_PIM_INIT_PARAMETERS),
+)
 
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,62}$")  # a pim declaration alias; also a dir name
 _DIGEST = re.compile(r"^[0-9a-f]{64}$")
@@ -182,6 +195,51 @@ def check_capabilities(manifest: dict) -> list[dict]:
     return problems
 
 
+def _accepts_keyword(fn: Any, name: str) -> bool:
+    """Whether ``fn`` takes a keyword argument ``name``. An unreadable signature is not evidence
+    that the keyword is absent, so it counts as accepted."""
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return True
+    p = params.get(name)
+    if p is not None:
+        return p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    return any(q.kind is inspect.Parameter.VAR_KEYWORD for q in params.values())
+
+
+def binding_features(pim: Any) -> list[dict]:
+    """What the loaded pim binding lacks of the calls this runtime makes that the capability
+    manifest does not describe (empty when it offers them all). Each problem names one feature."""
+    problems: list[dict] = []
+    cls = getattr(pim, "Pim", None)
+
+    def miss(feature: str, required: str) -> None:
+        problems.append(
+            {"feature": feature, "required": required, "observed": None, "problem": "binding-feature-missing"}
+        )
+
+    for name in REQUIRED_PIM_METHODS:
+        if not callable(getattr(cls, name, None)):
+            miss(f"Pim.{name}", "method")
+    for name in REQUIRED_MODULE_FUNCTIONS:
+        if not callable(getattr(pim, name, None)):
+            miss(name, "module function")
+    for name in REQUIRED_PIM_INIT_PARAMETERS:
+        if cls is None or not _accepts_keyword(cls.__init__, name):
+            miss(f"Pim({name}=)", "keyword parameter")
+    return problems
+
+
+def problem_name(problem: dict) -> str:
+    """The name the gate reports a problem under: a capability, the contract, a binding feature
+    or a store backend."""
+    for key in ("capability", "contract", "feature"):
+        if problem.get(key):
+            return str(problem[key])
+    return "backends." + problem["backend"]
+
+
 def backend_problems(manifest: dict, backend: str | None) -> list[dict]:
     """What a pim capability manifest lacks for run stores on ``backend``. An EDN run store
     needs ``backends.edn`` to be writable, to run processes and to export its graph (pim
@@ -205,8 +263,9 @@ def backend_problems(manifest: dict, backend: str | None) -> list[dict]:
 
 def require_capabilities(pim: Any, backend: str | None = None, *, creating: bool = False) -> dict:
     """Read the binding's published manifest and refuse (``pim-capabilities-unsupported``) unless
-    it serves this runtime's contract and capabilities and, when ``backend`` is given, run stores
-    on that backend (``creating``: for a new run, so the refusal names the alternative).
+    it serves this runtime's contract and capabilities, offers the binding features this runtime
+    calls (:data:`REQUIRED_BINDING_FEATURES`) and, when ``backend`` is given, run stores on that
+    backend (``creating``: for a new run, so the refusal names the alternative).
     Returns the pinned manifest summary."""
     try:
         manifest = pim.capabilities()
@@ -218,7 +277,7 @@ def require_capabilities(pim: Any, backend: str | None = None, *, creating: bool
         ) from None
     except Exception as e:  # noqa: BLE001 - a binding that cannot describe itself is unsupported
         raise MomoError("pim-capabilities-unsupported", f"pim capabilities() failed: {e}") from None
-    problems = check_capabilities(manifest) + backend_problems(manifest, backend)
+    problems = check_capabilities(manifest) + binding_features(pim) + backend_problems(manifest, backend)
     build = manifest.get("build") or {}
     summary = {
         "contract": manifest.get("contract"),
@@ -233,22 +292,26 @@ def require_capabilities(pim: Any, backend: str | None = None, *, creating: bool
     }
     if problems:
         names = ", ".join(
-            f"{p.get('capability') or p.get('contract') or 'backends.' + p['backend']} "
+            f"{problem_name(p)} "
             f"({p['problem']}: need {p['required']}, "
             f"have {p['observed'] if p['observed'] is not None else 'none'})"
             for p in problems
         )
+        edn_only = [p for p in problems if p.get("backend") == "edn"]
         hint = ""
-        if any(p.get("backend") == "edn" for p in problems):
+        if edn_only:
             hint = (
                 "; an EDN run store needs a pim release whose backends.edn is writable with runs "
                 "and graph_export (pim-plan-contract 3)"
             )
-            if creating:
+            # Ladybug is an alternative only when the EDN backend is the sole thing the binding
+            # lacks: a missing capability or binding feature stops Ladybug runs too.
+            if creating and len(edn_only) == len(problems):
                 hint += '. Set config pim.store to "ladybug" to create Ladybug runs with this binding'
         required: dict[str, Any] = {
             "contract": {CONTRACT_NAME: list(SUPPORTED_CONTRACT_VERSIONS)},
             "capabilities": REQUIRED_CAPABILITIES,
+            "features": list(REQUIRED_BINDING_FEATURES),
         }
         if backend == "edn":
             required["backends"] = {"edn": dict.fromkeys(EDN_BACKEND_REQUIRES, True)}

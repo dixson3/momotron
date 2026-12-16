@@ -1,0 +1,32 @@
+{
+ "created_at": "2026-12-16T01:12:00+00:00",
+ "inputs_manifest_sha256": "1cc75897a0372bfde09afe2f2782f5a570d9e9e98c3deb7c9c9ba6c4237c0c4e",
+ "pim": {
+  "contract": {
+   "compatible": [
+    3
+   ],
+   "name": "pim-plan-contract",
+   "version": 3
+  },
+  "manifest_sha256": "1feb00f6b30eba6d6e1f6a8c46eb770daf1303de5210b37e673cccfd23093df5",
+  "source_revision": "b1ad0f6c893a0f6be811757b40f570160a0735ff"
+ },
+ "plan": {
+  "digest": "dfe7561fddd2bf261fc122c281be25f2fa60fa8f24c47cb25132ac4bb9c134c4",
+  "inputs": "file:runs/20261216-01/inputs/plan.edn",
+  "mount": "plan",
+  "mount_sha256": "2e3f0e3d07091631067d27696e8bed7836fc171093469754a6489b76d577032e",
+  "namespace": "work",
+  "revision": "file:revisions/dfe7561fddd2bf261fc122c281be25f2fa60fa8f24c47cb25132ac4bb9c134c4.edn",
+  "source_sha256": "b8d8ddf433d2a84ba3b50b9a4d40c40ffe23a6a59afd2c12bce9df4e9a39600d"
+ },
+ "plan_name": "pim-surface",
+ "rerun_of": null,
+ "run_id": "20261216-01",
+ "schema": "momotron-graph-run/1",
+ "store": {
+  "dsn": "edn:runs/20261216-01/store/store.edn",
+  "store_uuid": "c6a08265-f0a6-4969-a918-e3002e114351"
+ }
+}

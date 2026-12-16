@@ -12,7 +12,7 @@ $MOMO version
 $MOMO graph binding
 ```
 
-The CLI returns JSON envelopes. Use `result` and exit status to determine the next action. Graph execution requires a PIM binding that advertises `pim-plan-contract` compatibility version 2 or 3 and the capabilities listed by `graph binding`. Report `pim-capabilities-unsupported` with the reported version and capability differences.
+The CLI returns JSON envelopes. Use `result` and exit status to determine the next action. Graph execution requires PIM revision `b1ad0f6` or later with `pim-plan-contract` v3 and the capabilities and binding features listed by `graph binding`. Report `pim-capabilities-unsupported` with the reported version, capability differences and missing features.
 
 ## Plan and review
 

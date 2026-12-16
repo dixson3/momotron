@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import SKILL
@@ -238,19 +239,23 @@ def test_an_invalid_plan_is_rejected_with_diagnostics_and_creates_no_run(pim_bin
 # ------------------------------------------ clause: unsupported capabilities, before any run
 
 
-@pytest.mark.parametrize("version", [2, 3])
-def test_supported_contract_is_accepted_only_when_advertised(version):
+def test_supported_contract_is_accepted_only_when_advertised():
     manifest = {
-        "contract": {"name": "pim-plan-contract", "version": version, "compatible": [version]},
+        "contract": {"name": "pim-plan-contract", "version": 3, "compatible": [3]},
         "capabilities": {name: {"version": v} for name, v in G.REQUIRED_CAPABILITIES.items()},
     }
     assert G.check_capabilities(manifest) == []
 
     manifest["contract"]["version"] = 4
-    manifest["contract"]["compatible"] = [version, 4]
+    manifest["contract"]["compatible"] = [3, 4]
     assert G.check_capabilities(manifest) == []
 
     manifest["contract"]["compatible"] = [4]
+    assert [p["problem"] for p in G.check_capabilities(manifest)] == ["contract-unsupported"]
+
+    # contract 2 is no longer supported: no binding that serves it has the features this
+    # runtime calls
+    manifest["contract"] = {"name": "pim-plan-contract", "version": 2, "compatible": [2]}
     assert [p["problem"] for p in G.check_capabilities(manifest)] == ["contract-unsupported"]
 
 
@@ -260,8 +265,12 @@ def _degraded(manifest: dict, how: str) -> dict:
         del m["capabilities"]["invoke"]
     elif how == "downgraded":
         m["capabilities"]["guarded_close"]["version"] = 1
+    elif how == "attempt-identity-1":
+        m["capabilities"]["attempt_identity"]["version"] = 1
     elif how == "contract-v4-only":
         m["contract"] = {"name": "pim-plan-contract", "version": 4, "compatible": [4]}
+    elif how == "contract-v2":
+        m["contract"] = {"name": "pim-plan-contract", "version": 2, "compatible": [2]}
     return m
 
 
@@ -271,8 +280,16 @@ def _degraded(manifest: dict, how: str) -> dict:
         ("missing", {"capability": "invoke", "required": 2, "observed": None, "problem": "missing"}),
         ("downgraded", {"capability": "guarded_close", "required": 2, "observed": 1, "problem": "too-old"}),
         (
+            "attempt-identity-1",
+            {"capability": "attempt_identity", "required": 2, "observed": 1, "problem": "too-old"},
+        ),
+        (
             "contract-v4-only",
-            {"contract": "pim-plan-contract", "required": [2, 3], "problem": "contract-unsupported"},
+            {"contract": "pim-plan-contract", "required": [3], "problem": "contract-unsupported"},
+        ),
+        (
+            "contract-v2",
+            {"contract": "pim-plan-contract", "required": [3], "problem": "contract-unsupported"},
         ),
     ],
 )
@@ -293,6 +310,78 @@ def test_unsupported_capabilities_are_reported_before_any_run_starts(
     assert code == 2 and out["error"]["code"] == "pim-capabilities-unsupported"
     assert out["error"]["detail"]["missing"][0]["problem"] == expect["problem"]
     assert not pd.runs_dir.exists()
+
+
+def _open_without_lock_option(self, store="", namespace=None, *, actor=None):
+    raise AssertionError("the store was opened")
+
+
+def _open_with_lock_option(self, store="", namespace=None, *, actor=None, lock_timeout_ms=None):
+    raise AssertionError("the store was opened")
+
+
+def _binding_without(real, feature: str):
+    """The installed binding with one required binding feature removed. Its ``Pim`` is a stand-in
+    whose constructor fails, so a gate that lets the call through is caught as an opened store."""
+    ns: dict[str, Any] = {
+        n: (lambda self, *a, **k: None) for n in G.REQUIRED_PIM_METHODS if f"Pim.{n}" != feature
+    }
+    no_lock = feature == "Pim(lock_timeout_ms=)"
+    ns["__init__"] = _open_without_lock_option if no_lock else _open_with_lock_option
+    dropped = {feature} & set(G.REQUIRED_MODULE_FUNCTIONS)
+
+    class Binding:
+        Pim = type("Pim", (), ns)
+
+        def __getattr__(self, name):
+            if name in dropped:
+                raise AttributeError(name)
+            return getattr(real, name)
+
+    return Binding()
+
+
+@pytest.mark.parametrize("feature", list(G.REQUIRED_BINDING_FEATURES))
+def test_a_binding_without_a_required_feature_is_refused_by_name(pim_binding, project, feature):
+    assert G.binding_features(pim_binding) == []  # the installed release offers them all
+    stub = _binding_without(pim_binding, feature)
+    assert [p["feature"] for p in G.binding_features(stub)] == [feature]
+
+    pd = G.create_plan(project, "gated-feature")
+    with pytest.raises(MomoError) as ei:
+        G.start(pd, stub)
+    e = ei.value
+    assert e.code == "pim-capabilities-unsupported"
+    assert [p["feature"] for p in e.detail["missing"]] == [feature]
+    assert e.detail["missing"][0]["problem"] == "binding-feature-missing"
+    assert feature in e.message and feature in e.detail["required"]["features"]
+    # the binding lacks a feature, not the EDN backend, so Ladybug is not offered as a way out
+    assert 'pim.store to "ladybug"' not in e.message
+    assert not pd.runs_dir.exists() and not pd.revisions_dir.exists()
+
+
+def test_a_refusal_lists_binding_features_beside_the_manifest_differences(pim_binding, project, monkeypatch):
+    real = pim_binding.capabilities()
+    monkeypatch.setattr(pim_binding, "capabilities", lambda **kw: _no_edn_runs(real, None))
+    stub = _binding_without(pim_binding, "graph_import")
+    pd = G.create_plan(project, "gated-both")
+    with pytest.raises(MomoError) as ei:
+        G.start(pd, stub, backend="edn")
+    e = ei.value
+    assert [G.problem_name(p) for p in e.detail["missing"]] == ["graph_import", "backends.edn"]
+    assert "graph_import" in e.message and "backends.edn" in e.message
+    assert 'pim.store to "ladybug"' not in e.message  # more than the EDN backend is missing
+    assert not pd.runs_dir.exists() and not pd.revisions_dir.exists()
+
+
+def test_graph_binding_names_a_missing_binding_feature(pim_binding, monkeypatch):
+    report = G.binding_report(None)
+    assert report["supported"] is True and report["stores"] == {"edn": True, "ladybug": True}
+    monkeypatch.delattr(pim_binding, "graph_fork")
+    report = G.binding_report(None)
+    assert report["supported"] is False
+    assert [p["feature"] for p in report["problems"]] == ["graph_fork"]
+    assert report["stores"] == {"edn": False, "ladybug": False}
 
 
 def test_resume_is_gated_before_the_store_is_opened(pim_binding, project, monkeypatch):
@@ -511,8 +600,9 @@ def test_a_store_error_while_constructing_a_handle_is_reported_like_one_from_a_c
     else:  # pragma: no cover - a missing store file is always refused
         raise AssertionError("pim opened a store file that does not exist")
 
-    def refuse(*args, **kwargs):
-        raise refusal
+    class refuse(pim_binding.Pim):  # keeps the binding features the gate checks for
+        def __init__(self, *args, **kwargs):
+            raise refusal
 
     with G.open_run_store(pim_binding, run) as store:
         monkeypatch.setattr(pim_binding, "Pim", refuse)
@@ -702,11 +792,10 @@ def test_two_writers_and_a_reader_share_one_edn_run_store(pim_binding, site, pro
 # ------------------------------------------------- clause: the gate for each store backend
 
 
-def _contract2(manifest: dict, edn: dict | None) -> dict:
-    """The manifest of an older pim release: pim-plan-contract 2, with no EDN backend (7988e2b)
-    or one that cannot export its graph (07279d4)."""
+def _no_edn_runs(manifest: dict, edn: dict | None) -> dict:
+    """The manifest of a pim release that serves this runtime's contract and capabilities but has
+    no EDN backend (7988e2b) or one that cannot export its graph (07279d4)."""
     m = json.loads(json.dumps(manifest))
-    m["contract"] = {"name": G.CONTRACT_NAME, "version": 2, "compatible": [2]}
     if edn is None:
         m["backends"].pop("edn", None)
     else:
@@ -727,7 +816,7 @@ def test_edn_runs_need_the_edn_backend_and_ladybug_runs_do_not(pim_binding, proj
     assert G.binding_report(None)["stores"] == {"edn": True, "ladybug": True}
     assert G.run_backend(pim_binding, pd.runs_dir / out["run_id"]) == "edn"
 
-    old = _contract2(real, edn)
+    old = _no_edn_runs(real, edn)
     monkeypatch.setattr(pim_binding, "capabilities", lambda **kw: old)
     report = G.binding_report(None)
     assert report["supported"] is True and report["stores"] == {"edn": False, "ladybug": True}

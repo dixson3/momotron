@@ -10,7 +10,7 @@ Configure `pim.site` in `~/.config/momotron/config.json` or `.momotron/config.js
 {"schema_version": 1, "pim": {"site": "/path/to/pim/release/pim-py/site"}}
 ```
 
-`MOMOTRON_PIM_SITE` overrides the configured site. Momotron then considers an importable binding with the document API or the site under `MOMOTRON_PIM_CHECKOUT` or `pim.checkout`. `momotron graph binding` reports the selected binding, contract, manifest digest and compatibility. The graph runtime accepts an advertised v2 or v3 contract with the required capability versions.
+`MOMOTRON_PIM_SITE` overrides the configured site. Momotron then considers an importable binding with the document API or the site under `MOMOTRON_PIM_CHECKOUT` or `pim.checkout`. Graph execution requires PIM revision `b1ad0f6` or later with `pim-plan-contract` v3 and the required capability versions and binding features. `momotron graph binding` reports the selected binding, contract, manifest digest and compatibility.
 
 ## Run store backend
 
