@@ -16,7 +16,9 @@ from typing import Any
 
 import pytest
 from conftest import SKILL
+from momotron_lib import config as C
 from momotron_lib import graph_layout as G
+from momotron_lib import graph_paths as paths
 from momotron_lib import pim_backend as PB
 from momotron_lib.errors import MomoError
 from pim_helpers import PLAN_EDN, RESEARCH
@@ -433,8 +435,8 @@ def test_guidance_snapshot_records_source_identity_revision_and_rationale(pim_bi
     g = _manifest(pd.runs_dir / out["run_id"])["guidance"]
     assert g == [
         {
-            "source": str((project / "AGENTS.md").resolve()),
-            "repository": str(project.resolve()),
+            "source": "{{momotron:project}}/AGENTS.md",
+            "repository": "{{momotron:project}}",
             "revision": head,
             "sha256": G.sha256_file(project / "AGENTS.md"),
             "rationale": "project rules for ADR hooks",
@@ -442,6 +444,52 @@ def test_guidance_snapshot_records_source_identity_revision_and_rationale(pim_bi
         }
     ]
     assert (pd.runs_dir / out["run_id"] / "inputs" / g[0]["file"]).read_text() == "Always record ADRs.\n"
+
+
+def test_manifest_records_user_and_skill_processes_without_absolute_paths(
+    pim_binding, project, tmp_path, monkeypatch
+):
+    home = tmp_path / "manifest-test-home"
+    user = home / "config" / "momotron"
+    (user / "processes").mkdir(parents=True)
+    shutil.copytree(RESEARCH, user / "processes" / "research")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / "config"))
+    cfg = C.resolve(project)
+    assert cfg.processes["research"].tier == "user"
+
+    pd = G.create_plan(project, "research", template=PLAN_EDN)
+    run = pd.run(G.start(pd, pim_binding, cfg=cfg)["run_id"])
+    m = _manifest(run.path)
+    assert "binding_file" not in m["tools"]["pim"]
+    assert m["processes"]["research"]["source"] == "{{momotron:home}}/config/momotron/processes/research"
+    assert all(
+        m["processes"][pid]["source"] == f"{{{{momotron:skill}}}}/graph/processes/{pid}"
+        for pid in G.BUNDLED_PROCESSES
+    )
+    manifest = json.dumps(m)
+    assert all(name not in manifest for name in (project.name, home.name, str(SKILL)))
+
+
+@pytest.mark.parametrize(
+    ("absolute", "expected"),
+    [
+        ("/tmp/test/project/run/a", "{{momotron:run}}/a"),
+        ("/tmp/test/project", "{{momotron:project}}"),
+        ("/tmp/test/project-sibling/a", "/tmp/test/project-sibling/a"),
+        ("/elsewhere/a", "/elsewhere/a"),
+        ("/root/child", "{{momotron:home}}/child"),
+        ("/root", "/root"),
+        ("/rooted/child", "/rooted/child"),
+    ],
+)
+def test_record_path_and_expand_paths(absolute, expected):
+    bases = {"project": "/tmp/test/project", "run": "/tmp/test/project/run", "home": "/root"}
+    assert paths.record_path(absolute, bases) == expected
+    assert paths.expand_paths(expected, bases) == absolute
+    assert paths.record_path("/outside/file", {"home": "/"}) == "/outside/file"
+    assert paths.record_path("/", {"home": "/"}) == "/"
+    assert paths.expand_paths("{attempt} {{momotron:unknown}}", bases) == "{attempt} {{momotron:unknown}}"
 
 
 def test_graph_binding_reports_the_installed_release_from_config_pim_site(site, tmp_path, pim_binding):

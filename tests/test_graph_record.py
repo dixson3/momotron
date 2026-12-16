@@ -19,6 +19,7 @@ from momotron_lib import config as C
 from momotron_lib import graph_execute as X
 from momotron_lib import graph_layout as G
 from momotron_lib import graph_record as R
+from momotron_lib import skill_root
 from momotron_lib.errors import MomoError
 from test_graph_execute import DOCS_MAY, EPIC_ADR, Worker
 from test_graph_execute import _x as _xcli
@@ -74,6 +75,18 @@ def _strip(trace: dict) -> list:
 
 
 BACKENDS = pytest.mark.parametrize("backend", ["edn", "ladybug"])
+
+
+def test_policy_source_is_portable_in_the_export(setup, workspace, tmp_path, monkeypatch):
+    home = tmp_path / "policy-export-home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    pl = setup()
+    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
+    assert R.Recorder(pl, workspace).publish()["outcome"] == "completed"
+    graph = (pl.run.path / R.GRAPH_FILE).read_text()
+    assert "{{momotron:project}}/.momotron/policy.json" in graph
+    assert all(name not in graph for name in (pl.run.plan.path.parents[2].name, home.name, str(skill_root())))
 
 
 @BACKENDS

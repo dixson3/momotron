@@ -55,6 +55,7 @@ from pathlib import Path
 from typing import Any
 
 from . import graph_layout as G
+from . import graph_paths as paths
 from . import graph_planning as P
 from . import graph_tools as T
 from . import ledger as L
@@ -116,16 +117,20 @@ class Policy:
         self.run = planner.run
         self.pim = planner.pim
         self.plan_ns = self.run.meta["plan"]["namespace"]
+        self.source_bases = {"project": self.run.plan.path.parents[2], "home": Path.home()}
 
     # -- guidance snapshot -------------------------------------------------------------
 
     def load(self, path: Path | None = None) -> tuple[dict, dict]:
         """The policy document and its source identity (path, sha256, git revision)."""
-        root = self.run.plan.path.parents[2]  # <project>/.momotron/plans/<plan>
-        f = Path(path) if path else root / POLICY_FILE
+        f = Path(path) if path else self.source_bases["project"] / POLICY_FILE
+        absolute = f.resolve()
+        source = paths.record_path(absolute, self.source_bases)
+        if source == str(absolute):
+            source = str(f)
         if not f.is_file():
             return {"schema": POLICY_SCHEMA, "rules": []}, {
-                "source": str(f),
+                "source": source,
                 "sha256": None,
                 "revision": None,
             }
@@ -151,7 +156,7 @@ class Policy:
         if problems:
             raise MomoError("policy-invalid", f"{f}: invalid rules", problems=problems)
         ident = G._guidance_entry(f, None)
-        return doc, {"source": ident["source"], "sha256": ident["sha256"], "revision": ident["revision"]}
+        return doc, {"source": source, "sha256": ident["sha256"], "revision": ident["revision"]}
 
     def snapshot(self, doc: dict, source: dict) -> dict:
         """Mount the rules as a guidance-app definition (one mount per policy digest) with their
@@ -212,6 +217,23 @@ class Policy:
                 props = self.pim.doc_show(str(inst), n["alias"])["node"].get("props") or {}
                 out.append({"alias": n["alias"], "kind": n["kind"], "props": props})
         return out
+
+    def _resolution_identity(self, record: dict) -> tuple:
+        def normalize(entry: dict) -> dict:
+            source = entry.get("source")
+            if not isinstance(source, dict) or not source.get("source"):
+                return entry
+            name = source["source"]
+            path = Path(name)
+            normalized = paths.record_path(path.resolve(), self.source_bases) if path.is_absolute() else name
+            return {**entry, "source": {**source, "source": normalized}}
+
+        return (
+            record["revision"],
+            record["policy_sha256"],
+            [normalize(entry) for entry in record.get("decisions") or []],
+            [normalize(entry) for entry in record.get("gates") or []],
+        )
 
     @staticmethod
     def _matches(sel: dict, node: dict) -> bool:
@@ -327,8 +349,7 @@ class Policy:
             "gates": gates,
             "sealed": None,
         }
-        keys = ("revision", "policy_sha256", "decisions", "gates")
-        same = prior and {k: prior[-1].get(k) for k in keys} == {k: record[k] for k in keys}
+        same = prior and self._resolution_identity(prior[-1]) == self._resolution_identity(record)
         if same:
             record = prior[-1]
         else:
