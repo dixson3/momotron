@@ -1,0 +1,20 @@
+{
+ "status": "succeeded",
+ "summary": "Implemented the managed .momotron/.gitignore block, shared the machine-local patterns with the artifact index, and added warnings for stale rules and excluded run directories. Init validates the ignore file before writing project files. It preserves LF and CRLF, preserves bytes outside the block in mixed files, and rejects nonregular, unreadable, and invalid UTF-8 ignore files. Both ignore files in this repository match the requested rule placement and order.\n\nThe archive-index merge is present at the base (1920c43). A scratch comparison at that base found that only the two ignore files changed, the same four tracked cache files remained ignored, and no existing path became ignored or unignored. Previously committed archive files are byte-identical to the base. The preexisting archive-index tests still cover projects without the managed block. New tests cover the managed override, a nested snapshot .gitignore, a persistent exception after the end marker, and forced tracking. Machine-local files are planted before publish, including in attempts and outside Git. The end-to-end tests check the full untracked path set and clone, verify and restore on EDN and Ladybug.\n\nWith MOMOTRON_PIM_REQUIRE=1, pytest on test_config, test_graph_e2e, test_graph_record and test_coverage with the rules-relevant selection reported 27 passed and 13 deselected. A standalone config and coverage run reported 20 passed. Ruff format --check passed on all seven changed Python files, Ruff lint passed repository-wide, and git diff --check passed. Four preexisting repository-wide formatting findings remain in the scope of #18. Git line-ending conversion was reproduced in a scratch repository and will be documented in the docs issue, including the opt-in Git attribute tested to preserve bytes.",
+ "outputs": {
+  "summary": "Implemented the managed .momotron/.gitignore block, shared the machine-local patterns with the artifact index, and added warnings for stale rules and excluded run directories. Init validates the ignore file before writing project files. It preserves LF and CRLF, preserves bytes outside the block in mixed files, and rejects nonregular, unreadable, and invalid UTF-8 ignore files. Both ignore files in this repository match the requested rule placement and order.\n\nThe archive-index merge is present at the base (1920c43). A scratch comparison at that base found that only the two ignore files changed, the same four tracked cache files remained ignored, and no existing path became ignored or unignored. Previously committed archive files are byte-identical to the base. The preexisting archive-index tests still cover projects without the managed block. New tests cover the managed override, a nested snapshot .gitignore, a persistent exception after the end marker, and forced tracking. Machine-local files are planted before publish, including in attempts and outside Git. The end-to-end tests check the full untracked path set and clone, verify and restore on EDN and Ladybug.\n\nWith MOMOTRON_PIM_REQUIRE=1, pytest on test_config, test_graph_e2e, test_graph_record and test_coverage with the rules-relevant selection reported 27 passed and 13 deselected. A standalone config and coverage run reported 20 passed. Ruff format --check passed on all seven changed Python files, Ruff lint passed repository-wide, and git diff --check passed. Four preexisting repository-wide formatting findings remain in the scope of #18. Git line-ending conversion was reproduced in a scratch repository and will be documented in the docs issue, including the opt-in Git attribute tested to preserve bytes.",
+  "artifacts": [
+   ".gitignore",
+   ".momotron/.gitignore",
+   ".momotron/plans/archive-tracking/runs/20261216-01/run.json",
+   "docs/requirements-matrix.md",
+   "skills/momotron/scripts/momotron_lib/config.py",
+   "skills/momotron/scripts/momotron_lib/engine.py",
+   "skills/momotron/scripts/momotron_lib/graph_record.py",
+   "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+   "tests/test_config.py",
+   "tests/test_graph_e2e.py",
+   "tests/test_graph_record.py"
+  ]
+ }
+}

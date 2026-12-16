@@ -1,0 +1,60 @@
+{
+ "attempt": "77d8270e457bda344f59efc6e311548c7f41891327c3ef5c90e08c4cd1fe437b",
+ "element": "plan-validation#round/review",
+ "kind": "complete",
+ "occurrence": "65b349d60fc5ed6e4f4c5993d8be90614e2a5188044aa89e9cfc0aab03570769",
+ "reason": null,
+ "result_sha256": "c29d373ea013b604c1f02fbaddb06bbf16e377470db6523df7d69322e2d3d128",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "rules",
+     "text": "The managed block misses one Momotron lock file. render.page_lock (render.py:62-71) creates `.<name>.lock` beside the page and never deletes it; engine.py:198 defaults the page to plans/<plan>/plan.html, so `momotron render` (first command of README 'Review and publish') leaves plans/<plan>/.plan.html.lock. No listed pattern matches it (*.edn.lock, .intervention-answer.lock and .*.tmp do not). The scratch test does not run render, so it cannot notice. Suggested: add plans/*/.plan.html.lock to the block, add render to the test flow, and have docs say whether plan.html is tracked."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "rules",
+     "text": "The criterion 'git status reports the same set of untracked and ignored files under .momotron before and after' conflicts with the two patterns the block adds that the root .gitignore lacks: .intervention-answer.lock and .*.tmp. graph_planning.py:774 creates the lock on the first `graph answer` and never removes it, including in this plan's own untracked run directory; `git status --porcelain --ignored` then gains a `!!` line and the literal check fails. No such file exists in any worktree today. Suggested wording: the sets are equal except for paths matching the two new patterns."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "rules",
+     "text": "The scratch-repository test passes with or without plan archive-index, so it does not check the stated dependency. Today Recorder._index (graph_record.py, EXCLUDE_TOP at line 61) lists a run-root .intervention-answer.lock; this plan ignores that file, so a clone would report it missing unless #19's cache rule is merged. The test flow as described answers no intervention and creates no cache file. Suggested: answer one intervention before publish (tests/test_graph_e2e.py does this at line 169) and place an editor cache file under inputs/, so the clone check covers the ordering assumption."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "rules",
+     "text": "Malformed marker states are undefined: a begin marker without an end marker, an end without a begin, or two blocks. 'Only the text between the markers is replaced' and 'lines outside the markers are never changed' do not say what init does then, and replacing up to end of file would delete the user's lines. Suggested: init refuses with an error and leaves the file's bytes unchanged, covered as a fourth state in the second test."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "docs",
+     "text": "tests/test_coverage.py:40-41 requires the requirement IDs in docs/architecture.md to equal the IDs in test markers, and each matrix row to equal the set of modules carrying that marker. The plan puts the tests in `rules` and the ADR and matrix in `docs`. If `rules` adds a new test module, or `docs` adds an ADR with a new requirement ID, the suite fails between the two issues and `docs` must edit test markers. Suggested: `rules` adds its tests to modules already mapped (test_config.py for REQ-MOMO-003, test_graph_e2e.py) or updates the matrix row in the same commit."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "docs",
+     "text": "The decision to track unpublished runs has a consequence the docs criterion does not require stating. A clone of a committed unpublished run has run.json but no store and no graph.edn: graph verify raises archive-unpublished (graph_record.py:537-538), resume has no store to open, and start refuses with run-exists because latest_run_id needs only run.json (graph_layout.py:986-992), leaving `graph rerun` as the only way forward. Suggested: add this to the facts required in the Layout section."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "docs",
+     "text": "Two statements outside the named sections need attention. docs/graph-runtime.md:104-105 says of store.edn.lock 'The repository's .gitignore excludes it'; once the root rules move to .momotron/.gitignore that sentence is wrong. Also only cmd_init calls init_project (commands.py:30), so a project initialised before this change gets the rules only by running `momotron init` again; neither README nor SKILL.md is required to say so. Suggested: add both to the docs acceptance."
+    }
+   ],
+   "verdict": "accept"
+  },
+  "status": "succeeded",
+  "summary": "Revision 1 is executable as written: the dependency graph is acyclic (docs depends on rules), the two issues cover all four requests and the acceptance of issue #20, and the claims about config.init_project, the root .gitignore, lock and temporary file names and the run.json behaviour match the code. Seven nonblocking notes cover an uncovered lock file, one over-strict criterion, a test that does not exercise the archive-index dependency, and documentation gaps."
+ }
+}

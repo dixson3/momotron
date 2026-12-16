@@ -1,0 +1,330 @@
+# Copyright (c) 2026 James Dixson (dixson3). MIT License.
+"""`momotron graph …`: portable issue-app plan directories and their runs (graph runtime).
+
+Plans live under ``<project>/.momotron/plans/<plan>/``; see ``graph_layout``. These verbs do not
+depend on ``backend`` (they are the new runtime's explicit entry points; the cutover item makes
+them the default) and resolve the pim binding exactly like ``momotron pim``.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from .cli import command
+from .commands import common, load_config
+from .errors import MomoError
+
+PLANNING = (
+    "plan-next",
+    "plan-submit",
+    "plan-revise",
+    "plan-status",
+    "interventions",
+    "answer",
+    "research",
+    "experiment",
+    "provenance",
+    "policy-resolve",
+    "policy-why",
+    "policy-seal",
+    "mount",
+    "execute",
+    "observe",
+    "worker-reply",
+    "sessions",
+    "controller-step",
+    "dispatch",
+    "close",
+    "publish",
+)
+ARCHIVE = ("inspect", "verify", "restore")
+EXECUTION = (
+    "publish",
+    "mount",
+    "execute",
+    "observe",
+    "worker-reply",
+    "sessions",
+    "controller-step",
+    "dispatch",
+    "close",
+)
+LAYOUT = ("new", "validate", "start", "resume", "rerun", "rebuild", "show")
+ACTIONS = ("binding", "list", *LAYOUT, *PLANNING, *ARCHIVE)
+NEEDS_PLAN = (*LAYOUT, *PLANNING, *ARCHIVE)
+
+
+def _args(p):
+    common(p)
+    p.add_argument("action", choices=ACTIONS)
+    p.add_argument("plan", nargs="?", help="plan name under .momotron/plans/, or a plan directory")
+    p.add_argument("--run", help="resume/rerun/rebuild: the run to act on (default: the latest)")
+    p.add_argument(
+        "--revision",
+        help="start: `current` (default) or a validated plan digest; rerun: `source` (default, the "
+        "source run's pinned plan), `current` or a digest",
+    )
+    p.add_argument(
+        "--guidance",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="start/rerun: snapshot this project guidance file into the run's inputs (repeatable)",
+    )
+    p.add_argument("--rationale", help="start/rerun: why the --guidance files were selected")
+    p.add_argument(
+        "--process-dir",
+        action="append",
+        default=[],
+        metavar="ID=DIR",
+        help="start/rerun: process directory holding process.edn (default: resolved config)",
+    )
+    p.add_argument("--template", help="new: start from this plan.edn instead of the bundled example")
+    p.add_argument("--attempt", help="plan-submit: the attempt id of the packet")
+    p.add_argument("--result", help="plan-submit: the result JSON file (default: the packet's result_path)")
+    p.add_argument(
+        "--dispositions",
+        help='plan-revise: JSON file {finding-id: "fixed"|"rejected"|"deferred" or {disposition, note}}',
+    )
+    p.add_argument("--source", help="plan-revise: the edited definition (default: plan.edn)")
+    p.add_argument("--request", help="answer: the intervention request id")
+    p.add_argument("--generation", type=int, help="answer: the request's generation")
+    p.add_argument("--action-choice", "--choice", dest="choice", help="answer: extend or stop")
+    p.add_argument("--actor", help="answer: the human operator answering")
+    p.add_argument("--note", help="answer: a note recorded with the answer")
+    p.add_argument("--question", help="research/experiment: the question")
+    p.add_argument("--input", help="experiment: the input file measured in the bounded workspace")
+    p.add_argument("--name", help="research/experiment: distinguishes several runs for one revision")
+    p.add_argument("--policy", help="policy-resolve: the policy file (default: .momotron/policy.json)")
+    p.add_argument("--resolution", type=int, help="policy-seal: the resolution to seal (default: latest)")
+    p.add_argument(
+        "--workspace", help="execute: the target checkout tools and the worker work in (default: project)"
+    )
+    p.add_argument("--max-steps", type=int, default=500, help="execute: bound on controller steps")
+    p.add_argument("--acpx-agent", default="claude", help="execute/sessions: the acpx agent of the sessions")
+    p.add_argument("--timeout", type=int, default=1800, help="execute: seconds per worker prompt")
+    p.add_argument("--owner", help="close: the plan owner (issue or epic alias) to close")
+    p.add_argument("--model", help="execute/sessions: the model the acpx sessions use")
+    p.add_argument(
+        "--terminal", choices=["exception"], help="publish: record an unfinished run as a terminal exception"
+    )
+    p.add_argument("--reason", help="publish: why the run ends (with --terminal exception)")
+    p.add_argument("--dest", help="restore: directory for the restored store (default: a new temp dir)")
+    p.add_argument(
+        "--wait",
+        action="store_true",
+        help="execute: wait for the controller's turn to end and report the run",
+    )
+
+
+def _pairs(items: list[str]) -> dict[str, str]:
+    out = {}
+    for item in items:
+        k, sep, v = item.partition("=")
+        if not sep or not k:
+            raise MomoError("usage", f"--process-dir expects ID=DIR, got {item!r}")
+        out[k] = v
+    return out
+
+
+@command(
+    "graph",
+    "graph runtime plans in .momotron/plans/: binding, list, new, validate, start, resume, rerun, "
+    "rebuild, show",
+    _args,
+)
+def cmd_graph(args):
+    from . import graph_layout as G
+
+    cfg = load_config(args)
+    root = cfg.project_root
+    if args.action in NEEDS_PLAN and not args.plan:
+        raise MomoError("usage", f"graph {args.action} needs a plan name or directory")
+    if args.action == "list":
+        return {"result": "ok", "plans_root": str(G.plans_root(root)), "plans": G.discover(root)}
+    if args.action == "new":
+        pd = G.create_plan(root, args.plan, Path(args.template) if args.template else None)
+        return {"result": "ok", "plan": pd.name, "path": str(pd.path), "plan_file": str(pd.plan_file)}
+    if args.action == "show":
+        return {"result": "ok", **G.show(G.locate(root, args.plan))}
+    pim = G.binding(cfg.values)
+    if args.action == "binding":
+        return {"result": "ok", **G.binding_report(cfg.values)}
+    if args.action in ARCHIVE:
+        return _archive(args, root, pim)
+    pd = G.locate(root, args.plan)
+    guidance = [(Path(g), args.rationale) for g in args.guidance]
+    if args.action == "validate":
+        caps = G.require_capabilities(pim)
+        v = pd.validate()
+        return {
+            "result": "ok",
+            "plan": pd.name,
+            "digest": v.digest,
+            "source_sha256": v.source_sha256,
+            "revision": str(v.revision),
+            "namespace": v.info.get("namespace"),
+            "manifest_sha256": caps["manifest_sha256"],
+        }
+    if args.action in PLANNING:
+        return _planning(args, pd, pim)
+    if args.action == "start":
+        out = G.start(
+            pd, pim, cfg=cfg, revision=args.revision, guidance=guidance, process_dirs=_pairs(args.process_dir)
+        )
+    elif args.action == "resume":
+        out = G.resume(pd, pim, args.run)
+    elif args.action == "rebuild":
+        out = G.rebuild_store(pd, pim, args.run)
+    else:
+        out = G.rerun(
+            pd,
+            pim,
+            cfg=cfg,
+            source_run=args.run,
+            revision=args.revision,
+            guidance=guidance,
+            process_dirs=_pairs(args.process_dir),
+        )
+    if args.action in ("start", "rerun"):  # a new run directory: its store should be ignored by Git
+        from . import engine as E
+
+        out = E.with_gitignore_warning(cfg, out, out.get("run_dir"))
+    return {"result": "ok", "plan": pd.name, **out}
+
+
+def _read_json(path: str | Path, what: str):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise MomoError("usage", f"cannot read {what} {path}: {e}") from None
+
+
+def _planning(args, pd, pim) -> dict:
+    """The foreground planning loop on a run's store (the latest run unless --run)."""
+    from . import graph_layout as G
+    from . import graph_planning as P
+
+    caps = G.require_capabilities(pim)
+    run = pd.run(args.run)
+    with G.open_run_store(pim, run) as store:
+        pl = P.Planner(run, pim, store)
+        a = args.action
+        if a == "plan-next":
+            out = pl.next()
+        elif a == "plan-submit":
+            if not args.attempt:
+                raise MomoError("usage", "plan-submit needs --attempt")
+            path = args.result or (run.path / "attempts" / args.attempt / "result.json")
+            out = pl.submit(args.attempt, _read_json(path, "result"))
+        elif a == "plan-revise":
+            disp = _read_json(args.dispositions, "dispositions") if args.dispositions else {}
+            out = pl.revise(disp, Path(args.source) if args.source else None)
+        elif a == "plan-status":
+            out = pl.status()
+        elif a == "interventions":
+            out = {"result": "ok", "interventions": pl.interventions()}
+        elif a == "answer":
+            if not (args.request and args.generation is not None and args.choice and args.actor):
+                raise MomoError("usage", "answer needs --request, --generation, --choice and --actor")
+            out = pl.answer(args.request, args.generation, args.choice, args.actor, args.note)
+        elif a == "research":
+            if not args.question:
+                raise MomoError("usage", "research needs --question")
+            out = pl.research(args.question, args.name)
+        elif a == "experiment":
+            if not (args.question and args.input):
+                raise MomoError("usage", "experiment needs --question and --input FILE")
+            out = pl.experiment(args.question, Path(args.input).read_text(encoding="utf-8"), args.name)
+        elif a.startswith("policy-"):
+            from . import graph_policy as Y
+
+            pol = Y.Policy(pl)
+            if a == "policy-resolve":
+                out = pol.resolve(Path(args.policy) if args.policy else None)
+            elif a == "policy-why":
+                out = pol.why()
+            else:
+                out = pol.seal(args.resolution)
+        elif a in EXECUTION:
+            out = _execution(args, pd, run, pl)
+        else:
+            out = pl.provenance()
+    out.setdefault("result", "ok")
+    return {**out, "plan": pd.name, "run_id": run.run_id, "manifest_sha256": caps["manifest_sha256"]}
+
+
+def _execution(args, pd, run, pl) -> dict:
+    """Execution verbs: the controller loop, the observer, worker replies, revision mounts."""
+    from . import graph_execute as X
+    from . import graph_policy as Y
+
+    a = args.action
+    if a == "mount":
+        return Y.Policy(pl).mount_revision()
+    if a == "observe":
+        return X.observe(pl)
+    if a == "publish":
+        from . import graph_record as R
+
+        ws = Path(args.workspace) if args.workspace else None
+        return R.Recorder(pl, ws).publish(terminal=args.terminal, reason=args.reason)
+    if a == "worker-reply":
+        if not args.attempt:
+            raise MomoError("attempt-missing", "worker-reply needs --attempt")
+        path = args.result or (run.path / "attempts" / args.attempt / "result.json")
+        return {"result": "ok", **X.accept_reply(pl, args.attempt, _read_json(path, "result"))}
+    workspace = Path(args.workspace) if args.workspace else pd.path.parents[2]
+    sessions = X.Sessions(run, agent=args.acpx_agent, cwd=workspace, model=args.model)
+    if a == "sessions":
+        return {"result": "ok", "sessions": {r: sessions.ensure(r) for r in X.ROLES}}
+    if a == "execute":  # the operator's entry: prompt the controller session, return a receipt
+        return X.launch_controller(pl, sessions, workspace, timeout=args.timeout, wait=args.wait)
+    # the controller agent's verbs: one bounded step each, under the controller lease
+    prompt = X.active_prompt(run)
+    ctl = X.Controller(
+        pl,
+        workspace,
+        X.AcpxWorker(sessions, args.timeout) if a == "dispatch" else None,
+        owner=sessions.name(X.CONTROLLER),
+        sessions=sessions,
+        lease_pid=prompt["pid"] if prompt else None,
+    )
+    if a == "controller-step":
+        return ctl.controller_step(args.max_steps)
+    if a == "dispatch":
+        if not args.attempt:
+            raise MomoError("attempt-missing", "dispatch needs --attempt")
+        return ctl.dispatch(args.attempt)
+    if not args.owner:
+        raise MomoError("usage", "close needs --owner")
+    return ctl.close_owner(args.owner)
+
+
+def _archive(args, root, pim) -> dict:
+    """Offline archive verbs on a run directory (or a plan with --run): no live store is opened."""
+    from . import graph_layout as G
+    from . import graph_record as R
+
+    G.require_capabilities(pim)
+    target = Path(args.plan)
+    if (target / G.RUN_FILE).is_file():
+        run_dir = target.resolve()
+    else:
+        pd = G.locate(root, args.plan)
+        run_dir = pd.runs_dir / (args.run or pd.latest_run_id() or "")
+    if args.action == "verify":
+        rep = R.verify(run_dir, offline_pim=pim)
+        out = {"result": rep["result"], "run_dir": str(run_dir), "problems": rep["problems"]}
+        if rep["problems"]:
+            raise MomoError(
+                "archive-invalid",
+                "archive verification failed: "
+                + ", ".join(f"{p['dsn']} ({p['problem']})" for p in rep["problems"]),
+                problems=rep["problems"],
+            )
+        return out
+    if args.action == "inspect":
+        return R.inspect(run_dir, pim)
+    return R.restore(run_dir, Path(args.dest) if args.dest else R.scratch_dir(), pim)

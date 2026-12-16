@@ -1,0 +1,32 @@
+{
+ "created_at": "2026-12-16T01:11:57+00:00",
+ "inputs_manifest_sha256": "74f97b6556f2d9091ef1356583ff8b381ad49284b3673eb5b10290e5f6eba072",
+ "pim": {
+  "contract": {
+   "compatible": [
+    3
+   ],
+   "name": "pim-plan-contract",
+   "version": 3
+  },
+  "manifest_sha256": "1feb00f6b30eba6d6e1f6a8c46eb770daf1303de5210b37e673cccfd23093df5",
+  "source_revision": "b1ad0f6c893a0f6be811757b40f570160a0735ff"
+ },
+ "plan": {
+  "digest": "67d288ee29272145b5d78f6f72d2a1310a679b15aee4331d43a1bc91ff9ad3ac",
+  "inputs": "file:runs/20261216-01/inputs/plan.edn",
+  "mount": "plan",
+  "mount_sha256": "8af69bc4662b9d706aab2d3f824f96b0fccb380a1ecbd6db8c204d38e4d61fdc",
+  "namespace": "work",
+  "revision": "file:revisions/67d288ee29272145b5d78f6f72d2a1310a679b15aee4331d43a1bc91ff9ad3ac.edn",
+  "source_sha256": "ffe1f1ad89207380533e842c31b5d506ec8e712cebaf7862e5e72cf7db70f5c0"
+ },
+ "plan_name": "archive-tracking",
+ "rerun_of": null,
+ "run_id": "20261216-01",
+ "schema": "momotron-graph-run/1",
+ "store": {
+  "dsn": "edn:runs/20261216-01/store/store.edn",
+  "store_uuid": "a9d97203-66a0-4378-9d6f-4b7aa9254a47"
+ }
+}

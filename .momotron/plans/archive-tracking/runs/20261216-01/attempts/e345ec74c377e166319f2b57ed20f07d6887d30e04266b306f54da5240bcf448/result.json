@@ -1,0 +1,13 @@
+{
+ "status": "succeeded",
+ "summary": "Documented the Git policy for every top-level run entry and for the project and plan files created around a run. The Layout section covers live-store deletion, recovery of an unpublished clone, manual staging after redaction, migration with init, excluded parents, copied ignore files, persistent exceptions, and protection against line-ending conversion. It distinguishes graph start (run-exists) from plan start and resume (store-missing), as required by the reviewer. The existing archive-index section now lists the same machine-local patterns as init. README and the skill direct operators to commit the published record, and ADR-012 records the decision without adding a requirement ID.\n\nThe Markdown link check reported 14 files, 58 links, ok true, and no problems. With MOMOTRON_PIM_REQUIRE=1, pytest on tests/test_coverage.py reported 1 passed. Ruff lint passed repository-wide, changed Python files passed Ruff format --check, and git diff --check passed. Git line-ending protection was documented as an opt-in attribute rather than a second managed file, in line with the reviewer notes.",
+ "outputs": {
+  "summary": "Documented the Git policy for every top-level run entry and for the project and plan files created around a run. The Layout section covers live-store deletion, recovery of an unpublished clone, manual staging after redaction, migration with init, excluded parents, copied ignore files, persistent exceptions, and protection against line-ending conversion. It distinguishes graph start (run-exists) from plan start and resume (store-missing), as required by the reviewer. The existing archive-index section now lists the same machine-local patterns as init. README and the skill direct operators to commit the published record, and ADR-012 records the decision without adding a requirement ID.\n\nThe Markdown link check reported 14 files, 58 links, ok true, and no problems. With MOMOTRON_PIM_REQUIRE=1, pytest on tests/test_coverage.py reported 1 passed. Ruff lint passed repository-wide, changed Python files passed Ruff format --check, and git diff --check passed. Git line-ending protection was documented as an opt-in attribute rather than a second managed file, in line with the reviewer notes.",
+  "artifacts": [
+   "docs/architecture.md",
+   "docs/graph-runtime.md",
+   "README.md",
+   "skills/momotron/SKILL.md"
+  ]
+ }
+}

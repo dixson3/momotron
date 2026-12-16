@@ -1,0 +1,84 @@
+{
+ "attempt": "501ea7a36ae8d32d82eeffc5ea891e9c34a5e6a12c3e578bc7a7ae276fac11e3",
+ "element": "plan-validation#round/red-team",
+ "kind": "complete",
+ "occurrence": "12b5302eb7bfee9140ab33b253b864a01dbc7f4fb03fc83c109d090ac3d0a5cd",
+ "reason": null,
+ "result_sha256": "509bb9fb5e4f4d0c5fb3555451cc265d23252f99aa18746e5d898fdcd1a35fb8",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "rules",
+     "text": "The block's `cache/` has no leading slash, so it matches every directory named cache under .momotron, not only .momotron/cache. In a scratch repository holding the listed patterns, `git check-ignore -v` reports `.momotron/.gitignore:1:cache/` for `plans/p/runs/r1/artifacts/workspace/src/cache/lru.py` and `plans/p/runs/r1/attempts/a1/cache/x.json`. Those record files stay untracked, so a clone fails graph verify (after #19, publish refuses with evidence-ignored). This contradicts the decision that only machine-local or rebuilt files are ignored. Minimum fix: write `/cache/` in the block and state what init does with the legacy unanchored `cache/` line it wrote outside the markers (config.py:202)."
+    },
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "rules",
+     "text": "`momotron render` and `serve` create `plans/<plan>/.plan.html.lock` and never remove it (render.py:62-73, engine.py:198). Calling `render.page_lock` on a scratch plan.html leaves `['.plan.html.lock', 'plan.html']`, and `git check-ignore` with the listed patterns does not match `.momotron/plans/p/.plan.html.lock`. README 'Review and publish' runs render before publish, so the documented flow leaves a machine-local lock in git status and `git add -A` commits it. The scratch test passes only because it omits render. Minimum fix: add `plans/*/.*.lock` to the block and to the epic's list of ignored files, and add render to the scratch test."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "rules",
+     "text": "`plans/**/.*.tmp` matches Momotron's temporaries (`.<name>.<random>.tmp`, ledger.py:30) but not PIM's, which end in `.tmp-<pid>-<hex>` or `.fmt-tmp-<pid>-<hex>` (pim b1ad0f6, crates/pim-app/src/document/file.rs:128-135, edn.rs:239). `graph export` writes graph.partial.edn through write_new_atomic (crates/pim-app/src/graph.rs:579), whose doc comment says a crash leaves `.<name>.fmt-tmp-...` that nothing cleans. That file sits in the run directory and is not ignored. Add `plans/**/.*.tmp-*` and `plans/**/.*.fmt-tmp-*`."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "plan",
+     "text": "The ignore block and archive-index's rule `cache` are separate lists with no shared source or test. `*.edn.lock` is ignored here but absent from that rule, so such a file under attempts/, sessions/, controller/ or artifacts/ makes publish refuse with evidence-ignored. `.DS_Store`, `__pycache__`, `.pyc`, `.swp`, `.idea` and `.vscode` are left out of the index there but not ignored here, so they show in git status. The dependency on #19 is prose only: the fake-worker clone test passes without it. Add a test that a file matching each block pattern is absent from the index, and one case that fails when #19 is missing."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "rules",
+     "text": "The scratch test requires that git status lists no graph.partial.edn, lock or temporary file. A successful publish never leaves graph.partial.edn (os.replace, graph_record.py:478) or an atomic-write temporary (ledger.py:36), and `.intervention-answer.lock` exists only after an intervention answer (graph_planning.py:774). The assertions therefore hold with those patterns missing or mistyped. Check each pattern directly: create one file per pattern in the run directory and assert `git check-ignore` matches it, and assert it does not match run.json, inputs/, attempts/, artifacts/, sessions/, controller/, evidence/, graph.edn, result.edn or archive.json."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "rules",
+     "text": "PIM-backed tests skip when no binding is found unless MOMOTRON_PIM_REQUIRE=1 (tests/conftest.py:133-140). The acceptance does not require that setting, so both run-store cases can be skipped while the suite passes. The test also runs `git add -A` and `git commit`: without user.name and user.email the commit fails, and a developer's global excludes file (for example `*.log`) changes what is staged. Require the new tests to pass with MOMOTRON_PIM_REQUIRE=1 and run git with an isolated configuration (GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM, an explicit identity)."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "rules",
+     "text": "The acceptance defines three file states. It does not say what init does when a begin marker has no end marker, when the markers appear twice or in reverse order, when the existing file has no trailing newline (an appended marker would join the last pattern's line), or when the file uses CRLF. 'Only the text between the markers is replaced' cannot be met in the first two cases, and an implementation that replaces to end of file deletes user rules. State the behaviour (refuse with an error and leave the file unchanged; insert a newline before appending) and test it."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "rules",
+     "text": "A project initialised before this change gets the rules only when someone runs `momotron init` again, and nothing in the plan prompts that. cmd_init is the only caller of init_project (commands.py:30), so plan start, run and publish proceed without the block; the store then shows as untracked or is committed by `git add -A`. The docs issue does not require an upgrade note. Add a sentence to the docs acceptance (run init again after upgrading), or have plan start or publish report a missing or outdated block."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "docs",
+     "text": "The required sentence 'deleting store/ keeps the run verifiable and restorable' holds only after publish. Before publish there is no graph.edn or result.edn: verify raises archive-unpublished (graph_record.py:537-538) and restore calls verify first (:694), so store/ is the only copy of the run's graph. A clone of a commit that holds an unpublished run has run.json and no store: start refuses with run-exists (graph_layout.py:986-992) and resume cannot open the store; only rerun works. Qualify the sentence with 'published' and require the docs to describe the clone of an unpublished run."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "docs",
+     "text": "Credentials are redacted from attempts/, controller/, sessions/ and artifacts/ only during publish (graph_record.py:262-269, called at :355). The decision tracks a run directory 'published or not', and the docs must say an unpublished run 'may be committed at any time', which invites committing unredacted worker output and prompts. Redaction is out of scope (#5), but this plan's guidance creates the exposure. Require the docs to state that evidence files are unredacted until publish and to recommend committing a run after publish."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "plan",
+     "text": "The block only adds exclusions; it does not protect record files from a project's other ignore rules. In this repository `git check-ignore -v --no-index` reports root `.gitignore:4:dist/`, `:5:build/` and `:1:__pycache__/` for paths under `runs/r/artifacts/workspace/dist/`, `.../build/` and `attempts/a/__pycache__/`. Workspace artifacts are copied under their workspace-relative path (graph_record.py:282), so a build output a worker names is untracked in a clone, or blocks publish after #19. Either add re-include rules for attempts/, artifacts/, sessions/ and controller/ (tested: `!plans/*/runs/*/artifacts/**` overrides a root `dist/`), or require the docs to name this case and the check `git status --ignored`."
+    }
+   ],
+   "verdict": "revise"
+  },
+  "status": "succeeded",
+  "summary": "Revise: the managed block as specified ignores record files in any directory named cache, and it leaves the review page lock that render creates untracked and unignored. Nine nonblocking notes cover PIM temporaries, test strength, marker failure paths, the unpublished-run statements and the contract with archive-index."
+ }
+}
