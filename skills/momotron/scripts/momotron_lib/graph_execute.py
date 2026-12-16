@@ -1540,7 +1540,7 @@ def launch_controller(
         "action": "waited",
         "receipt": receipt,
         "observe": view,
-        "redactions": view["redactions"],
+        "redactions": view.get("redactions", []),
         **({"redaction_warning": view["redaction_warning"]} if "redaction_warning" in view else {}),
         **(
             {"reason": view["reason"], "rejected_gates": view["rejected_gates"]}
