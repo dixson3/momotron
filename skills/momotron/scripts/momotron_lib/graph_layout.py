@@ -542,7 +542,8 @@ class PlanDir:
     """One plan directory (see the module docstring for the layout)."""
 
     def __init__(self, path: Path):
-        self.path = Path(path).resolve()
+        self.given_path = Path(path).absolute()
+        self.path = self.given_path.resolve()
         self.name = self.path.name
 
     @property

@@ -484,7 +484,9 @@ def format_artifacts(pl: P.Planner, ws: Path, rels: list[str]) -> list[dict]:
     return records
 
 
-def _outcome(pl: P.Planner, packet: dict, reply: Any, *, formatting: bool = False) -> T.Outcome:
+def _outcome(
+    pl: P.Planner, packet: dict, reply: Any, *, formatting: bool = False, legacy_artifacts: bool = False
+) -> T.Outcome:
     """Validate a worker reply; declared artifacts must exist inside the workspace and are
     recorded with their sha256 in the result (part of its digest). With ``formatting`` (the
     first acceptance of an attempt) the configured formatters run before the digests are taken,
@@ -493,15 +495,28 @@ def _outcome(pl: P.Planner, packet: dict, reply: Any, *, formatting: bool = Fals
     oc = d.agent_outcome(packet, reply)
     if oc.kind == "complete" and isinstance((oc.outputs or {}).get("artifacts"), list):
         ws = Path(packet["workspace"]).resolve()
+
+        def missing_artifacts(names: list[str]) -> list[str]:
+            return [
+                name
+                for name in names
+                if not (ws / name).resolve().is_relative_to(ws) or not (ws / name).is_file()
+            ]
+
         rels = [str(rel) for rel in (oc.outputs or {})["artifacts"]]
-        missing = [
-            rel for rel in rels if not (ws / rel).resolve().is_relative_to(ws) or not (ws / rel).is_file()
-        ]
+        missing = missing_artifacts(rels)
+        if not missing and not legacy_artifacts:
+            rels = [
+                (ws / rel).resolve().relative_to(ws).as_posix()
+                if Path(rel).is_absolute() or ".." in Path(rel).parts
+                else rel
+                for rel in rels
+            ]
         ran = format_artifacts(pl, ws, rels) if formatting and not missing else []
         failed = [r for r in ran if r["exit"]]
         fmt = {"format": ran} if ran else {}
-        if not failed:  # a formatter may have removed a file
-            missing = [rel for rel in rels if not (ws / rel).is_file()] if ran else missing
+        if ran and not failed:  # a formatter may have removed a file
+            missing = missing_artifacts(rels)
         if missing or failed:
             ev = oc.evidence
             if failed:
@@ -516,6 +531,7 @@ def _outcome(pl: P.Planner, packet: dict, reply: Any, *, formatting: bool = Fals
             oc.evidence = {**ev, **fmt, "kind": "fail", "reason": oc.reason, "result_sha256": oc.digest}
         else:
             digests = {rel: T.sha256_file((ws / rel).resolve()) for rel in rels}
+            oc.outputs = {**(oc.outputs or {}), "artifacts": rels}
             oc.result = {**(oc.result or {}), "artifacts": digests}
             oc.evidence = {**oc.evidence, **fmt, "artifacts": digests, "result_sha256": oc.digest}
     return oc
@@ -540,13 +556,15 @@ def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | No
     if attempt not in ids:
         raise MomoError("unknown-attempt", f"{occ['element']} has no attempt {attempt}", attempt=attempt)
     pending = rewrites.live_json(pl.run.path, adir / "pending.json")
-    # formatters run once, when a reply can still be accepted: not for a replay of an accepted
-    # attempt and not for a reply to a superseded one
-    oc = _outcome(pl, packet, reply, formatting=not pending and ids[-1] == attempt)
+    artifacts = ((pending or {}).get("result") or {}).get("artifacts") or {}
+    # Older pending results included the original name in their digest.
+    legacy = any(Path(name).is_absolute() or ".." in Path(name).parts for name in artifacts)
+    # Formatters run only on the first reply to the current attempt.
+    oc = _outcome(pl, packet, reply, formatting=not pending and ids[-1] == attempt, legacy_artifacts=legacy)
     if pending and pending["result_sha256"] != oc.digest:
         accepted = _read(adir / "attempt.json") or {}
         if pending.get("kind") == "fail" and any(r.get("exit") for r in accepted.get("format") or []):
-            # the attempt failed on its formatter: the same reply replays that recorded failure
+            # The same reply replays its recorded formatter failure.
             if rewrites.live_json(pl.run.path, adir / "result.json") == reply:
                 oc = T.Outcome("fail", reason=pending["reason"])
                 oc.evidence = accepted

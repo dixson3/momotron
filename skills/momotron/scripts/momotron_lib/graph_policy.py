@@ -118,7 +118,7 @@ class Policy:
         self.run = planner.run
         self.pim = planner.pim
         self.plan_ns = self.run.meta["plan"]["namespace"]
-        self.source_bases = {"project": self.run.plan.path.parents[2], "home": Path.home()}
+        self.source_bases = {"project": self.run.plan.path.parents[2], "home": Path.home().resolve()}
 
     # -- guidance snapshot -------------------------------------------------------------
 

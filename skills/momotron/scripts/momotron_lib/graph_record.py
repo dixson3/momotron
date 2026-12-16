@@ -51,6 +51,7 @@ from typing import Any
 from . import config as cfgmod
 from . import graph_execute as X
 from . import graph_layout as G
+from . import graph_paths as paths
 from . import graph_planning as P
 from . import graph_policy as Y
 from . import graph_rewrites as rewrites
@@ -341,10 +342,47 @@ class Recorder:
 
     def __init__(self, pl: P.Planner, workspace: Path | None = None):
         self.pl, self.run = pl, pl.run
-        self.workspace = Path(workspace).resolve() if workspace else None
+        self.workspace_hint = Path(workspace) if workspace else None
+        self.workspace = self.workspace_hint.resolve() if self.workspace_hint else None
         self.pol = Y.Policy(pl)
 
-    def _redact(self, stage: rewrites.RewriteStage) -> list[dict]:
+    def _path_matcher(self, stage: rewrites.RewriteStage) -> paths.PathMatcher:
+        run = self.run.path
+        fixed = paths.run_bases(self.run.plan.path, run)
+        for name, value in fixed.items():
+            paths.add_base(stage.bases, name, value)
+        given = self.run.plan.given_path
+        paths.add_base(stage.bases, "plan", given)
+        paths.add_base(stage.bases, "run", given / "runs" / self.run.run_id)
+        if given.parent.name == "plans" and given.parents[1].name == ".momotron":
+            paths.add_base(stage.bases, "project", given.parents[2])
+        paths.add_base(stage.bases, "home", Path.home())
+
+        project = fixed["project"]
+        paths.add_base(stage.bases, "workspace", self.workspace_hint, outside=project)
+        paths.add_base(stage.bases, "workspace", self.workspace, outside=project)
+        for directory, pattern in (
+            ("attempts", "*/packet.json"),
+            ("controller", "*/packet.json"),
+            ("sessions", "*.json"),
+        ):
+            for f in sorted((run / directory).glob(pattern)):
+                try:
+                    doc = rewrites.live_json(run, f)
+                except (OSError, ValueError):
+                    continue
+                if not isinstance(doc, dict):
+                    continue
+                paths.add_base(
+                    stage.bases, "workspace", doc.get("workspace") or doc.get("cwd"), outside=project
+                )
+                verbs = doc.get("verbs")
+                for argv in verbs.values() if isinstance(verbs, dict) else ():
+                    if isinstance(argv, list) and argv and isinstance(argv[0], str):
+                        paths.add_base(stage.bases, "python", argv[0])
+        return paths.PathMatcher(stage.bases)
+
+    def _redact(self, stage: rewrites.RewriteStage, matcher: paths.PathMatcher) -> list[dict]:
         run = self.run.path
         for d in EVIDENCE_DIRS:
             for f in sorted((run / d).rglob("*")):
@@ -356,9 +394,27 @@ class Recorder:
                 except (UnicodeDecodeError, OSError):
                     continue
                 text, counts = _redact_text(text)
+                text, tokens = matcher.replace(text)
+                if tokens:
+                    counts["path"] = sum(tokens.values())
                 if counts:
-                    stage.replace(f, original, text.encode(), counts, {})
+                    stage.replace(f, original, text.encode(), counts, tokens)
         return stage.records()
+
+    def _snapshot_name(self, value: str, pending: Path) -> str | None:
+        """Normalize older artifact names while keeping the snapshot below its own root."""
+        path = Path(value)
+        if path.is_absolute() or ".." in path.parts:
+            packet = rewrites.live_packet(self.run.path, pending.with_name("packet.json")) or {}
+            workspace = packet.get("workspace") or self.workspace
+            if not workspace:
+                return None
+            root = Path(workspace).resolve()
+            full = (root / path).resolve()
+            if not full.is_relative_to(root):
+                return None
+            path = full.relative_to(root)
+        return path.as_posix() if path.parts else None
 
     def _snapshot_workspace(self) -> list[dict]:
         """Copy worker artifacts that accepted results reference into artifacts/workspace/."""
@@ -372,7 +428,10 @@ class Recorder:
                 if pending.get("kind") == "complete"
                 else None
             )
-            for rel, digest in sorted((arts or {}).items()):
+            for name, digest in sorted((arts or {}).items()):
+                rel = self._snapshot_name(name, pf)
+                if rel is None:
+                    continue
                 dest = self.run.path / "artifacts" / "workspace" / rel
                 entry = {"path": rel, "attempt": pending["attempt"], "sha256": digest}
                 if dest.is_file() and rewrites.evidence_digest(self.run.path, dest) == digest:
@@ -396,7 +455,7 @@ class Recorder:
             return None
         last: dict[str, tuple[tuple, str, str]] = {}
         for pf in (self.run.path / "attempts").glob("*/pending.json"):
-            pending = X._read(pf) or {}
+            pending = rewrites.live_json(self.run.path, pf) or {}
             arts = (
                 (pending.get("result") or {}).get("artifacts") if pending.get("kind") == "complete" else None
             )
@@ -409,8 +468,9 @@ class Recorder:
                 pf.stat().st_mtime_ns,
                 pending["attempt"],
             )
-            for rel, digest in arts.items():
-                if rel not in last or order > last[rel][0]:
+            for name, digest in arts.items():
+                rel = self._snapshot_name(name, pf)
+                if rel is not None and (rel not in last or order > last[rel][0]):
                     last[rel] = (order, pending["attempt"], digest)
         out = []
         for rel, (_, attempt, digest) in sorted(last.items()):
@@ -510,7 +570,12 @@ class Recorder:
             verified = self.verify_here()
             if not verified["problems"]:
                 (self.run.path / rewrites.STAGE).unlink(missing_ok=True)
-            return {"existing": True, "drift": self._stored_drift(), **verified}
+            return {
+                "existing": True,
+                "drift": self._stored_drift(),
+                **verified,
+                "absolute_paths": (verified["result_doc"] or {}).get("absolute_paths", []),
+            }
         ctl = X.Controller(self.pl, self.workspace or self.run.path, None, owner="momotron-publish")
         ctl.acquire()  # no controller verb can claim while the run is being recorded
         try:
@@ -529,6 +594,7 @@ class Recorder:
                     "publish an explicit terminal exception (--terminal exception --reason …)",
                 )
             stage = rewrites.RewriteStage(self.run.path)
+            matcher = self._path_matcher(stage)
             prior = self.terminal_nodes()
             # Compare before copying or rewriting. A resumed publish uses its stored report.
             drift = self._stored_drift() if prior else self._drift()
@@ -547,14 +613,16 @@ class Recorder:
                 if not idx.is_file() or _sha(idx) != rec["index_sha256"]:
                     raise MomoError("index-changed", "the artifact index changed since the terminal record")
             else:
+                stage.save()  # keep discovered bases through an interruption or a later publish
                 snapshot = self._snapshot_workspace()  # copies first, so they are redacted too
-                redactions = self._redact(stage)
+                redactions = self._redact(stage, matcher)
                 files, exclusion, excluded = self._index(snapshot)
                 index = {
                     "schema": "momotron-artifact-index/1",
                     "run_id": self.run.run_id,
                     "files": files,
                     "redactions": redactions,
+                    "absolute_paths": matcher.scan(self.run.path, (e["dsn"][5:] for e in files)),
                     "workspace": snapshot,
                     "exclusion": exclusion,
                     "excluded": excluded,
@@ -592,6 +660,7 @@ class Recorder:
             if report["problems"]:
                 raise MomoError("archive-invalid", "the archive does not verify", problems=report["problems"])
             index = json.loads((self.run.path / INDEX_REL).read_text(encoding="utf-8"))
+            absolute = [*(index.get("absolute_paths") or []), *matcher.scan(self.run.path, [GRAPH_FILE])]
             result = {
                 "format": RESULT_FORMAT,
                 "version": RESULT_VERSION,
@@ -620,6 +689,7 @@ class Recorder:
                 "index": {"dsn": f"file:{INDEX_REL}", "sha256": _sha(self.run.path / INDEX_REL)},
                 "artifacts": [{"dsn": f["dsn"], "sha256": f["sha256"]} for f in index["files"]],
                 "redactions": index["redactions"],
+                "absolute_paths": absolute,
                 "sessions": self._sessions(),
                 "terminal_node": rec.get("id"),
                 "published_at": X._now(),
@@ -635,6 +705,7 @@ class Recorder:
                 "head": export["head"],
                 "settled": settled,
                 "redactions": len(index["redactions"]),
+                "absolute_paths": absolute,
                 "artifacts": len(result["artifacts"]),
                 # an index written before the exclusion rules existed has neither key
                 "exclusion": index.get("exclusion"),
