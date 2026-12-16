@@ -1,0 +1,42 @@
+{
+ "attempt": "11242e471a950deb3c43513fe267ed06d658b7b56b139ec2235f63113c49e33a",
+ "claimant": "worker",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "namespace": "plan-task",
+ "occurrence": "a193bb7999f2e3adb1766a2c6c1bed6ca77fae762727b16cf818a216443ba952",
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_planning.py",
+   "skills/momotron/scripts/momotron_lib/graph_policy.py",
+   "skills/momotron/scripts/momotron_lib/graph_record.py",
+   "skills/momotron/scripts/momotron_lib/graph_rewrites.py",
+   "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+   "tests/test_graph_record.py"
+  ],
+  "summary": "Publish stages each rewrite before replacing the file, preserves the first digest and merges counts on retry, reuses a rewritten snapshot at its declared digest, and removes staging after the result. Pre-result verification reads the index. Verify, inspect, restore, and research provenance attest the original digest only when the rewritten file matches its indexed digest. Hook and research writers reuse the existing evidence reference. Exact staged protocol preimages preserve pending result digests and supply the original workspace and result path to a worker after a refused publish. The acpx worker restores the disk packet before prompting. Controller prompts write a fresh absolute packet on each launch.\n\nGraph record and requirement coverage passed (20 tests), including both backends for hook evidence and retry, the existing credential test, and a rewritten research report. Controller, research/experiment, and policy client smoke tests passed (3 tests). Changed-file Ruff format check and repository Ruff lint passed. No acceptance deviations."
+ },
+ "persisted_at": "2026-12-16T21:59:37+00:00",
+ "pid": "plan-task",
+ "process_run": "532707992e9922fa19dc4caa7cc759fc6e3d1ee0bd2fc1fb341e186ea990196d",
+ "reason": null,
+ "result": {
+  "agent": {
+   "path": "processes/plan-task/agents/worker.md",
+   "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400"
+  },
+  "artifacts": {
+   "skills/momotron/scripts/momotron_lib/graph_execute.py": "a4428d68fc88a57868c6be09e551f0b593a613f7d627cfdb900c50c0b4ad8ce4",
+   "skills/momotron/scripts/momotron_lib/graph_planning.py": "86696ff37ee30aa29d0cd5154149b1089ad9a93ec637bc844ca3a91a3507899f",
+   "skills/momotron/scripts/momotron_lib/graph_policy.py": "c9e575a494dc59b600c6e7363d029b5a2a2742e5a1c5464061c3b6e1a1028337",
+   "skills/momotron/scripts/momotron_lib/graph_record.py": "9f0cf3c2588b923e0485cf922a4d9f1968a1567b359d019c232f3f725fe353e7",
+   "skills/momotron/scripts/momotron_lib/graph_rewrites.py": "39b274dc2b317c5d14f575cb05797051ee4a70cef992c46b6b6568487d413483",
+   "skills/momotron/scripts/momotron_lib/verbs_graph.py": "e6d0f3584714ec911f7325cc44b2853eb708d7fb74bc8306200a555486c33ccc",
+   "tests/test_graph_record.py": "b6958e7a8b624e954dc14a32d2a798062c24be8a93669d1c63ef852fb1add0a2"
+  },
+  "summary": "Publish stages each rewrite before replacing the file, preserves the first digest and merges counts on retry, reuses a rewritten snapshot at its declared digest, and removes staging after the result. Pre-result verification reads the index. Verify, inspect, restore, and research provenance attest the original digest only when the rewritten file matches its indexed digest. Hook and research writers reuse the existing evidence reference. Exact staged protocol preimages preserve pending result digests and supply the original workspace and result path to a worker after a refused publish. The acpx worker restores the disk packet before prompting. Controller prompts write a fresh absolute packet on each launch.\n\nGraph record and requirement coverage passed (20 tests), including both backends for hook evidence and retry, the existing credential test, and a rewritten research report. Controller, research/experiment, and policy client smoke tests passed (3 tests). Changed-file Ruff format check and repository Ruff lint passed. No acceptance deviations."
+ },
+ "result_sha256": "bf727d1b8c97a59d44280b27812abea17196cd29b12c72638a233a6f2a93bbe6",
+ "schema": "momotron-graph-pending/1"
+}

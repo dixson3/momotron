@@ -1,0 +1,24 @@
+{
+ "artifacts": {
+  "docs/architecture.md": "d803aa85ee8407fceb4cd5e534dcd2625536cd11455b27e8425146c6431eca48",
+  "docs/graph-runtime.md": "6cf127ce6af75b5b7b3f25f2eb4868c75a1752496a239a8857eb9d56d1114b1b"
+ },
+ "attempt": "0debb8548adecd9e0cbd022858028d605c3c6ed47b0a61fe647459b76ba148b6",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "occurrence": "2e21f3439b53556103044a906268c0df7ff67dac01eb54bf51efa316d0afdc4d",
+ "reason": null,
+ "result_sha256": "38791568c3f3287ea7addb87b5dde26fc34e1e982289464de20c6f92ba005e38",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "docs/architecture.md",
+    "docs/graph-runtime.md"
+   ],
+   "summary": "Document graph path tokens, publish-time rewrites and their boundary rule, temporary records, remaining-path reports, and verification against both original and indexed digests. Record the architecture decision to preserve live handover paths and rewrite the published files. The guide states the limits for pinned inputs, the journal, session hosts, and the legacy bundle engine.\n\nRequirement coverage passed (1 test), Ruff lint passed, and the link checker found no problems in 58 links across 14 files. Ruff formatting passed for all 12 changed Python files. The repository-wide format check found four unchanged files from the base branch. They were left untouched under the requested formatting scope. The full regression runs after controller settlement per the execution protocol."
+  },
+  "status": "succeeded",
+  "summary": "Document graph path tokens, publish-time rewrites and their boundary rule, temporary records, remaining-path reports, and verification against both original and indexed digests. Record the architecture decision to preserve live handover paths and rewrite the published files. The guide states the limits for pinned inputs, the journal, session hosts, and the legacy bundle engine.\n\nRequirement coverage passed (1 test), Ruff lint passed, and the link checker found no problems in 58 links across 14 files. Ruff formatting passed for all 12 changed Python files. The repository-wide format check found four unchanged files from the base branch. They were left untouched under the requested formatting scope. The full regression runs after controller settlement per the execution protocol."
+ }
+}

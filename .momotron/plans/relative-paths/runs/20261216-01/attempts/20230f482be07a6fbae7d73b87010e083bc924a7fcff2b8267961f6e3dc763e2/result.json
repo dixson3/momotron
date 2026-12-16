@@ -1,0 +1,57 @@
+{
+ "outputs": {
+  "findings": [
+   {
+    "disposition": "open",
+    "severity": "blocking",
+    "subject": "publish",
+    "text": "A hook evidence file rewritten by the pass makes publish fail for good. publish verifies with require_result=False (graph_record.py:398); verify takes its redaction map from result.edn, which is not written yet (graph_record.py:559), so artifacts/hooks/.../evidence.json, whose digest the journal holds, is a digest-mismatch: archive-invalid after the terminal node, on every retry. Reproduced: a hook agent citing the workspace path in its evidence output, the path added as a pattern of the existing pass, gives archive-invalid with problems=4 on two publishes and no result.edn. Minimum fix: verify reads redactions from artifacts/index.json when result.edn is absent; add this case to the publish tests; say what inspect and restore report as evidence.ok."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "publish",
+    "text": "The rewrite records exist only in memory between _redact (graph_record.py:355) and the index write (:370). A failure in between loses them: a kill, or, after archive-index, the recoverable refusals evidence-ignored and git-check-failed if they are raised while the index is built. The next publish finds tokens already in place, writes an index without the path entries or original_sha256, and a rewritten hook evidence file then fails verification. The idempotence criterion covers only a resume after the index exists. Persist the records before the first file is rewritten, or run every check that can refuse before the pass, and test a refusal followed by a second publish."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "publish",
+    "text": "'Every occurrence of a base path' has no boundary rule. A short base, common in containers (home /root, project /app or /src), matches inside unrelated text: packages/core/src/x becomes packages/core{project}/x and a URL path /app/login becomes {project}/login. A sibling sharing a prefix (momotron and momotron-wt) becomes {project}-wt. MOMOTRON_PYTHON (graph_execute.py:1312) may be a bare command name such as python3, which would match lib/python3.14. Require each base to be absolute and longer than /, match only where the base begins a path and is followed by a separator or a non-path character, and add a test with a short base."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "publish",
+    "text": "The report searches only for the bases the pass replaced, so it can list a match only in files the pass skips; a path under none of the bases is never reported, which is narrower than the issue's 'any absolute path that remains'. Two bases can be unknown at publish: --workspace is optional there (verbs_graph.py:267) while execution may have used one outside the project, and the interpreter is the one recorded in controller packets, not necessarily the one running publish. Collect workspace and interpreter from the recorded packets and session receipts before rewriting them, and state in the guide that the report covers the listed bases only."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "publish",
+    "text": "Test 1 looks for remaining paths with the same four spellings the pass replaces, so a spelling the pass misses also passes the test. Spellings not listed: NFD against NFC for the non-ASCII directory name and a different letter case on macOS, a JSON encoder that writes an escaped slash, lower-case percent escapes, and + for a space. Add an independent probe: put a unique ASCII marker in the scratch project's directory name and require that it occurs in no indexed file and not in graph.edn. The pass also skips non-UTF-8 files and any file named index.json (graph_record.py:266); the scan has to read those as bytes to report them."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "plan",
+    "text": "The tokens use the syntax of placeholders already present in the files being rewritten. Controller packets carry argv templates with {attempt} and {owner} (graph_execute.py:1337-1338), and snapshot copies of source files hold literal text such as {run} (graph_planning.py:901, part of the committed edn-run-stores archive). After publish a reader cannot tell a token from literal text, and the helper that turns a token back would expand the literal. Either choose a syntax that cannot occur otherwise (for example {momotron:run}), or state in the guide that the reverse helper applies only to fields written in token form and never to a rewritten file."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "inputs",
+    "text": "'The policy file's path relative to the project root' is undefined for a policy given with --policy outside the project (graph_policy.py:96 accepts any path); a computed relative path that climbs out of the project and back down through the home directory would disclose it in a form no base matches, inside the journal. State the fallback: token form. The comparison also covers gates (graph_policy.py:300), which carry the same source; the acceptance names decisions only, so the planted-store test should include a policy gate. The guidance entry's source is read to copy the file (graph_layout.py:1018-1019) before the manifest is written, so the token form has to be applied after the copy."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "docs",
+    "text": "tests/test_coverage.py requires docs/requirements-matrix.md to list every test module that carries a requirement marker. The matrix update is assigned to the docs issue, so a new test module added by inputs or publish leaves the suite failing until docs is done. Either add the new tests to modules the matrix already lists, or update the matrix in the issue that adds the module, as plan archive-index does."
+   }
+  ],
+  "verdict": "revise"
+ },
+ "status": "succeeded",
+ "summary": "Revision 2 is sound in outline, but the publish pass as specified makes a run unpublishable whenever it rewrites a hook evidence file, because publish verifies before result.edn carries the rewrite records; reproduced against the current code. Seven further points are refinements for the executor."
+}

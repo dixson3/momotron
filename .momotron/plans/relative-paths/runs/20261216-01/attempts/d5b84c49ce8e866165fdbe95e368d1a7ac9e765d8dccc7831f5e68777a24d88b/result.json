@@ -1,0 +1,69 @@
+{
+ "outputs": {
+  "findings": [
+   {
+    "disposition": "open",
+    "severity": "blocking",
+    "subject": "report",
+    "text": "The index cannot hold a graph.edn entry. Acceptance requires absolute_paths, including an entry for graph.edn, written into the index. Publish writes artifacts/index.json (graph_record.py:370), stores its digest in the terminal node (:377), then exports graph.edn (:395); graph.edn's bytes therefore depend on the index digest, and a resumed publish refuses a changed index (index-changed, :361). Plan archive-index keeps that order. Minimum fix: the index key lists indexed files only; graph.edn's entry goes in the publish return value and result.edn (written last), and a resumed publish reuses the stored list."
+   },
+   {
+    "disposition": "open",
+    "severity": "blocking",
+    "subject": "sessions",
+    "text": "The interpreter in each controller verb has no record form. controller_packet builds argv from `MOMOTRON_PYTHON or sys.executable` (graph_execute.py:1312) plus the plan path, --project and --workspace; the acceptance converts only the entry script, and none of the four bases covers an interpreter. In this checkout `uv run python` reports sys.executable under both the home directory and the checkout (.venv), so the issue's own test (no home directory under controller/) fails when implemented as written, while a CI system interpreter passes and is still recorded. Minimum fix: state the recorded form of argv[0] (for example a fixed placeholder, real value only in the handover copy) and that every path argument is converted."
+   },
+   {
+    "disposition": "open",
+    "severity": "blocking",
+    "subject": "plan",
+    "text": "acpx transcripts keep absolute paths in every real run. AcpxWorker writes acpx stdout to attempts/<a>/worker.log (graph_execute.py:293) and the controller's to controller/<id>/acpx.log (:1415); both are indexed. Prompts run with `--format json`, an NDJSON event stream that includes tool_call events, and the prompt names the absolute handover packet and result path, so each real dispatch logs them. The fake acpx prints one result line (tests/fixtures/fake_acpx_graph.py:206), so all tests pass while a real acpx run publishes the home path per attempt, missing #22's acceptance. Minimum fix: apply the prompt.md path replacement to both logs before the index is built, and make the fake acpx echo its prompt paths."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "record",
+    "text": "The writer and reader lists are incomplete. Planner._packet (graph_planning.py:494) rewrites attempts/<a>/packet.json after agent_packet at plan-next and again at plan-submit (:524), so it would replace the record form with the absolute packet; the six validation packets of run 20261211-01 came from it. accept_reply and _outcome (graph_execute.py:420-423, 448-451) read the persisted workspace to check artifact containment; an unresolved \".\" would resolve against the process working directory. Name both in the issue."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "record",
+    "text": "Issue record's test needs work assigned to issue sessions. It scans attempts/ of a fake-acpx run for the project root, but attempts/<a>/prompt.md (graph_execute.py:284-291) holds the absolute packet and result paths, and \"every prompt.md\" is converted only in sessions, which depends on record. Move the attempt prompt.md conversion into record, or exclude prompt.md from record's test."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "record",
+    "text": "No base is defined for paths outside both project and skill root: user-tier processes under the user config directory or given by path (config.py:141-143, 171), process_dirs overrides, and guidance or policy files passed by path. A parent-segment form from the project root contains the home directory whenever project and home sit under different roots (a scratch project in a temp directory with a user-tier process). The issue asks for identity or a ~-relative form for such paths; say which applies and test a user-tier process."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "report",
+    "text": "The literal scan under-reports and its kinds overlap. Momotron records resolved paths; a worker writing the unresolved alias (on this machine the temp directory differs from its resolved form), a non-ASCII path in JSON (json.dumps escapes it, graph_tools.py:91) or a percent-encoded file DSN (graph_record.py:181) is not matched. The project root normally lies under home and a workspace can lie under the project, so one occurrence matches two kinds; \"one entry per file\" then depends on where the test's temp directory is. Define longest-match precedence, scan resolved and as-given forms, and skip a home of \"/\"."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "record",
+    "text": "handover/ is ignored only through the block momotron init manages (plan archive-tracking). A project initialised earlier gets the rule only when init is run again; until then `git add -A` commits handover packets holding absolute paths, which is the disclosure the plan removes. Write a self-ignoring handover/.gitignore when the directory is created, so the rule does not depend on init. Nothing in the plan removes handover copies after a run ends."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "report",
+    "text": "A failed tool step is an untested path that records an absolute path. _invoke runs `uv run --script <absolute pinned script>` (graph_tools.py:509) and stores stderr in attempt.json and stderr-N.txt (:528, :646-647); a Python traceback or uv error names the script under the project root. Every test in the plan uses a run that completes. Add a failing-tool case to the report test, or state that this output is reported only."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "plan",
+    "text": "The bundle backend is neither converted nor excluded. pim_backend._contract and _handoff (pim_backend.py:1183-1195, 1257-1279) write packets with absolute bundle, process_dir, working_dir, result_path, artifact_dir and protected paths, and such packets are committed (plan render-readability, execution/attempts/*/packet.json). The issue says evidence committed by earlier plans has the same problem. State in the epic whether this writer is out of scope."
+   }
+  ],
+  "verdict": "revise"
+ },
+ "status": "succeeded",
+ "summary": "Revise: three criteria cannot hold as written. The index cannot carry a graph.edn entry because graph.edn is exported after the index digest is sealed, the controller argv interpreter has no record form, and real acpx transcripts keep absolute paths that the fake-acpx tests cannot detect."
+}

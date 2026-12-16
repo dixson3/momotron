@@ -1,0 +1,42 @@
+{
+ "attempt": "4d116fc8f36107a07ac5ee4ffffc44270d292c09fead561cbe51ac23ebbb7b26",
+ "claimant": "worker",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "namespace": "plan-task",
+ "occurrence": "5482ac29e1cd283503404f5adccbe3d270443c15e72252dacc84a688d76c428b",
+ "outputs": {
+  "artifacts": [
+   ".momotron/plans/relative-paths/runs/20261216-01/run.json",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "skills/momotron/scripts/momotron_lib/graph_paths.py",
+   "skills/momotron/scripts/momotron_lib/graph_policy.py",
+   "tests/test_graph_layout.py",
+   "tests/test_graph_policy.py",
+   "tests/test_graph_record.py"
+  ],
+  "summary": "New graph runs record tokenized policy and guidance sources, omit the PIM binding file path, and record process source paths by base. Policy resolution normalizes old decision and gate sources for equality. The existing run manifest and digest are untouched. The tests check the full skill-root path for the source checkout because its standard leaf names occur in Momotron tokens and file names.\n\nGraph layout, policy, the policy export case, and requirement coverage passed together (49 tests). Ruff formatting on the six modified files and repository Ruff lint passed. No acceptance deviations."
+ },
+ "persisted_at": "2026-12-16T21:52:00+00:00",
+ "pid": "plan-task",
+ "process_run": "9fe304df82c69076e1e22d8e98b403696d0f5bcf772dd8f4dd5b8b93c0c37c57",
+ "reason": null,
+ "result": {
+  "agent": {
+   "path": "processes/plan-task/agents/worker.md",
+   "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400"
+  },
+  "artifacts": {
+   ".momotron/plans/relative-paths/runs/20261216-01/run.json": "4dd2d3f7ad58c1f0e198ed17baa79f125d284f94fbfc2e70a8b3c297c69a6cd4",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py": "4689e4568296db36e124b14671edbffdf6dd0e2f6726d3ad610af12ed6a5658f",
+   "skills/momotron/scripts/momotron_lib/graph_paths.py": "ac074743e23bc2bae6f1c1c09801b82a0e7cb50a826a723e3dbc559f9bd3bd84",
+   "skills/momotron/scripts/momotron_lib/graph_policy.py": "ebfc57863140d675d3cb1f7cd0fe0636e1de86b72774b6dbd22bc41308f63068",
+   "tests/test_graph_layout.py": "9c338600b4558d0574a50a1cd1b10ea9f95ea764686435d308ecfd266a4cb914",
+   "tests/test_graph_policy.py": "f704fd584cb0e9020bc7ba1af50b4e0196878b42a09a2d01f1a6c7270e8cc3db",
+   "tests/test_graph_record.py": "303984cdce58973aa55b81e328eaabe8653af75e1aadf801e838a63c5e41f157"
+  },
+  "summary": "New graph runs record tokenized policy and guidance sources, omit the PIM binding file path, and record process source paths by base. Policy resolution normalizes old decision and gate sources for equality. The existing run manifest and digest are untouched. The tests check the full skill-root path for the source checkout because its standard leaf names occur in Momotron tokens and file names.\n\nGraph layout, policy, the policy export case, and requirement coverage passed together (49 tests). Ruff formatting on the six modified files and repository Ruff lint passed. No acceptance deviations."
+ },
+ "result_sha256": "75ef68d34c8185dcef5fd52884f14ace7659b5860ff41d515e1f154cf4db075d",
+ "schema": "momotron-graph-pending/1"
+}
