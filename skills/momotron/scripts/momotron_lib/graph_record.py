@@ -62,6 +62,7 @@ from . import pim_backend as PB
 from .errors import MomoError
 
 RESULT_FILE, GRAPH_FILE, ARCHIVE_FILE = "result.edn", "graph.edn", "archive.json"
+GRAPH_SANITIZED_FILE = "sanitized.json"
 INDEX_REL = rewrites.INDEX
 RESULT_FORMAT, RESULT_VERSION = "momotron-result", 1
 RESULT_LABEL = "momotron-result"
@@ -398,8 +399,8 @@ class Recorder:
             path = full.relative_to(root)
         return path.as_posix() if path.parts else None
 
-    def _snapshot_workspace(self) -> list[dict]:
-        """Copy worker artifacts that accepted results reference into artifacts/workspace/."""
+    def _workspace_snapshot(self) -> list[tuple[dict, Path | None]]:
+        """Plan snapshot copies from accepted results and the current workspace bytes."""
         out = []
         for pf in sorted((self.run.path / "attempts").glob("*/pending.json")):
             pending = rewrites.live_json(self.run.path, pf)
@@ -416,17 +417,27 @@ class Recorder:
                     continue
                 dest = self.run.path / "artifacts" / "workspace" / rel
                 entry = {"path": rel, "attempt": pending["attempt"], "sha256": digest}
+                key = f"artifacts/workspace/{rel}"
                 if dest.is_file() and rewrites.evidence_digest(self.run.path, dest) == digest:
-                    out.append({**entry, "copied": f"artifacts/workspace/{rel}"})
+                    out.append(({**entry, "copied": key}, None))
                     continue
                 src = (self.workspace / rel) if self.workspace else None
                 if src is not None and src.is_file() and _sha(src) == digest:
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(src, dest)
-                    out.append({**entry, "copied": f"artifacts/workspace/{rel}"})
+                    out.append(({**entry, "copied": key}, src))
                 else:
-                    out.append({**entry, "copied": None, "note": "changed or missing in the workspace"})
+                    out.append(
+                        ({**entry, "copied": None, "note": "changed or missing in the workspace"}, None)
+                    )
         return out
+
+    def _snapshot_workspace(self, specs: list[tuple[dict, Path | None]]) -> list[dict]:
+        """Copy artifacts only after the confidentiality preflight has passed."""
+        for entry, source in specs:
+            if source is not None:
+                dest = self.run.path / entry["copied"]
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, dest)
+        return [entry for entry, _ in specs]
 
     def _drift(self) -> list[dict] | None:
         """Declared artifacts whose workspace file differs from the digest of the last accepted
@@ -468,11 +479,11 @@ class Recorder:
         idx = X._read(self.run.path / INDEX_REL) or {}
         return idx.get("drift")
 
-    def _index_paths(self, snapshot: list[dict]) -> tuple[list[str], dict, list[dict]]:
-        """Select the files publish indexes, using the current cache, pin and Git exclusions. Checked in this order: ``cache`` (never a named file),
-        ``unpinned-input`` (under inputs/ and not pinned), ``git-ignored``. A record file Git
-        ignores is not dropped: the publish is refused (``evidence-ignored``), since a clone
-        would lack a file the record depends on."""
+    def _index_paths(
+        self, snapshot: list[dict], *, preflight: bool = False
+    ) -> tuple[list[str], dict, list[dict]]:
+        """Select indexed files using cache, pinned input and Git exclusions, in that order.
+        An ignored record file blocks publication because a clone would lack that file."""
         run = self.run.path
         pinned = pinned_inputs(run)
         named = pinned | {e["copied"] for e in snapshot if e.get("copied")}
@@ -491,7 +502,7 @@ class Recorder:
         # files publish writes later are record files too: an ignore rule for them is refused
         case, ignored = git_ignored(run, sorted({*paths_kept, *RECORD_TOP}))
         refused = sorted(k for k in ignored if is_record_file(k, pinned))
-        if refused:
+        if refused and not preflight:
             why = git_ignore_sources(run, refused)
             raise MomoError(
                 "evidence-ignored",
@@ -516,19 +527,28 @@ class Recorder:
             for key in kept
         ]
 
-    def _secret_findings(self) -> list[dict]:
+    def _secret_findings(self, snapshot: list[tuple[dict, Path | None]]) -> list[dict]:
         """Scan the journal and indexed files that publication cannot rewrite."""
-        kept, _, _ = self._index_paths([])
+        kept, _, _ = self._index_paths([entry for entry, _ in snapshot], preflight=True)
+        candidates = {key: self.run.path / key for key in kept}
+        candidates.update({entry["copied"]: source for entry, source in snapshot if source is not None})
         findings = []
         with tempfile.TemporaryDirectory(prefix="momotron-secret-scan-", dir=self.run.path.parent) as td:
             export = Path(td) / GRAPH_FILE
             _transfer(self.pl.pim, "export", export, self.run.backend, self.run.store_dir, self.run.plan.name)
-            _, journal = secrets.scan_text(export.read_text(encoding="utf-8"))
-            findings.extend({"path": GRAPH_FILE, **row} for row in journal)
-        for key in kept:
+            journal: Counter[tuple[str, str]] = Counter()
+            for chunk in secrets.journal_chunks(export.read_text(encoding="utf-8")):
+                _, matches = secrets.scan_text(chunk)
+                for row in matches:
+                    journal[row["kind"], row["class"]] += row["count"]
+            findings.extend(
+                {"path": GRAPH_FILE, "kind": kind, "class": classification, "count": count}
+                for (kind, classification), count in journal.items()
+            )
+        for key, file in sorted(candidates.items()):
             name, in_name = secrets.scan_text(key, replace_suspected=True)
             findings.extend({"path": name, **row} for row in in_name)
-            data = (self.run.path / key).read_bytes()
+            data = file.read_bytes()
             if key.split("/", 1)[0] in EVIDENCE_DIRS:
                 try:
                     data.decode("utf-8")
@@ -540,8 +560,8 @@ class Recorder:
             findings.extend({"path": name, **row} for row in in_content)
         return findings
 
-    def _check_secrets(self, allow_secrets: bool) -> list[dict]:
-        findings = self._secret_findings()
+    def _check_secrets(self, allow_secrets: bool, snapshot: list[tuple[dict, Path | None]]) -> list[dict]:
+        findings = self._secret_findings(snapshot)
         if not allow_secrets and any(row["class"] == secrets.TOKEN for row in findings):
             choice = (
                 "publish with --allow-secrets and share only a copy produced by graph sanitize"
@@ -647,9 +667,10 @@ class Recorder:
                 if not idx.is_file() or _sha(idx) != rec["index_sha256"]:
                     raise MomoError("index-changed", "the artifact index changed since the terminal record")
             else:
-                findings = self._check_secrets(allow_secrets)
+                planned = self._workspace_snapshot()
+                findings = self._check_secrets(allow_secrets, planned)
                 stage.save()  # keep discovered bases through an interruption or a later publish
-                snapshot = self._snapshot_workspace()  # copies first, so they are redacted too
+                snapshot = self._snapshot_workspace(planned)
                 kept, exclusion, excluded = self._index_paths(snapshot)
                 redactions = self._redact(stage, matcher, kept)
                 files = self._index(kept)
@@ -815,10 +836,17 @@ def archive_backend(run_dir: Path, res: dict | None, pim: Any = None) -> str:
     return named
 
 
+def is_sanitized_archive(run_dir: Path) -> bool:
+    return (run_dir / GRAPH_SANITIZED_FILE).is_file() and not (run_dir / RESULT_FILE).is_file()
+
+
 def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = True) -> dict:
-    """Offline verification of a published run directory: every artifact digest, the export,
-    and every evidence ref in the graph (read through ``offline:graph.edn``, no owner)."""
+    """Offline verification of a published run directory or its sanitized copy."""
     run_dir = Path(run_dir).resolve()
+    if require_result and is_sanitized_archive(run_dir):
+        from . import graph_sanitize
+
+        return graph_sanitize.verify(run_dir)
     problems: list[dict] = []
     entries: list[dict] = []
     rf = run_dir / RESULT_FILE
@@ -971,6 +999,8 @@ def trace(pim: Any, store_uri: str, run_dir: Path, *, source: Any = None, index:
 def inspect(run_dir: Path, pim: Any) -> dict:
     """Offline inspection of a (moved) run directory: verification plus provenance."""
     rep = verify(Path(run_dir), offline_pim=pim)
+    if rep.get("sanitized"):
+        return {**rep, "run_dir": str(Path(run_dir).resolve())}
     res = rep["result_doc"] or {}
     return {
         "result": rep["result"],
@@ -988,6 +1018,8 @@ def restore(run_dir: Path, dest: Path, pim: Any) -> dict:
     A restored Ladybug store gets a fresh owner that is stopped afterwards."""
     run_dir, dest = Path(run_dir).resolve(), Path(dest).resolve()
     rep = verify(run_dir)  # never restore an archive that does not verify
+    if rep.get("sanitized"):
+        raise MomoError("sanitized-archive", "a sanitized archive cannot be restored")
     if rep["problems"]:
         raise MomoError("archive-invalid", "the archive does not verify", problems=rep["problems"])
     backend = archive_backend(run_dir, rep["result_doc"], pim)  # the gate, before a store is created

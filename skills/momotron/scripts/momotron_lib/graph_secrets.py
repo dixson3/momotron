@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 from .errors import MomoError
@@ -29,6 +31,33 @@ PATTERNS = (
 )
 
 ROTATION = "A matched credential was exposed to the worker session and should be rotated."
+
+
+_EDN_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
+def journal_chunks(text: str) -> Iterator[str]:
+    """Yield decoded EDN strings and the unquoted text between them."""
+    end = 0
+    for match in _EDN_STRING.finditer(text):
+        if end != match.start():
+            yield text[end : match.start()]
+        try:
+            yield json.loads(match[0])
+        except ValueError:
+            yield match[0]
+        end = match.end()
+    if end != len(text):
+        yield text[end:]
+
+
+def token_values(text: str) -> Iterator[tuple[str, str]]:
+    """Yield kinds and matched values for in-process compression only."""
+    for kind, classification, pattern in PATTERNS:
+        if classification == TOKEN:
+            for match in pattern.finditer(text):
+                yield kind, match[0]
+            text = pattern.sub(" ", text)
 
 
 def scan_text(text: str, *, replace_suspected: bool = False) -> tuple[str, list[dict]]:
@@ -91,7 +120,7 @@ def refuse_input(operation: str, **fields: Any) -> None:
                 )
 
 
-def report(run_dir, attempt: str | None = None) -> dict:
+def report(run_dir: Path, attempt: str | None = None) -> dict:
     """Return aggregate, value-free findings from persisted attempt records."""
     attempts = run_dir / "attempts"
     files = [attempts / attempt / "attempt.json"] if attempt else sorted(attempts.glob("*/attempt.json"))

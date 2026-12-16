@@ -161,7 +161,7 @@ def test_provenance_verifies_a_rewritten_research_artifact(setup, workspace):
 
     def publish(packet):
         reply = RESEARCH_AGENTS["research:publish"](packet)
-        reply["outputs"]["report"] += "\\nSynthetic credential: " + "ghp_" + "q" * 36
+        reply["outputs"]["report"] += "\nSynthetic assignment: password = example-only"
         return reply
 
     assert drive(pl, {**AGENTS, **RESEARCH_AGENTS, "research:publish": publish})["state"] == "validated"
@@ -930,8 +930,13 @@ def test_publish_secret_findings_survive_an_interrupted_allowed_publication(
     token = "ghp_" + "q" * 36
 
     def worker(packet):
-        result = Worker()(packet)
-        return {**result, "summary": token} if not packet.get("hook") else result
+        result: dict[str, Any] = Worker()(packet)
+        if packet.get("hook"):
+            return result
+        if packet["owner"] == "t1":
+            (workspace / "binary.bin").write_bytes(b"\xff" + token.encode())
+            result["outputs"]["artifacts"].append("binary.bin")
+        return {**result, "summary": token}
 
     with monkeypatch.context() as patch:
         patch.setattr(secrets, "scan_value", lambda value: (value, []))
@@ -946,6 +951,7 @@ def test_publish_secret_findings_survive_an_interrupted_allowed_publication(
     assert code != 0 and refused["error"]["code"] == "secret-in-record", refused
     findings = refused["error"]["detail"]["findings"]
     assert {row["path"] for row in findings if row["class"] == "token"} == {
+        "artifacts/workspace/binary.bin",
         R.GRAPH_FILE,
         "evidence/proof.txt",
         "custom/proof.txt",
@@ -965,10 +971,148 @@ def test_publish_secret_findings_survive_an_interrupted_allowed_publication(
     assert (run / R.INDEX_REL).read_bytes() == index
     assert R.read_edn((run / R.RESULT_FILE).read_text())["findings"] == findings
     assert (run / "evidence/proof.txt").read_text() == token
+    assert (run / "artifacts/workspace/binary.bin").read_bytes() == b"\xff" + token.encode()
     assert (run / "custom/proof.txt").read_text() == token
     assert (run / ".DS_Store").read_text() == token
     assert not list(run.parent.glob("momotron-secret-scan-*"))
     assert R.verify(run, offline_pim=pl.pim)["problems"] == []
+
+
+def test_sanitize_published_edn_archive_and_verify_the_source_relation(
+    setup, workspace, tmp_path, monkeypatch
+):
+    from momotron_lib import graph_secrets as secrets
+
+    pl = setup(backend="edn")
+    literal = 'example "quoted" \\ café'
+    token = "ghp_" + "q" * 36
+    boundary = " PRIVATE KEY-----"
+    pem = "-----BEGIN TEST" + boundary + "\nSYNTHETIC-TEST\n-----END TEST" + boundary
+
+    def worker(packet):
+        reply = Worker()(packet)
+        return {**reply, "summary": f"{literal} {token}\n{pem}"} if not packet.get("hook") else reply
+
+    with monkeypatch.context() as patch:
+        patch.setattr(secrets, "scan_value", lambda value: (value, []))
+        assert X.Controller(pl, workspace, worker).run_loop()["result"] == "completed"
+    source = pl.run.path
+    evidence = source / "evidence"
+    evidence.mkdir()
+    raw = json.dumps({"example": literal, "password": "example-only"})
+    (evidence / "literal.txt").write_text(f"{literal}\n{raw}\n{json.dumps(raw)}\npassword = example-only")
+    (evidence / "token.txt").write_text(token)
+    assert _publish(pl, workspace, allow_secrets=True)["outcome"] == "completed"
+    before = {p.relative_to(source): G.sha256_file(p) for p in source.rglob("*") if p.is_file()}
+    assert token in (source / R.GRAPH_FILE).read_text()
+    assert "café" in (source / R.GRAPH_FILE).read_text()
+    values = tmp_path / "values.txt"
+    values.write_bytes(("\ufeff\r\n\r\n" + literal + "\r\n").encode())
+    dest = tmp_path / "sanitized copy"
+    code, out = _archive_cli(tmp_path, pl, "sanitize", source, "--dest", dest, "--values-file", values)
+    assert code == 0 and out["sanitized"], out
+    report = out["relation"]
+    assert report["literals"] == 1 and report["snapshot_seq"] > 0
+    assert report["graph_replacements"] == {"unit": "values", "marker": "[pim:redacted]"}
+    assert {row["path"] for row in report["replacements"] if row.get("literal") == 1} >= {
+        "evidence/literal.txt",
+        R.GRAPH_FILE,
+    }
+    assert {row.get("kind") for row in report["replacements"] if row["path"] == R.GRAPH_FILE} >= {
+        "github-token",
+        "private-key",
+    }
+    assert any(row["path"] == "evidence/literal.txt" for row in report["suspected"])
+    assert (dest / "evidence" / "literal.txt").read_text().count("[REDACTED:literal-1]") == 3
+    assert "password = example-only" in (dest / "evidence" / "literal.txt").read_text()
+    assert "[pim:redacted]" in (dest / R.GRAPH_FILE).read_text()
+    assert not (dest / R.RESULT_FILE).exists() and not (dest / R.ARCHIVE_FILE).exists()
+    encoded = json.dumps(literal)[1:-1]
+    forms = (literal, encoded, json.dumps(encoded)[1:-1], token, "SYNTHETIC-TEST")
+    for file in dest.rglob("*"):
+        if file.is_file():
+            assert all(form not in file.read_text() for form in forms), file.name
+    assert before == {p.relative_to(source): G.sha256_file(p) for p in source.rglob("*") if p.is_file()}
+    assert not list(tmp_path.glob("momotron-sanitize*-*"))
+
+    code, verified = _archive_cli(tmp_path, pl, "verify", dest, "--against", source)
+    assert code == 0 and verified["sanitized"] and verified["problems"] == [], verified
+    assert verified["relation"] == report
+    code, inspected = _archive_cli(tmp_path, pl, "inspect", dest)
+    assert code == 0 and inspected["index_summary"]["files"] and inspected["relation"] == report, inspected
+    code, refused = _archive_cli(tmp_path, pl, "restore", dest)
+    assert code != 0 and refused["error"]["code"] == "sanitized-archive", refused
+    alternate = _clone(pl, tmp_path, {"store"})
+    (alternate / R.ARCHIVE_FILE).write_text("{}")
+    code, invalid = _archive_cli(tmp_path, pl, "verify", dest, "--against", alternate)
+    assert code != 0 and {p["problem"] for p in invalid["error"]["detail"]["problems"]} >= {"digest-mismatch"}
+
+    for name in (R.GRAPH_FILE, R.INDEX_REL):
+        file = dest / name
+        original = file.read_bytes()
+        file.write_bytes(original + b"\n")
+        assert {p["dsn"] for p in R.verify(dest)["problems"]} == {f"file:{name}"}
+        file.write_bytes(original)
+
+
+def test_sanitize_refusals_preserve_destination_and_clean_scratch(setup, workspace, tmp_path, monkeypatch):
+    from momotron_lib import graph_sanitize as S
+
+    pl = setup(backend="edn")
+    source = pl.run.path
+    dest = tmp_path / "empty"
+    dest.mkdir()
+    values = tmp_path / "values.txt"
+    label = "synthetic-protected-label"
+    values.write_text(f"\n{label}\n")
+    with pytest.raises(MomoError, match="published") as error:
+        S.sanitize(source, dest, values, pl.pim)
+    assert error.value.code == "archive-unpublished"
+    pl._h(pl.pns).label_add({"id": pl.latest()["id"], "label": label, "by": P.MOMOTRON})
+    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
+    binary = source / "binary.bin"
+    binary.write_bytes(b"\xffsynthetic-binary-literal")
+    assert _publish(pl, workspace)["outcome"] == "completed"
+
+    with pytest.raises(MomoError) as error:
+        S.sanitize(source, dest, values, pl.pim)
+    assert error.value.code == "sanitize-refused" and error.value.detail["pim_literal"] == 1
+    assert label not in str(error.value)
+    assert not list(dest.iterdir()) and not list(tmp_path.glob("momotron-sanitize*-*"))
+
+    values.write_text("synthetic-binary-literal\n")
+    with pytest.raises(MomoError) as error:
+        S.sanitize(source, dest, values, pl.pim)
+    assert error.value.code == "sanitize-incomplete" and error.value.detail == {
+        "path": "binary.bin",
+        "literal": 1,
+    }
+    assert not list(dest.iterdir()) and not list(tmp_path.glob("momotron-sanitize*-*"))
+
+    def interrupted(*_args):
+        raise RuntimeError("injected compression error")
+
+    monkeypatch.setattr(S, "_compress", interrupted)
+    with pytest.raises(RuntimeError, match="injected compression error"):
+        S.sanitize(source, dest, values, pl.pim)
+    assert not list(dest.iterdir()) and not list(tmp_path.glob("momotron-sanitize*-*"))
+    marker = dest / "keep"
+    marker.write_text("unchanged")
+    with pytest.raises(MomoError) as error:
+        S.sanitize(source, dest, values, pl.pim)
+    assert error.value.code == "dest-not-empty" and marker.read_text() == "unchanged"
+
+
+def test_sanitize_ladybug_is_unsupported(setup, workspace, tmp_path):
+    from momotron_lib import graph_sanitize as S
+
+    pl = setup(backend="ladybug")
+    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
+    assert _publish(pl, workspace)["outcome"] == "completed"
+    dest = tmp_path / "unused"
+    with pytest.raises(MomoError, match="dixson3/pim#119") as error:
+        S.sanitize(pl.run.path, dest, tmp_path / "values.txt", pl.pim)
+    assert error.value.code == "sanitize-unsupported" and not dest.exists()
 
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -40,7 +40,7 @@ PLANNING = (
     "close",
     "publish",
 )
-ARCHIVE = ("inspect", "verify", "restore")
+ARCHIVE = ("inspect", "verify", "restore", "sanitize")
 EXECUTION = (
     "publish",
     "mount",
@@ -122,7 +122,9 @@ def _args(p):
         action="store_true",
         help="publish: fail when a declared artifact changed in the workspace since it was accepted",
     )
-    p.add_argument("--dest", help="restore: directory for the restored store (default: a new temp dir)")
+    p.add_argument("--dest", help="restore or sanitize: destination directory")
+    p.add_argument("--values-file", help="sanitize: a UTF-8 file containing one literal per line")
+    p.add_argument("--against", help="verify: source archive to compare with a sanitized copy")
     p.add_argument(
         "--wait",
         action="store_true",
@@ -333,16 +335,29 @@ def _archive(args, root, pim) -> dict:
     """Offline archive verbs on a run directory (or a plan with --run): no live store is opened."""
     from . import graph_layout as G
     from . import graph_record as R
+    from . import graph_sanitize as S
 
     G.require_capabilities(pim)
     target = Path(args.plan)
-    if (target / G.RUN_FILE).is_file():
+    if (target / G.RUN_FILE).is_file() or (target / S.MANIFEST).is_file():
         run_dir = target.resolve()
     else:
         pd = G.locate(root, args.plan)
         run_dir = pd.runs_dir / (args.run or pd.latest_run_id() or "")
+    if args.against and args.action != "verify":
+        raise MomoError("usage", "--against applies to graph verify")
+    if args.action == "sanitize":
+        if not args.dest or not args.values_file:
+            raise MomoError("usage", "graph sanitize needs --dest and --values-file")
+        return S.sanitize(run_dir, Path(args.dest), Path(args.values_file), pim)
     if args.action == "verify":
-        rep = R.verify(run_dir, offline_pim=pim)
+        against = Path(args.against) if args.against else None
+        if R.is_sanitized_archive(run_dir):
+            rep = S.verify(run_dir, against)
+        elif against is not None:
+            raise MomoError("usage", "--against compares a sanitized copy with its published source")
+        else:
+            rep = R.verify(run_dir, offline_pim=pim)
         out = {"result": rep["result"], "run_dir": str(run_dir), "problems": rep["problems"]}
         if rep["problems"]:
             raise MomoError(
@@ -351,6 +366,8 @@ def _archive(args, root, pim) -> dict:
                 + ", ".join(f"{p['dsn']} ({p['problem']})" for p in rep["problems"]),
                 problems=rep["problems"],
             )
+        if rep.get("sanitized"):
+            return {**out, **rep}
         trace = rep["trace"] or {}
         rewritten = [
             h["evidence"]
@@ -361,4 +378,6 @@ def _archive(args, root, pim) -> dict:
         return {**out, "rewritten": rewritten}
     if args.action == "inspect":
         return R.inspect(run_dir, pim)
+    if R.is_sanitized_archive(run_dir):
+        raise MomoError("sanitized-archive", "a sanitized archive cannot be restored")
     return R.restore(run_dir, Path(args.dest) if args.dest else R.scratch_dir(), pim)
