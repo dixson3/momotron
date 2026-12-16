@@ -254,6 +254,7 @@ def test_a_malformed_tool_output_fails_the_attempt(started, monkeypatch):
     assert not any(r["element"].endswith("/record") for r in d.actionable(pr))
 
 
+@pytest.mark.req("REQ-MOMO-007")
 def test_tool_scan_cleans_stdout_stderr_and_store(started, monkeypatch):
     run, make = started
     d = make()

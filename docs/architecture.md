@@ -112,3 +112,11 @@ original digest and the information needed for a retry before rewriting a file. 
 checks the published bytes and can trace an evidence reference to its original digest. Publish
 reports remaining paths in indexed files and the graph export. The archive retains the bytes
 of the pinned inputs and exported journal.
+
+## ADR-015 · Scan credential patterns and share a separate EDN snapshot
+
+Requirements: REQ-MOMO-005, REQ-MOMO-007, REQ-MOMO-014, REQ-MOMO-019
+
+Momotron redacts token patterns from worker and tool outcomes after validation and before submission. This preserves the run's ability to continue and lets retries use the digest of the redacted response. Suspected assignments are reported because ordinary text can match. Publication checks the journal and indexed files that it cannot rewrite before writing the terminal node. The terminal node pins the index and the operator's publication decision across retries.
+
+A published journal is the authority for commands, actors and provenance. Changing a recorded value would break the command digests. Compression discards those events, so Momotron compresses an identity-preserving import into a scratch EDN store and keeps the authoritative archive and run store intact. The sanitized snapshot records the original head, identity and digests for comparison and pins its own graph and index. PIM refuses redaction in protected positions and supports redacting compression on EDN only. See [credential handling](graph-runtime.md#credential-handling) and [sanitized copies](graph-runtime.md#sanitized-copies).

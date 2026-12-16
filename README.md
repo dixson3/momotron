@@ -36,6 +36,8 @@ The HTML review page includes nodes, dependencies and run history. The loopback 
 
 A `format` key in `.momotron/policy.json` names formatters that run on a worker's declared files before their digests are accepted. `graph publish` reports declared files that changed afterwards as `drift`.
 
+If publication finds a credential, the operator decides whether to rerun or use `--allow-secrets` to publish a private record. For a published EDN run, `graph sanitize demo --dest ../shareable-run --values-file ../values.txt` creates a separate copy for sharing. See [credential handling](docs/graph-runtime.md#credential-handling).
+
 After publish, commit the run directory under `.momotron/plans/<plan>/runs/` with the tracked files listed in the [run layout](docs/graph-runtime.md#layout). The rules written by `momotron init` exclude the live store, controller lease, partial export, locks and temporary files.
 
 ## Development
