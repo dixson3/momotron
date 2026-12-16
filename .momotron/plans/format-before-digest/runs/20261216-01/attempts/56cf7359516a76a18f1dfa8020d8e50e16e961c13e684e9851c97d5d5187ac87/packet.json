@@ -1,0 +1,165 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "56cf7359516a76a18f1dfa8020d8e50e16e961c13e684e9851c97d5d5187ac87",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "policy.json accepts a top-level key format: a list of entries, each with match (file name glob patterns) and command (an argv list; Momotron appends the matching files and runs it once per entry with the workspace as working directory and a timeout). An entry that is malformed is a policy-invalid error at load. On acceptance of an agent reply, after the declared paths are resolved and checked and before any digest is taken, Momotron runs each entry on the declared artifacts its patterns match. Artifacts under .momotron/ are never passed to a formatter. With no policy file or no format key nothing runs and behaviour is as today. The accepted digest is of the bytes after formatting. attempt.json records, per entry that ran, the command, the files passed, the exit status, which files changed and the policy file's sha256; nothing else is added to the journal. A formatter that exits non-zero fails the attempt with a reason quoting the first lines of its output, so the worker is asked again under the existing retry rule. A formatter that cannot be started or times out raises the new error formatter-unavailable to the caller before attempt.json, pending.json or the store is written, and the same reply is accepted once the configuration is fixed. A repeated reply for an already accepted attempt yields the same digest when the formatter is idempotent; the guide states that requirement. The foreground planning path (plan-submit) declares no artifacts and is unchanged. Tests with a formatter double (a script that rewrites a file deterministically): the accepted digest equals the digest after formatting and differs from the digest of the bytes the worker wrote; running the formatter again leaves the file unchanged and a duplicate reply is still one accepted result; a declared artifact under .momotron/ and a file matching no pattern are untouched; the non-zero and cannot-start cases behave as stated on an EDN run store. This repository gains .momotron/policy.json with one format entry that runs ruff format with --force-exclude on Python files, and the suite's existing runs are unaffected by it because they use scratch projects.",
+  "alias": "format",
+  "description": "_outcome resolves each declared path inside the workspace, requires it to exist and hashes it. A repeated reply recomputes _outcome, and a different digest becomes a probe that pim refuses. graph_policy.load reads .momotron/policy.json, ignores unknown top-level keys and returns the file's sha256.",
+  "title": "Format declared artifacts when a reply is accepted"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "e91c8381d3e9975a86ef2ff02cc53dda172d7b1abc1aae7709a4fb4de6191bfa",
+ "owner": "format",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r1-red-team-1",
+   "role": "red-team",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "drift",
+   "text": "\"Last accepted attempt\" has no defined order. Publish iterates attempts/*/pending.json sorted by attempt hash (graph_record.py:274); persisted_at and acked_at have one-second resolution (graph_execute.py:97-98), so two test-double acceptances tie and the 'declared by two attempts' test becomes order-dependent. pending.json also exists for a submission pim refused (ack.json {refused}, graph_execute.py:855); counting it as accepted reports false drift or hides real drift. Fix: name the order source (pim journal or ack order) and exclude attempts whose ack is a refusal."
+  },
+  {
+   "id": "g1-r1-red-team-2",
+   "role": "red-team",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "drift",
+   "text": "Publish without --workspace is undefined. verbs_graph.py:267 passes None and docs/graph-runtime.md:485 documents the flag as optional. Every declared path then reads as missing: drift lists all artifacts with observed_sha256 null and --refuse-drift always refuses. The acceptance tests all supply a workspace, so they pass while the default invocation reports false drift. Fix: state the rule: use the workspace recorded in each attempt's packet.json, or default to the project root as the other execution verbs do (verbs_graph.py:274), or report drift as not evaluated and reject --refuse-drift."
+  },
+  {
+   "id": "g1-r1-red-team-3",
+   "role": "red-team",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "drift",
+   "text": "Momotron's own tool writes count as drift. The index-entry write tool (plan-adr-sync/process.edn:16, plan-docs-sync/process.edn:15) edits a workspace index file; its digest is recorded in attempt.json paths (graph_tools.py:591-598, 641), not in result.artifacts, which is all publish reads (graph_record.py:276-281). If a worker declared that file earlier, a clean run reports drift, --refuse-drift refuses it, and the remedy 'restore the accepted bytes' removes the hook's entry. Fix: treat an accepted write-tool attempt's recorded path digest as a later declaration of the path, with a test."
+  },
+  {
+   "id": "g1-r1-red-team-4",
+   "role": "red-team",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "drift",
+   "text": "Refusal and resume ordering. publish copies artifacts and redacts run files in place before the index (graph_record.py:354-355), so refusing 'before the index is written' still leaves those changes. An interrupted publish with a terminal node keeps its old index (357-361): drift recomputed then can differ from the list in the index, and --refuse-drift can refuse a run whose terminal record is already in the store. The existing-result return (336) has no drift key. Fix: evaluate drift before snapshot and redaction; on a resumed or existing publish return the list stored in the index and do not apply the option."
+  },
+  {
+   "id": "g1-r1-red-team-5",
+   "role": "red-team",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "format",
+   "text": "The formatter runs while the run directory is locked. Controller callers invoke accept_reply inside _lease_guard (graph_execute.py:965-966, 979-980), an exclusive flock on the run directory with no heartbeat (718-722); the lease TTL is 60 s (603). A slow or hung formatter (cold uv run, or up to the unspecified timeout) blocks every verb that needs the lock, and beat('dispatched') then raises controller-fenced after the result was submitted. Fix: state a timeout well below the TTL, or run formatters before the guard under _keepalive and take only the digest inside it."
+  },
+  {
+   "id": "g1-r1-red-team-6",
+   "role": "red-team",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "format",
+   "text": "Formatters run for replies that are then refused. _outcome is called before the pending and stale checks (graph_execute.py:458-469). A late reply for a superseded attempt, or a replay of an accepted attempt after the policy or formatter version changed, rewrites workspace files that a later accepted attempt owns; Momotron then causes the drift the next issue reports, and the replay becomes a conflicting probe. Fix: refuse stale and unknown attempts before formatting, and when pending.json exists hash the current bytes without running formatters; test that a stale reply leaves files untouched."
+  },
+  {
+   "id": "g1-r1-red-team-7",
+   "role": "red-team",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "format",
+   "text": "Exit status cannot separate the two failure cases, and the retry is blind. `uv run <missing tool>` exits 2, the same as `ruff format` on a syntax error (both run in a scratch directory, ruff 0.17.5). A launcher-wrapped formatter that is missing is therefore a failed attempt: it uses the single retry (plan-task/process.edn header) and pauses the task. The retry packet carries no prior failure reason (graph_execute.py:385-398, prompt 284-290), so the worker cannot act on the formatter output. Fix: specify this repository's argv, and either add the previous reason to the retry packet or state that a formatter failure ends at the human request."
+  },
+  {
+   "id": "g1-r1-red-team-8",
+   "role": "red-team",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "format",
+   "text": "Policy location and argv are underspecified. Policy.load reads the plan project's .momotron/policy.json (graph_policy.py:95), but formatters run in packet.workspace, which --workspace can point at another checkout (verbs_graph.py:274); 'configured per repository' does not say which one applies. Declared paths are appended to argv unguarded, so a file named like an option (--config=x.py) is read as one. Fix: state that the plan project's policy applies (or the workspace's), and pass paths after `--` or with a ./ prefix."
+  },
+  {
+   "id": "g1-r1-review-1",
+   "role": "review",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "drift",
+   "text": "Publish has no workspace unless --workspace is given (verbs_graph.py:267 passes None; graph_record.py:259), and _snapshot_workspace then marks every entry copied: null. The criterion 'compares the workspace file' does not cover this case: a literal implementation reports every declared path as drift with observed_sha256 null, and --refuse-drift always refuses. Decide and test one behaviour: take the workspace from each attempt's packet.json, default to the project root as execute does (verbs_graph.py:274), or return drift: null and make --refuse-drift without a workspace a usage error."
+  },
+  {
+   "id": "g1-r1-review-2",
+   "role": "review",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "drift",
+   "text": "'Last accepted attempt' needs a stated ordering source. Attempt ids are sha256 hex, and _snapshot_workspace iterates sorted(glob('*/pending.json')) (graph_record.py:274), which is id order, not time order. pending.json persisted_at has one-second resolution (graph_execute.py:97) and exists before pim acknowledges. Order by the journal or ack.json (acked_at, with a tie-break), count only acknowledged complete results, and make the two-attempt test cover both id orders so it cannot pass by chance."
+  },
+  {
+   "id": "g1-r1-review-3",
+   "role": "review",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "drift",
+   "text": "Publish has two more return paths the criteria do not mention: result.edn already present (graph_record.py:335, returns existing: true) and a resumed publish after the terminal record, where the index must not change (graph_record.py:356-361, index-changed). State that both return the drift list stored in the index and do not recompute it, and whether --refuse-drift applies once the terminal record exists. Recomputing on resume can disagree with the recorded list."
+  },
+  {
+   "id": "g1-r1-review-4",
+   "role": "review",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "format",
+   "text": "accept_reply recomputes _outcome on every repeated reply (graph_execute.py:458), so a replay would rerun the formatter on workspace files that a later attempt may be editing, and a failure reason that quotes formatter output must be byte-identical on replay or the reply becomes a probe that pim refuses. Safer: skip formatting when pending.json already exists for the attempt (the files were formatted before it was written), and build the failure reason from stable text only (entry, exit status, first lines with no timings or absolute temp paths)."
+  },
+  {
+   "id": "g1-r1-review-5",
+   "role": "review",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "format",
+   "text": "The repository's format entry should name the same ruff the suite checks with. tests/test_cli.py:111 runs 'uv run ruff' (uv.lock:317 pins 0.17.5); 'ruff' on this machine's PATH is 0.17.7. A bare ruff argv formats accepted artifacts with a version the format check does not use, and is formatter-unavailable where ruff is not on PATH. Use ['uv','run','ruff','format','--force-exclude'] and give the timeout a stated default that allows a first uv sync."
+  },
+  {
+   "id": "g1-r1-review-6",
+   "role": "review",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "plan",
+   "text": "The issue's observed file was a declared artifact under .momotron/ (edn-run-stores index.json lists .momotron/plans/edn-run-stores/runs/20261211-01/evidence/release-verify.py). Under this plan such files are never formatted, so they are still accepted unformatted and an editor formatter can still rewrite them after publish; only graph verify detects it. The plan says so, and it replaces the issue's request 1 (a tool step in plan-task) with formatting in the acceptance path. Both are deliberate departures from #18 as filed; the operator should confirm them before the issue is closed."
+  },
+  {
+   "id": "g1-r1-review-7",
+   "role": "review",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "docs",
+   "text": "tests/test_coverage.py:41-42 requires the req markers of every tests/test_*.py to equal the rows of docs/requirements-matrix.md and the Requirements lines of docs/architecture.md. Tests added by format and drift in a new module or under a new REQ id make that test fail until docs runs, and only docs requires the suite to pass. Either add the tests to modules already listed for their REQ id, or update the matrix and architecture lines in the issue that adds the tests."
+  }
+ ],
+ "process_run": "c9cfe4c0b0c22f2ec8ccc6ca836d6a57659761251bcc52d5e8d9c09775e5b2b1",
+ "result_path": "/Users/james.dixson/workspace/dixson3/momotron-wt/format-before-digest/.momotron/plans/format-before-digest/runs/20261216-01/attempts/56cf7359516a76a18f1dfa8020d8e50e16e961c13e684e9851c97d5d5187ac87/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261216-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "/Users/james.dixson/workspace/dixson3/momotron-wt/format-before-digest"
+}

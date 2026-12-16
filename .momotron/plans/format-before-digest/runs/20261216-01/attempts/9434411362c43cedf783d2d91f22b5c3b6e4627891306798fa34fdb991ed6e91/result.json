@@ -1,0 +1,15 @@
+{
+ "status": "succeeded",
+ "summary": "Added tests/test_cli.py::test_ruff_format_clean, which runs `ruff format --check` with the repository configuration, and a second test showing the check fails on an unformatted source file while a file under .momotron is ignored. Formatted the four files ruff reported (momotron_lib/__init__.py, tests/fixtures/fake_harness.py, tests/fixtures/pim-research/scripts/check_citations.py, tests/test_pim_coordination.py). git diff --stat shows no change under skills/momotron/graph or skills/momotron/tools. The ruff tests and the 32 tests that use the reformatted fixtures pass. The repository's policy.json with the ruff format entry is left to issue format, which defines the key.",
+ "outputs": {
+  "summary": "Added tests/test_cli.py::test_ruff_format_clean, which runs `ruff format --check` with the repository configuration, and a second test showing the check fails on an unformatted source file while a file under .momotron is ignored. Formatted the four files ruff reported (momotron_lib/__init__.py, tests/fixtures/fake_harness.py, tests/fixtures/pim-research/scripts/check_citations.py, tests/test_pim_coordination.py). git diff --stat shows no change under skills/momotron/graph or skills/momotron/tools. The ruff tests and the 32 tests that use the reformatted fixtures pass. The repository's policy.json with the ruff format entry is left to issue format, which defines the key.",
+  "artifacts": [
+   ".momotron/plans/format-before-digest/runs/20261216-01/run.json",
+   "skills/momotron/scripts/momotron_lib/__init__.py",
+   "tests/fixtures/fake_harness.py",
+   "tests/fixtures/pim-research/scripts/check_citations.py",
+   "tests/test_cli.py",
+   "tests/test_pim_coordination.py"
+  ]
+ }
+}

@@ -1,0 +1,28 @@
+{
+ "artifacts": {
+  "README.md": "12a8ff36a11a2e238cbde814e887fc08b9baa630d8b1dba3038cb63f163f253e",
+  "docs/architecture.md": "3299a4ed614119cff92cb1be636ad5c33ec9e67f03ff35e1a5278e1cbc4b95e9",
+  "docs/graph-runtime.md": "08751c57181e13e994a4bce494d16fd2957a8c705cd833cdc22eaa8e15f824e4",
+  "skills/momotron/SKILL.md": "529d532342d2aa33209a1b7c9365a38a60052188e638db471803cba5c3bebbe4"
+ },
+ "attempt": "bd51cef64c0dc62eb830ad4198fc77489b59981d27880696971041f25e522336",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "occurrence": "9d387e3ba07de3f7b93681da0edafe074d21b6a9e562ab44ac59c462a5c661c3",
+ "reason": null,
+ "result_sha256": "a5d1f4a0280702c6bd59b222cc3bf0c00dae1b4957a66e037dece2c7fcd80a80",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "docs/architecture.md",
+    "docs/graph-runtime.md",
+    "README.md",
+    "skills/momotron/SKILL.md"
+   ],
+   "summary": "docs/graph-runtime.md: a new section \"Formatting declared artifacts\" gives the format key with a ruff example, when the formatter runs, that files under .momotron/ and files matching no pattern are never formatted, what attempt.json records, the two failure cases (non-zero exit fails the attempt; cannot start or timeout is formatter-unavailable), the limit that a launcher reporting a missing tool looks like a failed attempt, the idempotence requirement, and that a file rewritten inside a published run directory is detected by graph verify and cannot be prevented. A new subsection \"Drift since acceptance\" describes the comparison with the last accepted attempt, accepted_seq, the drift list in the publish result and the index, the null and empty cases, and --refuse-drift with artifacts-drifted and its remedies; the verb table row for graph publish shows the option. docs/architecture.md gains ADR-013 recording the decision to format in the acceptance path and not as a process step, with the three reasons, under the existing requirement REQ-MOMO-008. README.md and skills/momotron/SKILL.md each mention the format key or the drift report and --refuse-drift as an operator choice. docs/requirements-matrix.md needed no change: the new tests are in test_cli.py, test_graph_execute.py and test_graph_record.py, which it already maps. tests/test_coverage.py, test_handoff.py and test_skill.py pass (11). The link check still reports the two percent-encoded links in docs/validation/current-state.md that fail on main; plan archive-index fixes the checker and merges first, after which this branch is rebased and the check and the full suite are run again before the pull request is merged."
+  },
+  "status": "succeeded",
+  "summary": "docs/graph-runtime.md: a new section \"Formatting declared artifacts\" gives the format key with a ruff example, when the formatter runs, that files under .momotron/ and files matching no pattern are never formatted, what attempt.json records, the two failure cases (non-zero exit fails the attempt; cannot start or timeout is formatter-unavailable), the limit that a launcher reporting a missing tool looks like a failed attempt, the idempotence requirement, and that a file rewritten inside a published run directory is detected by graph verify and cannot be prevented. A new subsection \"Drift since acceptance\" describes the comparison with the last accepted attempt, accepted_seq, the drift list in the publish result and the index, the null and empty cases, and --refuse-drift with artifacts-drifted and its remedies; the verb table row for graph publish shows the option. docs/architecture.md gains ADR-013 recording the decision to format in the acceptance path and not as a process step, with the three reasons, under the existing requirement REQ-MOMO-008. README.md and skills/momotron/SKILL.md each mention the format key or the drift report and --refuse-drift as an operator choice. docs/requirements-matrix.md needed no change: the new tests are in test_cli.py, test_graph_execute.py and test_graph_record.py, which it already maps. tests/test_coverage.py, test_handoff.py and test_skill.py pass (11). The link check still reports the two percent-encoded links in docs/validation/current-state.md that fail on main; plan archive-index fixes the checker and merges first, after which this branch is rebased and the check and the full suite are run again before the pull request is merged."
+ }
+}

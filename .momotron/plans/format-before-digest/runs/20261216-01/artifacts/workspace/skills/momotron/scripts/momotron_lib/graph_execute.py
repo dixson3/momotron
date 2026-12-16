@@ -1,0 +1,1597 @@
+# Copyright (c) 2026 James Dixson (dixson3). MIT License.
+"""Execution of a validated graph plan: controller, worker and foreground observer
+(momotron-graph-runtime: ``execute``).
+
+Roles
+-----
+* **Controller** — the sole execution decision maker of a run. It holds the run's controller
+  lease (a fencing token, as in ``supervisor``), writes a heartbeat to
+  ``runs/<id>/controller.json``, selects eligible **leaf** work (epics are containers), invokes
+  its process (``Pim.invoke``, hook ``work``: the task's ``:process``, else the bundled
+  ``plan-task``), claims each step, dispatches agent steps to the worker and tool steps to the
+  bundled tools, verifies declared artifacts, submits checked results, runs the sealed
+  completion hooks once the owner's work and children are finished, then requests the guarded
+  close. Every graph mutation goes through Momotron and pim.
+* **Worker** — receives one attempt-scoped packet (``packet.json``) and returns a result
+  (``result.json``). In production it is a named, persistent acpx session per plan run
+  (:class:`Sessions`); tests may supply any callable.
+* **Observer** — a foreground verb (``momotron graph observe``) that reads the controller
+  heartbeat, the graph state and outstanding intervention requests; answers go through
+  ``momotron graph answer`` against the request id and generation.
+
+Attempt identity and replay
+---------------------------
+Before a result is sent to pim, the attempt id, occurrence, outcome and ``result_sha256`` are
+persisted in ``attempts/<attempt>/pending.json``; pim's acknowledgement is written to
+``ack.json`` afterwards. A controller that restarts first settles every pending submission
+without an acknowledgement by re-sending the identical result, which pim acknowledges as
+``replayed`` without a second write. A claimed step left running by a crash is re-driven with
+the same attempt (tool steps re-run under their stable operation key, so a write is applied
+once). A repeated identical worker reply is acknowledged as replayed; a different reply for an
+accepted attempt is refused (``pim-result-conflict``).
+
+Interventions
+-------------
+Progress is automatic on valid checks and permitted actions. A policy ``gates`` entry requires a
+human decision (``at`` ``start`` or ``close``) for selected owners; exhaustion of a work or hook
+run pauses its owner. Each request is persisted in the graph (``momotron-intervention``) before
+anything waits on it, so a disconnected observer recovers it. Only the affected owner (and its
+dependents, through pim readiness) pauses; unrelated work proceeds.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import datetime as _dt
+import fcntl
+import fnmatch
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from . import graph_layout as G
+from . import graph_planning as P
+from . import graph_policy as Y
+from . import graph_tools as T
+from . import ledger as L
+from . import sessions as S
+from .errors import MomoError
+
+WORK_HOOK = "work"
+FORMAT_OUTPUT_LINES = 5  # lines of a failing formatter's output quoted in the failure reason
+WORK_PROCESS = "plan-task"
+GATE_HOOK, EXHAUSTED_HOOK = "decision", "exhausted"
+EXEC_HOOKS = (GATE_HOOK, EXHAUSTED_HOOK)
+CONTROLLER_FILE = "controller.json"
+CONTROLLER_SCHEMA = "momotron-graph-controller/1"
+SESSION_SCHEMA = "momotron-graph-session/1"
+PENDING_SCHEMA = "momotron-graph-pending/1"
+ROLES = ("controller", "worker")
+WORKER, CONTROLLER = "worker", "controller"
+CRASH_ENV = "MOMOTRON_EXEC_CRASH"  # test fault injection: <point>:<element>[:<owner>]
+CRASH_POINTS = ("after-claim", "before-submit", "after-submit")
+CONTROLLER_PROCESS = "plan-controller"  # carries the pinned controller role
+CONTROLLER_ROLE = "agents/controller.md"
+CONTROLLER_PACKET_SCHEMA = "momotron-graph-controller-packet/1"
+PROMPT_ROLE_ENV = "MOMOTRON_PROMPT_ROLE"  # set on every prompt Momotron issues (controller|worker)
+PROMPT_PARENT_ENV = "MOMOTRON_PROMPT_PARENT"  # who issued it: execute | dispatch:<attempt>
+
+
+class Deferred(Exception):  # noqa: N818 - a control-flow signal, not an error
+    """A decision the controller agent must act on through a Momotron verb (dispatch, close)."""
+
+    def __init__(self, decision: dict):
+        super().__init__(decision.get("action"))
+        self.decision = decision
+
+
+def _now() -> str:
+    return _dt.datetime.now(_dt.UTC).isoformat(timespec="seconds")
+
+
+def _slug(s: str, n: int) -> str:
+    return (re.sub(r"[^A-Za-z0-9]+", "-", s).strip("-")[:n].strip("-")) or "x"
+
+
+def _crash(point: str, element: str, owner: str | None) -> None:
+    """Fault injection for restart tests: exit abruptly (no cleanup) at a named point."""
+    spec = os.environ.get(CRASH_ENV)
+    if not spec:
+        return
+    parts = spec.split(":")
+    if parts[0] != point or parts[1] != P._local(element):
+        return
+    if len(parts) > 2 and parts[2] != owner:
+        return
+    os._exit(70)
+
+
+# ------------------------------------------------------------------------- sessions
+
+
+class Sessions:
+    """Named, persistent acpx controller and worker sessions of one plan run. Names derive from
+    the plan, the run id, the store identity and the role, so two runs (or reruns) never share a
+    session and the controller and worker never share one. Receipts (name, native ids reported
+    by acpx, creation time, host) are written to ``runs/<id>/sessions/<role>.json``."""
+
+    def __init__(
+        self,
+        run: G.Run,
+        *,
+        exe: str = "acpx",
+        agent: str = "claude",
+        cwd: Path | None = None,
+        model: str | None = None,
+    ):
+        self.run, self.exe, self.agent, self.model = run, exe, agent, model
+        self.cwd = Path(cwd or run.plan.path.parents[2]).resolve()
+        self.dir = run.path / "sessions"
+
+    def name(self, role: str) -> str:
+        if role not in ROLES:
+            raise MomoError("usage", f"session role must be one of {ROLES}")
+        key = "\0".join([self.run.plan.name, self.run.run_id, self.run.meta["store"]["store_uuid"], role])
+        digest = hashlib.sha256(key.encode()).hexdigest()[:16]
+        return f"momo-{_slug(self.run.plan.name, 20)}-{self.run.run_id}-{role}-{digest}"
+
+    def _base(self) -> list[str]:
+        base = [shutil.which(self.exe) or self.exe, "--cwd", str(self.cwd)]
+        return [*base, "--model", self.model] if self.model else base
+
+    def _show(self, name: str) -> dict | None:
+        p = subprocess.run(
+            [*self._base(), "--format", "json", self.agent, "sessions", "show", name],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if p.returncode != 0:
+            return None
+        try:
+            return json.loads(p.stdout)
+        except ValueError:
+            return None
+
+    def receipt(self, role: str) -> dict | None:
+        f = self.dir / f"{role}.json"
+        return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
+
+    def ensure(self, role: str) -> dict:
+        """Reuse the role's session when acpx still has it, else create it; record the receipt."""
+        if shutil.which(self.exe) is None:
+            raise MomoError("adapter-unavailable", f"{self.exe} is not installed")
+        name = self.name(role)
+        show = self._show(name)
+        created = False
+        if show is None:
+            p = subprocess.run(
+                [*self._base(), self.agent, "sessions", "new", "-s", name],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            if p.returncode != 0:
+                raise MomoError("session-create-failed", f"acpx could not create {name}: {p.stderr[-300:]}")
+            show, created = self._show(name), True
+        prior = self.receipt(role) or {}
+        rec = {
+            "schema": SESSION_SCHEMA,
+            "role": role,
+            "session_name": name,
+            "plan": self.run.plan.name,
+            "run_id": self.run.run_id,
+            "store_uuid": self.run.meta["store"]["store_uuid"],
+            "agent": self.agent,
+            "cwd": str(self.cwd),
+            "native": S.native_view(show),
+            "created_at": prior.get("created_at") if not created and prior else _now(),
+            "reused": not created,
+            "host": platform.node(),
+        }
+        L.atomic_write(self.dir / f"{role}.json", (json.dumps(rec, indent=1, sort_keys=True) + "\n").encode())
+        return rec
+
+    def _prompt_argv(self, role: str, prompt_file: Path, timeout: int) -> list[str]:
+        return [
+            *self._base(),
+            "--format",
+            "json",
+            "--approve-all",
+            "--non-interactive-permissions",
+            "deny",
+            "--timeout",
+            str(timeout),
+            self.agent,
+            "prompt",
+            "-s",
+            self.name(role),
+            "-f",
+            str(prompt_file),
+        ]
+
+    def _note(self, role: str, parent: str, prompt_file: Path, **kw: Any) -> None:
+        """Append one prompt event to ``runs/<id>/sessions/prompts.jsonl`` (ordered evidence)."""
+        self.dir.mkdir(parents=True, exist_ok=True)
+        ev = {
+            "at": _now(),
+            "role": role,
+            "session": self.name(role),
+            "parent": parent,
+            "prompt": str(prompt_file),
+            **kw,
+        }
+        with open(self.dir / "prompts.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(ev, sort_keys=True) + "\n")
+
+    @staticmethod
+    def _env(role: str, parent: str) -> dict:
+        return {**os.environ, PROMPT_ROLE_ENV: role, PROMPT_PARENT_ENV: parent}
+
+    def prompt(
+        self, role: str, prompt_file: Path, timeout: int, parent: str = "dispatch"
+    ) -> subprocess.CompletedProcess:
+        """Prompt a session and wait for its turn to end (the worker, from ``dispatch``)."""
+        self._note(role, parent, prompt_file, event="prompt")
+        return subprocess.run(
+            self._prompt_argv(role, prompt_file, timeout),
+            capture_output=True,
+            text=True,
+            timeout=timeout + 60,
+            cwd=str(self.cwd),
+            env=self._env(role, parent),
+        )
+
+    def launch(self, role: str, prompt_file: Path, timeout: int, log: Path, parent: str) -> subprocess.Popen:
+        """Start a prompt detached (the controller, from ``execute``); its output goes to ``log``."""
+        fh = open(log, "ab")  # noqa: SIM115 - owned by the detached child
+        try:
+            proc = subprocess.Popen(
+                self._prompt_argv(role, prompt_file, timeout),
+                cwd=str(self.cwd),
+                stdin=subprocess.DEVNULL,
+                stdout=fh,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+                env=self._env(role, parent),
+            )
+        finally:
+            fh.close()
+        self._note(role, parent, prompt_file, event="launch", pid=proc.pid)
+        return proc
+
+
+class AcpxWorker:
+    """The worker: prompts the run's worker session with one attempt-scoped packet and reads the
+    result it writes. A missing or unreadable result is reported as a failed result (the attempt
+    fails and pim's rework budget decides)."""
+
+    def __init__(self, sessions: Sessions, timeout: int = 1800):
+        self.sessions, self.timeout = sessions, timeout
+
+    def __call__(self, packet: dict) -> dict:
+        self.sessions.ensure(WORKER)
+        adir = Path(packet["result_path"]).parent
+        prompt = adir / "prompt.md"
+        prompt.write_text(
+            "You are the worker session of a Momotron graph run.\n"
+            f"Read the context packet at: {adir / 'packet.json'}\n"
+            "Follow its role or instructions, work only in its workspace, and when you are done "
+            f"write the result JSON to: {packet['result_path']}\n",
+            encoding="utf-8",
+        )
+        p = self.sessions.prompt(WORKER, prompt, self.timeout, parent=f"dispatch:{packet['attempt']}")
+        (adir / "worker.log").write_text((p.stdout or "") + (p.stderr or ""), encoding="utf-8")
+        try:
+            return json.loads(Path(packet["result_path"]).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"status": "failed", "summary": f"the worker wrote no result (acpx exit {p.returncode})"}
+
+
+# --------------------------------------------------------------------------- driver
+
+
+class Driver:
+    """Drives one process run: gateways and tool steps automatically, agent steps through the
+    supplied agent. Every result is persisted (attempt id + result digest) before it is sent to
+    pim, and a step left running by a crash is re-driven with its same attempt."""
+
+    def __init__(
+        self,
+        pl: P.Planner,
+        workspace: Path,
+        agent: Callable[[dict], Any] | None,
+        owner: str | None = None,
+        *,
+        deliver: Callable[[str, dict, str | None], None] | None = None,
+    ):
+        self.pl, self.workspace, self.agent, self.owner = pl, Path(workspace).resolve(), agent, owner
+        self.deliver = deliver
+
+    def drive(
+        self,
+        pr: T.ProcRun,
+        *,
+        params: Callable[[dict], dict] | None = None,
+        extra: dict | None = None,
+        agent_actor: str = WORKER,
+    ) -> dict:
+        steps = 0
+        for _ in range(P.MAX_STEPS):
+            d = self.pl._disp(P.MOMOTRON)
+            show = d.show(pr)
+            p = params(show) if params else {}
+            running = [o for o in show["occurrences"] if o.get("status") == "running" and o.get("attempts")]
+            if running:  # claimed before a crash: settle or re-drive the same attempt
+                o = running[0]
+                attempt = o["attempts"][-1]["attempt"]
+                pending = _read(self.pl.run.path / "attempts" / attempt / "pending.json")
+                if pending is not None:
+                    _send(self.pl, pending, owner=self.owner)
+                else:
+                    row = {**d.row(pr, o["occurrence"]), "kind": o.get("kind")}
+                    self._step(pr, row, attempt, p, extra, agent_actor)
+                steps += 1
+                continue
+            acts = d.actionable(pr)
+            if not acts:
+                break
+            self._step(pr, acts[0], None, p, extra, agent_actor)
+            steps += 1
+        return {"steps": steps}
+
+    def _step(
+        self,
+        pr: T.ProcRun,
+        row: dict,
+        attempt: str | None,
+        params: dict,
+        extra: dict | None,
+        agent_actor: str,
+    ) -> None:
+        d = self.pl._disp(P.MOMOTRON, self.workspace, params)
+        if row.get("kind") not in (None, "task"):  # a gateway: pim routes on the previous outputs
+            if attempt is None:
+                d.claim(pr, row["occurrence"])
+            self.pl._call(
+                "run-complete",
+                d._h(pr.namespace).run,
+                "run",
+                {"op": "complete", "target": row["occurrence"]},
+                by=P.MOMOTRON,
+            )
+            return
+        step = d.resolve(pr, row)
+        if step.kind == "tool":
+            if attempt is None:
+                attempt = str(d.claim(pr, step.occurrence)["attempt"])
+                _crash("after-claim", step.element, self.owner)
+            oc = d.execute(step, attempt)  # write tools: postcondition first, keyed by operation
+            submit(self.pl, pr, step.occurrence, attempt, oc, d.claimant, self.owner, step.element)
+            return
+        ad = self.pl._disp(agent_actor, self.workspace, params)
+        if attempt is None:
+            attempt = str(ad.claim(pr, step.occurrence)["attempt"])
+            _crash("after-claim", step.element, self.owner)
+        packet = ad.agent_packet(step, attempt)
+        packet.update(
+            pid=pr.pid,
+            namespace=pr.namespace,
+            actor=agent_actor,
+            workspace=str(self.workspace),
+            upstream={
+                P._local(o["element"]): P._accepted_outputs(o)
+                for o in ad.show(pr)["occurrences"]
+                if o.get("kind") == "task" and P._accepted_outputs(o) is not None
+            },
+            plan_notes=self.pl.revision_notes(),  # nonblocking findings kept at plan acceptance
+            **(extra or {}),
+        )
+        T._write_json(ad.attempt_dir(attempt) / "packet.json", packet)
+        if self.agent is None:  # the controller agent dispatches it (`graph dispatch`)
+            raise Deferred(
+                {
+                    "action": "dispatch",
+                    "attempt": attempt,
+                    "owner": self.owner,
+                    "hook": (extra or {}).get("hook") or WORK_HOOK,
+                    "element": step.element,
+                    "packet": str(ad.attempt_dir(attempt) / "packet.json"),
+                }
+            )
+        if self.deliver is None:
+            accept_reply(self.pl, attempt, self.agent(packet), self.owner)
+        else:
+            self.deliver(attempt, packet, self.owner)
+
+
+def format_artifacts(pl: P.Planner, ws: Path, rels: list[str]) -> list[dict]:
+    """Run the formatters of the plan project's policy (``format`` key) on declared artifacts,
+    before their digests are taken. Each entry runs once, in the workspace, on the artifacts its
+    patterns match by file name; files under ``.momotron/`` are plan data and are never passed.
+    Returns one record per entry that ran. A formatter that cannot be started or times out is a
+    configuration problem: ``formatter-unavailable`` is raised and nothing has been persisted."""
+    doc, source = Y.Policy(pl).load()
+    records = []
+    for i, entry in enumerate(doc.get("format") or []):
+        files = [
+            rel
+            for rel in rels
+            if Path(rel).parts[:1] != (".momotron",)
+            and any(fnmatch.fnmatchcase(Path(rel).name, pat) for pat in entry["match"])
+        ]
+        if not files:
+            continue
+        before = {rel: T.sha256_file(ws / rel) for rel in files}
+        argv = [*entry["command"], *files]
+        try:
+            proc = subprocess.run(
+                argv,
+                cwd=str(ws),
+                capture_output=True,
+                text=True,
+                timeout=entry.get("timeout", Y.FORMAT_TIMEOUT),
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise MomoError(
+                "formatter-unavailable",
+                f"the formatter format[{i}] of {source['source']} could not be run ({exc}). Nothing was "
+                "accepted; fix the policy or install the formatter and send the same reply again.",
+                entry=i,
+                command=entry["command"],
+            ) from exc
+        output = (proc.stdout + proc.stderr).strip().splitlines()
+        records.append(
+            {
+                "entry": i,
+                "command": entry["command"],
+                "files": files,
+                "exit": proc.returncode,
+                "changed": [
+                    rel for rel in files if not (ws / rel).is_file() or T.sha256_file(ws / rel) != before[rel]
+                ],
+                "policy_sha256": source["sha256"],
+                **({"output": output[:FORMAT_OUTPUT_LINES]} if proc.returncode else {}),
+            }
+        )
+    return records
+
+
+def _outcome(pl: P.Planner, packet: dict, reply: Any, *, formatting: bool = False) -> T.Outcome:
+    """Validate a worker reply; declared artifacts must exist inside the workspace and are
+    recorded with their sha256 in the result (part of its digest). With ``formatting`` (the
+    first acceptance of an attempt) the configured formatters run before the digests are taken,
+    so the accepted digest is of the formatted bytes."""
+    d = pl._disp(packet.get("actor") or WORKER, Path(packet.get("workspace") or pl.run.path))
+    oc = d.agent_outcome(packet, reply)
+    if oc.kind == "complete" and isinstance((oc.outputs or {}).get("artifacts"), list):
+        ws = Path(packet["workspace"]).resolve()
+        rels = [str(rel) for rel in (oc.outputs or {})["artifacts"]]
+        missing = [
+            rel for rel in rels if not (ws / rel).resolve().is_relative_to(ws) or not (ws / rel).is_file()
+        ]
+        ran = format_artifacts(pl, ws, rels) if formatting and not missing else []
+        failed = [r for r in ran if r["exit"]]
+        fmt = {"format": ran} if ran else {}
+        if not failed:  # a formatter may have removed a file
+            missing = [rel for rel in rels if not (ws / rel).is_file()] if ran else missing
+        if missing or failed:
+            ev = oc.evidence
+            if failed:
+                r = failed[0]
+                reason = (
+                    f"the formatter {' '.join(r['command'])} exited {r['exit']} on {r['files']}: "
+                    + " | ".join(r["output"])
+                )
+            else:
+                reason = f"artifacts missing or outside the workspace: {missing}"
+            oc = T.Outcome("fail", reason=reason)
+            oc.evidence = {**ev, **fmt, "kind": "fail", "reason": oc.reason, "result_sha256": oc.digest}
+        else:
+            digests = {rel: T.sha256_file((ws / rel).resolve()) for rel in rels}
+            oc.result = {**(oc.result or {}), "artifacts": digests}
+            oc.evidence = {**oc.evidence, **fmt, "artifacts": digests, "result_sha256": oc.digest}
+    return oc
+
+
+def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | None = None) -> dict:
+    """Accept a worker reply for an attempt (the controller's only way to take a worker result).
+    The reply is validated, persisted with its digest, then submitted; a repeat of the identical
+    reply is acknowledged as ``replayed`` without a second write, and a different reply for an
+    attempt already accepted is refused (``pim-result-conflict``)."""
+    attempt = _require_attempt(attempt)
+    adir = pl.run.path / "attempts" / attempt
+    pf = adir / "packet.json"
+    if not pf.is_file():
+        raise MomoError("unknown-attempt", f"no packet for attempt {attempt}", attempt=attempt)
+    packet = json.loads(pf.read_text(encoding="utf-8"))
+    pr = T.ProcRun(packet["pid"], packet["process_run"], packet["namespace"])
+    d = pl._disp(packet.get("actor") or WORKER)
+    occ = d.occurrence(pr, packet["occurrence"])
+    ids = [a["attempt"] for a in occ.get("attempts") or []]
+    if attempt not in ids:
+        raise MomoError("unknown-attempt", f"{occ['element']} has no attempt {attempt}", attempt=attempt)
+    pending = _read(adir / "pending.json")
+    # formatters run once, when a reply can still be accepted: not for a replay of an accepted
+    # attempt and not for a reply to a superseded one
+    oc = _outcome(pl, packet, reply, formatting=not pending and ids[-1] == attempt)
+    if pending and pending["result_sha256"] != oc.digest:
+        accepted = _read(adir / "attempt.json") or {}
+        if pending.get("kind") == "fail" and any(r.get("exit") for r in accepted.get("format") or []):
+            # the attempt failed on its formatter: the same reply replays that recorded failure
+            if _read(adir / "result.json") == reply:
+                oc = T.Outcome("fail", reason=accepted["reason"])
+                oc.evidence = accepted
+    if pending and pending["result_sha256"] != oc.digest:
+        # never overwrite the persisted result: let pim refuse (or replay) the different one
+        return _send(pl, {**_pending(packet, attempt, oc, d.claimant), "probe": True}, persist_ack=False)
+    if ids[-1] != attempt and not pending:
+        raise MomoError(
+            "stale-attempt",
+            f"attempt {attempt} of {occ['element']} was superseded by {ids[-1]}",
+            attempt=attempt,
+        )
+    if not pending:
+        L.atomic_write(adir / "result.json", (json.dumps(reply, indent=1) + "\n").encode())
+        T._write_json(adir / "attempt.json", oc.evidence)
+    return submit(pl, pr, packet["occurrence"], attempt, oc, d.claimant, owner, packet["element"])
+
+
+def _require_attempt(attempt: Any) -> str:
+    """An attempt id where one is required: refused (``attempt-missing``) before anything is
+    read, written or acknowledged; a path-like value is never an attempt (``unknown-attempt``)."""
+    if not isinstance(attempt, str) or not attempt.strip():
+        raise MomoError("attempt-missing", f"an attempt id is required, got {attempt!r}")
+    if "/" in attempt or attempt.startswith("."):
+        raise MomoError("unknown-attempt", f"not an attempt id: {attempt!r}", attempt=attempt)
+    return attempt
+
+
+def _pending(packet: dict, attempt: str, oc: T.Outcome, claimant: str) -> dict:
+    return {
+        "schema": PENDING_SCHEMA,
+        "attempt": attempt,
+        "pid": packet["pid"],
+        "namespace": packet["namespace"],
+        "process_run": packet["process_run"],
+        "occurrence": packet["occurrence"],
+        "element": packet["element"],
+        "kind": oc.kind,
+        "outputs": oc.outputs,
+        "result": oc.result,
+        "reason": oc.reason,
+        "result_sha256": oc.digest,
+        "claimant": claimant,
+    }
+
+
+def submit(
+    pl: P.Planner,
+    pr: T.ProcRun,
+    occurrence: str,
+    attempt: str,
+    oc: T.Outcome,
+    claimant: str,
+    owner: str | None,
+    element: str,
+) -> dict:
+    """Persist the attempt id and result digest, then submit to pim, then record the ack."""
+    adir = pl.run.path / "attempts" / attempt
+    pending = _read(adir / "pending.json")
+    if pending is None:
+        pending = _pending(
+            {
+                "pid": pr.pid,
+                "namespace": pr.namespace,
+                "process_run": pr.run,
+                "occurrence": occurrence,
+                "element": element,
+            },
+            attempt,
+            oc,
+            claimant,
+        )
+        pending["persisted_at"] = _now()
+        # the order in which results were accepted in this run (publish needs "the last attempt
+        # that declared a path"; timestamps have one-second resolution and ids are hashes)
+        pending["accepted_seq"] = sum(1 for _ in (pl.run.path / "attempts").glob("*/pending.json")) + 1
+        T._write_json(adir / "pending.json", pending)
+    _crash("before-submit", element, owner)
+    return _send(pl, pending, owner=owner)
+
+
+def _send(pl: P.Planner, pending: dict, *, owner: str | None = None, persist_ack: bool = True) -> dict:
+    h = pl._h(pending["namespace"])
+    if pending["kind"] == "complete":
+        ack = pl._call(
+            "run-complete",
+            h.run_complete,
+            pending["occurrence"],
+            attempt=pending["attempt"],
+            outputs=pending["outputs"] or {},
+            result=pending["result"],
+            result_sha256=pending["result_sha256"],
+            by=pending["claimant"],
+        )
+    else:
+        ack = pl._call(
+            "run-fail",
+            h.run_fail,
+            pending["occurrence"],
+            attempt=pending["attempt"],
+            reason=pending["reason"],
+            result_sha256=pending["result_sha256"],
+            by=pending["claimant"],
+        )
+    _crash("after-submit", pending["element"], owner)
+    rec = {"ack": ack.get("ack"), "replayed": bool(ack.get("replayed")), "kind": pending["kind"]}
+    adir = pl.run.path / "attempts" / pending["attempt"]
+    if persist_ack:
+        prior = _read(adir / "ack.json")
+        if prior is None:
+            T._write_json(adir / "ack.json", {**rec, "acked_at": _now()})
+        elif rec["replayed"]:
+            T._write_json(adir / "ack.json", {**prior, "replays": int(prior.get("replays", 0)) + 1})
+    return {"attempt": pending["attempt"], **rec, "result_sha256": pending["result_sha256"]}
+
+
+def _read(f: Path) -> dict | None:
+    return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
+
+
+# ----------------------------------------------------------------------- controller
+
+
+@contextlib.contextmanager
+def _exclusive_lock(path: Path, *, blocking: bool = True):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _controller_lock(run: G.Run):
+    # The run directory has a stable inode across atomic replacements of controller.json.
+    return _exclusive_lock(run.path)
+
+
+class Controller:
+    """The execution loop of one graph run (see the module docstring)."""
+
+    def __init__(
+        self,
+        pl: P.Planner,
+        workspace: Path,
+        worker: Callable[[dict], Any] | None,
+        *,
+        owner: str | None = None,
+        sessions: Sessions | None = None,
+        ttl: float = 60.0,
+        lease_pid: int | None = None,
+    ):
+        self.pl, self.run = pl, pl.run
+        self.pol = Y.Policy(pl)
+        self.workspace = Path(workspace).resolve()
+        self.worker = worker
+        self.owner = owner or f"controller-{uuid.uuid4().hex[:8]}"
+        self.sessions = sessions
+        self.ttl = ttl
+        self.token: int | None = None
+        self.lease_pid = lease_pid or os.getpid()
+        self.paused: dict[str, str] = {}
+        self.log: list[dict] = []
+
+    # -- lease and heartbeat (supervisor-style fencing) ----------------------------------
+
+    @property
+    def file(self) -> Path:
+        return self.run.path / CONTROLLER_FILE
+
+    def acquire(self) -> dict:
+        """Take the run's controller lease: free, expired, held by a dead process, or ours. Each
+        new holder gets a higher fencing token; a fenced controller stops mutating."""
+        with _controller_lock(self.run):
+            cur = _controller_doc(self.run)
+            lease: dict = cur.get("lease") or {}
+            now = time.time()
+            if self.token is not None:
+                self._require_lease(cur, now)
+            if (
+                lease
+                and lease["expires"] > now
+                and (lease.get("host") != platform.node() or _alive(lease.get("pid")))
+            ):
+                if not (
+                    lease["owner"] == self.owner
+                    and lease.get("pid") == self.lease_pid
+                    and lease.get("host") == platform.node()
+                    and lease.get("token") == cur.get("token")
+                ):
+                    raise MomoError(
+                        "controller-busy",
+                        f"run {self.run.run_id} is controlled by {lease['owner']}",
+                        owner=lease["owner"],
+                    )
+                # A fresh verb of the same live prompt can reuse its fencing token.
+                lease["expires"] = now + self.ttl
+            else:
+                token = int(cur.get("token", 0)) + 1
+                cur.update(
+                    token=token,
+                    lease={
+                        "owner": self.owner,
+                        "token": token,
+                        "pid": self.lease_pid,
+                        "host": platform.node(),
+                        "acquired": now,
+                        "expires": now + self.ttl,
+                    },
+                    sessions={r: self.sessions.name(r) for r in ROLES}
+                    if self.sessions
+                    else cur.get("sessions"),
+                    restarts=int(cur.get("restarts", 0)) + (1 if lease else 0),
+                )
+            _write_controller_doc(self.run, cur)
+            self.token = int(cur["token"])
+            return cur
+
+    def _owns_lease(self, cur: dict) -> bool:
+        lease = cur.get("lease") or {}
+        return (
+            self.token is not None
+            and cur.get("token") == lease.get("token") == self.token
+            and lease.get("owner") == self.owner
+            and lease.get("pid") == self.lease_pid
+            and lease.get("host") == platform.node()
+        )
+
+    def _require_lease(self, cur: dict, now: float) -> dict:
+        if not self._owns_lease(cur) or cur["lease"]["expires"] <= now or not _alive(self.lease_pid):
+            raise MomoError("controller-fenced", f"lease token {self.token} is no longer current")
+        return cur["lease"]
+
+    def beat(self, phase: str | None = None, **info: Any) -> None:
+        with _controller_lock(self.run):
+            cur = _controller_doc(self.run)
+            now = time.time()
+            self._require_lease(cur, now)["expires"] = now + self.ttl
+            cur.update(heartbeat=now, heartbeat_at=_now())
+            if phase is not None:
+                cur.update(phase=phase, current=info or None)
+            _write_controller_doc(self.run, cur)
+
+    @contextlib.contextmanager
+    def _keepalive(self):
+        """Renew during blocking work. The caller must still fence its result commit."""
+        stopped = threading.Event()
+
+        def renew() -> None:
+            while not stopped.wait(self.ttl / 3):
+                try:
+                    self.beat()
+                except MomoError:
+                    return  # an expired or replaced token cannot be revived
+
+        heartbeat = threading.Thread(target=renew, daemon=True)
+        heartbeat.start()
+        try:
+            yield
+        finally:
+            stopped.set()
+            heartbeat.join()
+
+    @contextlib.contextmanager
+    def _lease_guard(self):
+        """Validate the token and exclude takeover until the mutation completes."""
+        with _controller_lock(self.run):
+            self._require_lease(_controller_doc(self.run), time.time())
+            yield
+
+    def release(self, phase: str) -> None:
+        with _controller_lock(self.run):
+            cur = _controller_doc(self.run)
+            now = time.time()
+            if self._owns_lease(cur) and cur["lease"]["expires"] > now:
+                cur.update(lease=None, phase=phase, heartbeat=now, heartbeat_at=_now())
+                _write_controller_doc(self.run, cur)
+                self.token = None
+
+    # -- preparation ---------------------------------------------------------------------
+
+    def prepare(self) -> dict | None:
+        """Mount the validated revision, resolve and seal the policy (automatic, no approvals);
+        returns an envelope when execution cannot start."""
+        rev = self.pl.latest()
+        if self.pl.validated_subject() != rev["digest"]:
+            raise MomoError("plan-not-validated", f"plan revision {rev['n']} has not passed validation")
+        self.pol.mount_revision()
+        res = self.pol.resolutions()
+        if not res or res[-1]["revision"] != rev["digest"]:
+            out = self.pol.resolve()
+            if out["result"] == "blocked-human":
+                return {
+                    "result": "blocked-human",
+                    "interventions": out["interventions"],
+                    "reason": "policy-conflict",
+                }
+        r = self.pol.resolutions()[-1]
+        if r.get("sealed") is None:
+            try:
+                self.pol.seal()
+            except MomoError as e:
+                if e.code == "policy-conflict":
+                    return {"result": "blocked-human", "reason": e.code, "interventions": self._open()}
+                raise
+        return None
+
+    def _active_gates(self, *, require_seal: bool = False) -> list[dict]:
+        mount = self.pol.exec_mount()
+        for r in reversed(self.pol.resolutions()):
+            if r["revision"] == mount["digest"] and r.get("sealed") is not None:
+                return r.get("gates") or []
+        if require_seal:
+            raise MomoError("policy-unsealed", "prepare the executing mount before dispatch or close")
+        return []
+
+    @staticmethod
+    def _gate_key(gate: dict, generation: int, mount: str) -> str:
+        return f"gate:{gate['gate']}:{gate['at']}:{gate['owner']}:{generation}:{mount}"
+
+    def _decision_state(self, st: dict) -> tuple[list[dict], list[dict]]:
+        """Current open requests and recorded gate refusals for this execution mount."""
+        mount = self.pol.exec_mount()["name"]
+        active = {
+            P._sha(self._gate_key(g, st[g["owner"]]["generation"], mount))[:16]: g
+            for g in self._active_gates()
+            if g["owner"] in st and not st[g["owner"]]["closed"]
+        }
+        open_requests, refusals = [], []
+        for iv in self.pl.interventions():
+            gate = active.get(iv["request_id"])
+            if iv["status"] == "open":
+                if iv["hook"] != GATE_HOOK or gate is not None:
+                    open_requests.append(iv)
+            elif gate is not None and iv.get("action") != self._approval(gate):
+                refusals.append(iv)
+        return open_requests, refusals
+
+    @staticmethod
+    def _approval(gate: dict) -> str:
+        # Existing named policy choices use the first choice unless approval is explicit.
+        return "approve" if "approve" in gate["options"] else gate["options"][0]
+
+    def _open(self) -> list[dict]:
+        return [iv for iv in self.pl.interventions() if iv["status"] == "open"]
+
+    # -- graph state ---------------------------------------------------------------------
+
+    def state(self) -> dict[str, dict]:
+        """Every owner of the executing mount: id, kind, closed, children (aliases), ready."""
+        ids = self.pol._owner_ids()
+        by_id = {v: k for k, v in ids.items()}
+        h = self.pl._h(self.pol.plan_ns)
+        ready = {
+            r["id"] for r in self.pl._call("readiness", h.builtin, "readiness", {})["ready"] if r.get("ready")
+        }
+        out = {}
+        for alias, oid in ids.items():
+            gs = self.pl._call("guard-show", h.guard_show, oid)
+            node = self.pl._call("node-show", h.node_show, {"id": oid})["node"]
+            out[alias] = {
+                "id": oid,
+                "kind": node["kind"],
+                "props": node.get("props") or {},
+                "closed": node.get("effective_status") == "closed",
+                "children": [by_id.get(c["id"], c["id"]) for c in gs.get("children") or []],
+                "open_children": [
+                    by_id.get(c["id"], c["id"]) for c in gs.get("children") or [] if not c.get("closed")
+                ],
+                "ready": oid in ready,
+                "generation": int(gs.get("generation") or 1),
+                "parents": [],
+            }
+        for alias, owner in out.items():
+            for child in owner["children"]:
+                if child in out:
+                    out[child]["parents"].append(alias)
+        return out
+
+    # -- the loop --------------------------------------------------------------------------
+
+    def settle(self) -> list[dict]:
+        """Re-send every persisted result that has no acknowledgement (lost before or after pim
+        accepted it); pim replays an accepted one without a second write. A refusal is recorded
+        only when pim answered and refused the submission: under its attempt contract
+        (``PIM_ATTEMPT_CODES``), or with a ``conflict`` (a run or occurrence that is no longer
+        running, an output contract violation). Any other error, such as a locked or defective
+        store, is raised and leaves the submission pending for the next settle."""
+        out = []
+        for pf in sorted((self.run.path / "attempts").glob("*/pending.json")):
+            with self._lease_guard():
+                if (pf.parent / "ack.json").is_file():
+                    continue
+                pending = json.loads(pf.read_text(encoding="utf-8"))
+                try:
+                    out.append(_send(self.pl, pending))
+                except MomoError as e:
+                    answer = e.detail.get("pim") or {}
+                    if not (answer.get("contract_code") or answer.get("code") == "conflict"):
+                        raise
+                    # superseded meanwhile: record the refusal, keep going
+                    T._write_json(pf.parent / "ack.json", {"refused": e.code, "message": e.message})
+                    out.append({"attempt": pending["attempt"], "refused": e.code})
+        return out
+
+    def run_loop(self, max_steps: int = 500) -> dict:
+        self.acquire()
+        try:
+            if self.sessions:
+                for role in ROLES:
+                    self.sessions.ensure(role)
+            self.beat("settling")
+            settled = self.settle()
+            blocked = self.prepare()
+            if blocked:
+                self.release("blocked")
+                return {**blocked, "settled": settled}
+            for _ in range(max_steps):
+                act = self.step()
+                self.log.append(act)
+                if act["kind"] != "progress":
+                    break
+            out = self.summary(settled)
+            self.release(out["result"])
+            return out
+        except BaseException:
+            with contextlib.suppress(Exception):
+                self.release("error")
+            raise
+
+    def summary(self, settled: list | None = None) -> dict:
+        st = self.state()
+        done = all(o["closed"] for o in st.values())
+        ivs, refusals = self._decision_state(st)
+        result = (
+            "completed" if done else ("blocked-human" if ivs or refusals or self.paused else "in-progress")
+        )
+        return {
+            "result": result,
+            **({"reason": "gate-rejected", "rejected_gates": refusals} if refusals else {}),
+            "closed": sorted(a for a, o in st.items() if o["closed"]),
+            "open": sorted(a for a, o in st.items() if not o["closed"]),
+            "paused": dict(sorted(self.paused.items())),
+            "interventions": ivs,
+            "settled": settled or [],
+            "steps": len(self.log),
+        }
+
+    # -- verb entry points (the controller agent's bounded steps) -------------------------
+
+    def controller_step(self, max_steps: int = 500) -> dict:
+        """One decision for the controller agent: settle, prepare, progress automatic steps
+        (invocations, tool steps, gateways, hook evidence), then return the next decision
+        (``work-ready`` with ``dispatch`` or ``close``) or the run's state (``completed``,
+        ``blocked-human`` with the open requests, ``in-progress``)."""
+        self.acquire()
+        self.beat("step")
+        settled = self.settle()
+        blocked = self.prepare()
+        if blocked:
+            self.release("blocked-human")
+            return {**blocked, "settled": settled}
+        for _ in range(max_steps):
+            try:
+                act = self.step()
+            except Deferred as d:
+                self.beat("decided", **{k: v for k, v in d.decision.items() if k != "packet"})
+                return {"result": "work-ready", "decision": d.decision, "settled": settled}
+            self.log.append(act)
+            if act["kind"] != "progress":
+                break
+        out = self.summary(settled)
+        if out["result"] in ("completed", "blocked-human"):
+            self.release(out["result"])
+        else:
+            self.beat("idle")
+        return out
+
+    def dispatch(self, attempt: str | None) -> dict:
+        """Prompt the worker with one attempt's packet and accept its reply (idempotent: an
+        attempt already persisted is settled, a reply the worker already wrote is accepted
+        without prompting again)."""
+        attempt = _require_attempt(attempt)
+        self.acquire()
+        adir = self.run.path / "attempts" / attempt
+        packet = _read(adir / "packet.json")
+        if packet is None or packet.get("kind") != "agent":
+            raise MomoError("unknown-attempt", f"no agent packet for attempt {attempt}", attempt=attempt)
+        # Verbs from one prompt share a token. Exclude duplicate workers for this attempt,
+        # including after a takeover, until a previous dispatch has stopped writing its files.
+        with contextlib.ExitStack() as locks:
+            try:
+                locks.enter_context(_exclusive_lock(adir, blocking=False))
+            except BlockingIOError as exc:
+                raise MomoError("controller-busy", f"attempt {attempt} is being dispatched") from exc
+            return self._dispatch_packet(attempt, adir, packet)
+
+    def _dispatch_packet(self, attempt: str, adir: Path, packet: dict) -> dict:
+        self.beat("dispatch", attempt=attempt, owner=packet.get("owner"))
+        pending = _read(adir / "pending.json")
+        if pending is not None:
+            with self._lease_guard():
+                return {"result": "ok", "settled": True, **_send(self.pl, pending, owner=packet.get("owner"))}
+        reply = _read(adir / "result.json") if (adir / "result.json").is_file() else None
+        if reply is None:
+            alias = packet.get("owner")
+            if not isinstance(alias, str):
+                raise MomoError("unknown-attempt", f"attempt {attempt} has no plan owner")
+            st = self.state()
+            self._require_ready(alias, st)
+            reply = self._worker_reply(packet)
+        with self._lease_guard():
+            ack = accept_reply(self.pl, attempt, reply, packet.get("owner"))
+        self.beat("dispatched", attempt=attempt, owner=packet.get("owner"))
+        return {"result": "ok", "owner": packet.get("owner"), **ack}
+
+    def _worker_reply(self, packet: dict) -> Any:
+        if self.worker is None:
+            raise MomoError("usage", "dispatch needs a worker")
+        self.beat()  # Refresh and fence immediately before handing off to the worker.
+        with self._keepalive():
+            return self.worker(packet)
+
+    def _deliver(self, attempt: str, packet: dict, owner: str | None) -> None:
+        reply = self._worker_reply(packet)
+        with self._lease_guard():
+            accept_reply(self.pl, attempt, reply, owner)
+
+    def close_owner(self, alias: str) -> dict:
+        """The guarded close requested by the controller agent: only an owner whose work and
+        children are finished, every sealed hook succeeded and every close gate approved;
+        pim's own guard has the last word (``close-guarded``)."""
+        self.acquire()
+        st = self.state()
+        if alias not in st:
+            raise MomoError("owner-missing", f"no plan node {alias!r} in the executing mount")
+        o = st[alias]
+        if o["closed"]:
+            return {"result": "ok", "owner": alias, "closed": True, "existing": True}
+        self._require_ready(alias, st)
+        if o["open_children"]:
+            raise MomoError("owner-not-finished", f"{alias} has open children {o['open_children']}")
+        if not o["children"] and "decision-gate" not in o["props"]:
+            inv = self._latest_work(alias, o)
+            if inv is None or not inv["run_state"].get("success"):
+                raise MomoError("owner-not-finished", f"{alias}'s work has not succeeded")
+        with self._lease_guard():
+            allowed = self._gate(alias, o, {"close"}, self._active_gates())
+        if not allowed:
+            raise MomoError("decision-pending", self.paused[alias], owner=alias)
+        self.beat("close", owner=alias)
+        with self._lease_guard():
+            self.pol.close(alias)
+        return {"result": "ok", "owner": alias, "closed": True}
+
+    def step(self) -> dict:
+        """Progress one owner: leaves first (their work, hooks, close), then containers."""
+        st = self.state()
+        if all(o["closed"] for o in st.values()):
+            return {"kind": "completed"}
+        order = sorted(st, key=lambda a: (bool(st[a]["children"]), a))
+        gates = self._active_gates()
+        for alias in order:
+            o = st[alias]
+            if o["closed"] or not o["ready"] or alias in self.paused:
+                continue
+            if not self._start_allowed(alias, st, gates):
+                continue
+            if not o["children"] and "decision-gate" not in o["props"]:
+                act = self._leaf(alias, o)
+            elif not o["open_children"]:
+                act = self._finish(alias, o)
+            else:
+                continue
+            if act is not None:
+                return act
+        return {"kind": "idle"}
+
+    def _start_allowed(self, alias: str, st: dict, gates: list[dict]) -> bool:
+        """Check container start gates before their descendants' work can start."""
+        seen = set()
+
+        def allowed(owner: str) -> bool:
+            if owner in seen or st[owner]["closed"]:
+                return True
+            seen.add(owner)
+            for parent in st[owner]["parents"]:
+                if not allowed(parent):
+                    self.paused[owner] = self.paused[parent]
+                    return False
+            return self._gate(owner, st[owner], {"start", "plan"}, gates)
+
+        return allowed(alias)
+
+    def _require_ready(self, alias: str, st: dict) -> None:
+        if alias not in st or not st[alias]["ready"] or st[alias]["closed"]:
+            raise MomoError("owner-not-ready", f"{alias}: owner is not ready", owner=alias)
+        if not self._start_allowed(alias, st, self._active_gates(require_seal=True)):
+            raise MomoError("decision-pending", self.paused[alias], owner=alias)
+
+    def _gate(self, alias: str, o: dict, points: set[str], gates: list[dict]) -> bool:
+        """Persist the request before waiting and reuse its decision on resume."""
+        for g in gates:
+            if g["owner"] != alias or g["at"] not in points:
+                continue
+            at = g["at"]
+            mount = self.pol.exec_mount()
+            key = self._gate_key(g, o["generation"], mount["name"])
+            iv = self.pl.raise_request(
+                key,
+                hook=GATE_HOOK,
+                generation=o["generation"],
+                reason=g["question"],
+                subject=mount["digest"],
+                options=g["options"],
+                title=f"Decision: {g['gate']} at {at} of {alias}",
+                owner=alias,
+                gate=g["gate"],
+                at=at,
+            )
+            if iv["status"] == "open":
+                self.paused[alias] = f"waiting for decision {iv['request_id']}"
+                return False
+            if iv.get("action") != self._approval(g):
+                self.paused[alias] = f"decision {iv['request_id']} answered {iv.get('action')}"
+                return False
+        return True
+
+    def _exhausted(self, alias: str, what: str, inv: dict, outcome: dict) -> bool:
+        """An exhausted or excepted run pauses its owner behind a persisted request; ``retry``
+        starts the next invocation attempt. Returns True when a retry may proceed now."""
+        attempt = int(inv["binding"]["attempt"])
+        iv = self.pl.raise_request(
+            f"exhausted:{alias}:{what}:{inv['run']}",
+            hook=EXHAUSTED_HOOK,
+            generation=attempt,
+            reason=f"{what} run ended {outcome['outcome']}: {outcome.get('reason') or ''}".strip(),
+            subject=self.pol.exec_mount()["digest"],
+            options=["retry", "stop"],
+            title=f"{what} of {alias} ended {outcome['outcome']}",
+            owner=alias,
+            run=inv["run"],
+            what=what,
+        )
+        if iv["status"] == "open":
+            self.paused[alias] = f"{what} {outcome['outcome']}; waiting for {iv['request_id']}"
+            return False
+        if iv.get("action") == "stop":
+            self.paused[alias] = f"{what} stopped by {iv.get('answered_by')}"
+            return False
+        return True
+
+    def _work_invocation(self, alias: str, o: dict, retry_of: int | None = None) -> dict:
+        pid = o["props"].get("process") or WORK_PROCESS
+        entry = self.pl.manifest["processes"].get(pid)
+        if entry is None:
+            raise MomoError("process-not-pinned", f"{alias}: process {pid!r} is not pinned in this run")
+        h = self.pl._h(entry["namespace"])
+        kw: dict[str, Any] = dict(
+            owner=o["id"],
+            owner_namespace=self.pol.plan_ns,
+            hook=WORK_HOOK,
+            plan=self.pol.exec_mount()["name"],
+            generation=o["generation"],
+            params=o["props"].get("params") or {},
+            digest=entry["mount_sha256"],
+            by=CONTROLLER,
+        )
+        if retry_of is not None:
+            kw.update(retry=True, expect_attempt=retry_of + 1)
+        return self.pl._call("invoke", h.invoke, _process_key(self.pl, pid), **kw)
+
+    def _latest_work(self, alias: str, o: dict) -> dict | None:
+        pid = o["props"].get("process") or WORK_PROCESS
+        h = self.pl._h(self.pl._ns(pid))
+        invs = self.pl._call("invocations", h.invocations, o["id"], owner_namespace=self.pol.plan_ns)
+        mine = [
+            i
+            for i in invs["invocations"]
+            if i["binding"]["hook"] == WORK_HOOK
+            and int(i["binding"].get("generation") or 1) == o["generation"]
+        ]
+        return max(mine, key=lambda i: int(i["binding"]["attempt"])) if mine else None
+
+    def _leaf(self, alias: str, o: dict) -> dict | None:
+        inv = self._latest_work(alias, o)
+        if inv is None:
+            self.beat("invoke", owner=alias)
+            inv = self._work_invocation(alias, o)
+        pid = o["props"].get("process") or WORK_PROCESS
+        pr = T.ProcRun(pid, inv["run"], self.pl._ns(pid))
+        outcome = self.pl._call("run-outcome", self.pl._h(pr.namespace).run_outcome, pr.run)
+        if not outcome.get("terminal"):
+            self.beat("work", owner=alias, run=pr.run)
+            issue = {
+                k: o["props"].get(k) for k in ("title", "description", "acceptance") if o["props"].get(k)
+            }
+            Driver(self.pl, self.workspace, self.worker, alias, deliver=self._deliver).drive(
+                pr,
+                params=lambda show: o["props"].get("params") or {},
+                extra={"owner": alias, "issue": {"alias": alias, **issue}},
+            )
+            return {"kind": "progress", "owner": alias, "action": "work", "run": pr.run}
+        if not outcome.get("success"):
+            if self._exhausted(alias, WORK_HOOK, inv, outcome):
+                self._work_invocation(alias, o, retry_of=int(inv["binding"]["attempt"]))
+                return {"kind": "progress", "owner": alias, "action": "retry"}
+            return {"kind": "progress", "owner": alias, "action": "paused", "reason": self.paused[alias]}
+        return self._finish(alias, o)
+
+    def _finish(self, alias: str, o: dict) -> dict | None:
+        """The owner's work and children are done: sealed hooks, then the guarded close."""
+        for s in self.pol.sealed_hooks(alias):
+            inv = self.pol.hook_invocation(s)
+            if inv is None or (inv["run_state"].get("terminal") and not inv["run_state"].get("success")):
+                if inv is not None and not self._exhausted(alias, s["hook"], inv, inv["run_state"]):
+                    return {
+                        "kind": "progress",
+                        "owner": alias,
+                        "action": "paused",
+                        "reason": self.paused[alias],
+                    }
+                self.beat("hook", owner=alias, hook=s["hook"])
+                s, inv = self.pol.invoke_hook(alias, s["hook"])
+            if inv["run_state"].get("success"):
+                self.pol.finish_hook(s, inv)  # publish (idempotent) and reference the evidence
+                continue
+            pr = T.ProcRun(s["process"], inv["run"], self.pl._ns(s["process"]))
+            self.beat("hook", owner=alias, hook=s["hook"], run=pr.run)
+            Driver(self.pl, self.workspace, self.worker, alias, deliver=self._deliver).drive(
+                pr,
+                params=lambda show, s=s: self.pol.hook_params(s, show),
+                extra={"owner": alias, "hook": s["hook"], "params": {"run": s["params"], "task": {}}},
+                agent_actor="hook-agent",
+            )
+            res = self.pol.finish_hook(s, inv)
+            return {
+                "kind": "progress",
+                "owner": alias,
+                "action": "hook",
+                "hook": s["hook"],
+                "outcome": res["outcome"],
+            }
+        if not self._gate(alias, o, {"close"}, self._active_gates()):
+            return {"kind": "progress", "owner": alias, "action": "paused", "reason": self.paused[alias]}
+        if self.worker is None:  # the controller agent requests the guarded close (`graph close`)
+            raise Deferred({"action": "close", "owner": alias})
+        self.beat("close", owner=alias)
+        try:
+            self.pol.close(alias)
+        except MomoError as e:
+            if e.code != "close-guarded":
+                raise
+            self.paused[alias] = e.message
+            return {"kind": "progress", "owner": alias, "action": "paused", "reason": e.message}
+        return {"kind": "progress", "owner": alias, "action": "closed"}
+
+    # -- audit -------------------------------------------------------------------------
+
+    def attempts(self) -> list[dict]:
+        """Every attempt of every process run invoked for the executing mount's owners, read from
+        pim (work and hook runs, all invocation attempts)."""
+        runs: dict[str, tuple[str, dict]] = {}
+        procs = self.pl.manifest["processes"]
+        for alias, oid in self.pol._owner_ids().items():
+            for pid, entry in procs.items():
+                if pid in (P.VALIDATION, P.RESEARCH, P.EXPERIMENT):
+                    continue
+                h = self.pl._h(entry["namespace"])
+                for i in self.pl._call("invocations", h.invocations, oid, owner_namespace=self.pol.plan_ns)[
+                    "invocations"
+                ]:
+                    runs.setdefault(i["run"], (alias, i))
+        out = []
+        d = self.pl._disp(P.MOMOTRON)
+        for run, (alias, i) in runs.items():
+            pid = i["binding"]["definition"]["mount"]
+            pr = T.ProcRun(pid, run, procs[pid]["namespace"])
+            for occ in d.show(pr)["occurrences"]:
+                for a in occ.get("attempts") or []:
+                    out.append(
+                        {
+                            "owner": alias,
+                            "hook": i["binding"]["hook"],
+                            "invocation_attempt": i["binding"]["attempt"],
+                            "run": run,
+                            "element": occ["element"],
+                            "occurrence_kind": occ.get("kind"),
+                            **a,
+                        }
+                    )
+        return out
+
+
+def _process_key(pl: P.Planner, pid: str) -> str:
+    h = pl._h(pl._ns(pid))
+    for n in pl._call("node-list", h.node_list)["nodes"]:
+        if n.get("kind") == "process" and any(
+            lb.startswith(f"pim-mount:{pid}@") for lb in n.get("labels", [])
+        ):
+            return next(lb.split(":", 1)[1] for lb in n["labels"] if lb.startswith("pim-alias:"))
+    raise MomoError("process-not-pinned", f"mount {pid!r} holds no process node")
+
+
+def _alive(pid: int | None) -> bool:
+    if not pid:
+        return False
+    try:
+        os.kill(int(pid), 0)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+# ---------------------------------------------------------------------- the launcher
+
+
+ENTRY = Path(__file__).resolve().parents[1] / "momotron.py"
+
+
+def _controller_doc(run: G.Run) -> dict:
+    return _read(run.path / CONTROLLER_FILE) or {"schema": CONTROLLER_SCHEMA, "token": 0}
+
+
+def _write_controller_doc(run: G.Run, doc: dict) -> None:
+    """Replace the controller document while holding the run's controller lock."""
+    L.atomic_write(run.path / CONTROLLER_FILE, (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode())
+
+
+def active_prompt(run: G.Run) -> dict | None:
+    """The controller prompt that is still running (its acpx process is alive), if any."""
+    with _controller_lock(run):
+        return _active_prompt(_controller_doc(run))
+
+
+def _active_prompt(doc: dict) -> dict | None:
+    p = doc.get("prompt")
+    return (
+        p
+        if p and p.get("exit") is None and _alive(p.get("pid")) and p.get("host") == platform.node()
+        else None
+    )
+
+
+def state_digest(pl: P.Planner) -> str:
+    view = observe(pl)
+    return hashlib.sha256(
+        T.canonical(
+            {"graph": view["graph"], "interventions": [i["request_id"] for i in view["interventions"]]}
+        )
+    ).hexdigest()
+
+
+def controller_packet(pl: P.Planner, sessions: Sessions, workspace: Path, prompt_id: str) -> dict:
+    """The attempt-scoped controller packet: the run, the pinned role and the only verbs the
+    controller may use to change the graph (argv templates; ``{attempt}``/``{owner}`` filled in)."""
+    run = pl.run
+    base = [
+        os.environ.get("MOMOTRON_PYTHON") or sys.executable,
+        str(ENTRY),
+        "graph",
+    ]
+    tail = [str(run.plan.path), "--run", run.run_id, "--project", str(run.plan.path.parents[2])]
+    ws = ["--workspace", str(workspace), "--acpx-agent", sessions.agent]
+    if sessions.model:
+        ws += ["--model", sessions.model]
+    disp = pl._disp(P.MOMOTRON)
+    return {
+        "schema": CONTROLLER_PACKET_SCHEMA,
+        "kind": "controller",
+        "prompt_id": prompt_id,
+        "plan": run.plan.name,
+        "run_id": run.run_id,
+        "plan_dir": str(run.plan.path),
+        "run_dir": f"runs/{run.run_id}",
+        "store": run.meta["store"]["dsn"],
+        "heartbeat": f"runs/{run.run_id}/{CONTROLLER_FILE}",
+        "workspace": str(workspace),
+        "sessions": {r: sessions.name(r) for r in ROLES},
+        "state_sha256": state_digest(pl),
+        "role": disp._role(CONTROLLER_PROCESS, CONTROLLER_ROLE),
+        "verbs": {
+            "step": [*base, "controller-step", *tail, *ws],
+            "dispatch": [*base, "dispatch", *tail, *ws, "--attempt", "{attempt}"],
+            "close": [*base, "close", *tail, *ws, "--owner", "{owner}"],
+            "observe": [*base, "observe", *tail],
+        },
+        "allowed_verbs": ["controller-step", "dispatch", "close", "observe"],
+    }
+
+
+def launch_controller(
+    pl: P.Planner, sessions: Sessions, workspace: Path, *, timeout: int = 1800, wait: bool = False
+) -> dict:
+    """Prompt the run's controller session with a fresh controller packet. Returns a receipt at
+    once (session names and acpx ids, prompt id, pid, heartbeat file); ``wait`` also waits for
+    the controller's turn to end and reports the run's state. Never runs the decision loop."""
+    run = pl.run
+    with _controller_lock(run):
+        proc, receipt, pdir = _launch_prompt(pl, sessions, workspace, timeout)
+    if not wait:
+        return {"result": "ok", "action": "launched", "receipt": receipt}
+    rc = proc.wait(timeout=timeout + 120)
+    receipt.update(exit=rc, ended_at=_now())
+    T._write_json(pdir / "receipt.json", receipt)
+    with _controller_lock(run):
+        doc = _controller_doc(run)
+        if (doc.get("prompt") or {}).get("prompt_id") == receipt["prompt_id"]:
+            doc["prompt"] = receipt
+            _write_controller_doc(run, doc)
+    view = observe(pl)
+    done = all(g["closed"] for g in view["graph"].values())
+    result = (
+        "completed"
+        if done
+        else "blocked-human"
+        if view["result"] == "blocked-human"
+        else "failed"
+        if rc
+        else "in-progress"
+    )
+    return {
+        "result": result,
+        "action": "waited",
+        "receipt": receipt,
+        "observe": view,
+        **(
+            {"reason": view["reason"], "rejected_gates": view["rejected_gates"]}
+            if "rejected_gates" in view
+            else {}
+        ),
+    }
+
+
+def _launch_prompt(
+    pl: P.Planner, sessions: Sessions, workspace: Path, timeout: int
+) -> tuple[subprocess.Popen, dict, Path]:
+    """Launch and register one prompt while the caller holds the controller lock."""
+    run = pl.run
+    doc = _controller_doc(run)
+    busy = _active_prompt(doc)
+    if busy:
+        raise MomoError(
+            "controller-busy",
+            f"controller prompt {busy['prompt_id']} (pid {busy['pid']}) is still running",
+            **busy,
+        )
+    recs = {r: sessions.ensure(r) for r in ROLES}
+    n = len(doc.get("prompts") or []) + 1
+    prompt_id = f"prompt-{n:03d}"
+    pdir = run.path / "controller" / prompt_id
+    pdir.mkdir(parents=True, exist_ok=True)
+    packet = controller_packet(pl, sessions, Path(workspace).resolve(), prompt_id)
+    T._write_json(pdir / "packet.json", packet)
+    prompt = pdir / "prompt.md"
+    prompt.write_text(
+        "You are the controller session of a Momotron graph run.\n"
+        f"Read the controller packet at: {pdir / 'packet.json'}\n"
+        "Follow the role instructions in it (`role.text`) and change the graph only through its `verbs`.\n",
+        encoding="utf-8",
+    )
+    proc = sessions.launch(CONTROLLER, prompt, timeout, pdir / "acpx.log", parent="execute")
+    receipt = {
+        "prompt_id": prompt_id,
+        "pid": proc.pid,
+        "host": platform.node(),
+        "started_at": _now(),
+        "packet": str(pdir / "packet.json"),
+        "log": str(pdir / "acpx.log"),
+        "heartbeat_file": str(run.path / CONTROLLER_FILE),
+        "sessions": {
+            r: {
+                "name": rec["session_name"],
+                "acpx_record_id": rec["native"].get("acpx_record_id"),
+                "acp_session_id": rec["native"].get("acp_session_id"),
+                "agent_session_id": rec["native"].get("agent_session_id"),
+            }
+            for r, rec in recs.items()
+        },
+        "exit": None,
+    }
+    T._write_json(pdir / "receipt.json", receipt)
+    doc.update(prompt=receipt, prompts=[*(doc.get("prompts") or []), prompt_id], sessions=packet["sessions"])
+    _write_controller_doc(run, doc)
+    return proc, receipt, pdir
+
+
+def finish_prompt(run: G.Run) -> None:
+    """Record the exit of a controller prompt whose process has ended (best effort)."""
+    with _controller_lock(run):
+        doc = _controller_doc(run)
+        p = doc.get("prompt")
+        if p and p.get("exit") is None and p.get("host") == platform.node() and not _alive(p.get("pid")):
+            p["exit"] = "ended"
+            _write_controller_doc(run, doc)
+
+
+# ------------------------------------------------------------------------- observer
+
+
+def observe(pl: P.Planner, now: float | None = None) -> dict:
+    """The foreground observer's view (read-only): controller heartbeat and health, graph state,
+    outstanding intervention requests and the recorded sessions."""
+    run = pl.run
+    now = time.time() if now is None else now
+    ctl = _read(run.path / CONTROLLER_FILE) or {}
+    beat = ctl.get("heartbeat")
+    lease = ctl.get("lease")
+    prompt = ctl.get("prompt") or {}
+    live = bool(prompt) and prompt.get("exit") is None and _alive(prompt.get("pid"))
+    if beat is None:
+        health = "unknown" if not live else "healthy"
+    elif lease is None and not live:
+        health = "stopped"
+    elif not live and (
+        (lease or {}).get("expires", 0) <= now
+        or not ((lease or {}).get("host") != platform.node() or _alive((lease or {}).get("pid")))
+    ):
+        health = "lost"
+    elif now - beat <= 300.0:
+        health = "healthy"
+    elif now - beat <= 900.0:
+        health = "quiet"
+    else:
+        health = "stalled"
+    # state: a controller prompt is running, or nothing drives the run (stopped / lost)
+    state = "running" if live else ("lost" if health == "lost" else "stopped")
+    c = Controller(pl, run.path, lambda p: None)
+    st = c.state()
+    sessions = {r: _read(run.path / "sessions" / f"{r}.json") for r in ROLES}
+    ivs, refusals = c._decision_state(st)
+    return {
+        "result": "blocked-human" if ivs or refusals else "ok",
+        **({"reason": "gate-rejected", "rejected_gates": refusals} if refusals else {}),
+        "controller": {
+            "health": health,
+            "state": state,
+            "prompt": {k: prompt.get(k) for k in ("prompt_id", "pid", "started_at", "exit")}
+            if prompt
+            else None,
+            "lease": lease,
+            "owner": (lease or {}).get("owner"),
+            "token": ctl.get("token"),
+            "phase": ctl.get("phase"),
+            "current": ctl.get("current"),
+            "heartbeat_at": ctl.get("heartbeat_at"),
+            "age_seconds": None if beat is None else round(now - beat, 1),
+            "restarts": ctl.get("restarts", 0),
+        },
+        "mount": c.pol.exec_mount().get("name"),
+        "graph": {
+            a: {
+                "kind": o["kind"],
+                "closed": o["closed"],
+                "ready": o["ready"],
+                "open_children": o["open_children"],
+            }
+            for a, o in sorted(st.items())
+        },
+        "interventions": ivs,
+        "sessions": {r: (s or {}).get("session_name") for r, s in sessions.items()},
+        "hint": "answer with `momotron graph answer <plan> --request R --generation G --choice C --actor NAME`"
+        if ivs
+        else None,
+    }

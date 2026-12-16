@@ -1,0 +1,60 @@
+{
+ "attempt": "f133832de34c4330908cf3dc375bcf267063822b7d195c6471c1b23f5fb3a958",
+ "element": "plan-validation#round/review",
+ "kind": "complete",
+ "occurrence": "32ff9d0d08736de9002e039b5a48ce16f89668754e777ff6e5a76641f24eaf5c",
+ "reason": null,
+ "result_sha256": "643865d0adfd3198a4311d61ccd96adf3f8a700d8619fddb8fc733f5155e3122",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "drift",
+     "text": "Publish has no workspace unless --workspace is given (verbs_graph.py:267 passes None; graph_record.py:259), and _snapshot_workspace then marks every entry copied: null. The criterion 'compares the workspace file' does not cover this case: a literal implementation reports every declared path as drift with observed_sha256 null, and --refuse-drift always refuses. Decide and test one behaviour: take the workspace from each attempt's packet.json, default to the project root as execute does (verbs_graph.py:274), or return drift: null and make --refuse-drift without a workspace a usage error."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "drift",
+     "text": "'Last accepted attempt' needs a stated ordering source. Attempt ids are sha256 hex, and _snapshot_workspace iterates sorted(glob('*/pending.json')) (graph_record.py:274), which is id order, not time order. pending.json persisted_at has one-second resolution (graph_execute.py:97) and exists before pim acknowledges. Order by the journal or ack.json (acked_at, with a tie-break), count only acknowledged complete results, and make the two-attempt test cover both id orders so it cannot pass by chance."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "drift",
+     "text": "Publish has two more return paths the criteria do not mention: result.edn already present (graph_record.py:335, returns existing: true) and a resumed publish after the terminal record, where the index must not change (graph_record.py:356-361, index-changed). State that both return the drift list stored in the index and do not recompute it, and whether --refuse-drift applies once the terminal record exists. Recomputing on resume can disagree with the recorded list."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "format",
+     "text": "accept_reply recomputes _outcome on every repeated reply (graph_execute.py:458), so a replay would rerun the formatter on workspace files that a later attempt may be editing, and a failure reason that quotes formatter output must be byte-identical on replay or the reply becomes a probe that pim refuses. Safer: skip formatting when pending.json already exists for the attempt (the files were formatted before it was written), and build the failure reason from stable text only (entry, exit status, first lines with no timings or absolute temp paths)."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "format",
+     "text": "The repository's format entry should name the same ruff the suite checks with. tests/test_cli.py:111 runs 'uv run ruff' (uv.lock:317 pins 0.17.5); 'ruff' on this machine's PATH is 0.17.7. A bare ruff argv formats accepted artifacts with a version the format check does not use, and is formatter-unavailable where ruff is not on PATH. Use ['uv','run','ruff','format','--force-exclude'] and give the timeout a stated default that allows a first uv sync."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "plan",
+     "text": "The issue's observed file was a declared artifact under .momotron/ (edn-run-stores index.json lists .momotron/plans/edn-run-stores/runs/20261211-01/evidence/release-verify.py). Under this plan such files are never formatted, so they are still accepted unformatted and an editor formatter can still rewrite them after publish; only graph verify detects it. The plan says so, and it replaces the issue's request 1 (a tool step in plan-task) with formatting in the acceptance path. Both are deliberate departures from #18 as filed; the operator should confirm them before the issue is closed."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "docs",
+     "text": "tests/test_coverage.py:41-42 requires the req markers of every tests/test_*.py to equal the rows of docs/requirements-matrix.md and the Requirements lines of docs/architecture.md. Tests added by format and drift in a new module or under a new REQ id make that test fail until docs runs, and only docs requires the suite to pass. Either add the tests to modules already listed for their REQ id, or update the matrix and architecture lines in the issue that adds the tests."
+    }
+   ],
+   "verdict": "accept"
+  },
+  "status": "succeeded",
+  "summary": "Dependencies are a linear acyclic chain (suite, format, drift, docs) and the four issues cover the objective; the code and ruff claims I checked hold at 70fefd1. No blocking finding; seven notes for the executor, mostly unspecified cases in the drift report and the replay path."
+ }
+}
