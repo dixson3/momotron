@@ -248,6 +248,274 @@ def test_publish_refuses_unfinished_runs_live_controllers_and_a_moved_head(
     assert not (pl.run.path / R.RESULT_FILE).exists()
 
 
+# ------------------------------------------------------------ what the artifact index lists
+
+
+def _publish(pl, workspace, **kw) -> dict:
+    return R.Recorder(pl, workspace).publish(**kw)
+
+
+def _index_doc(pl) -> dict:
+    return json.loads((pl.run.path / R.INDEX_REL).read_text())
+
+
+def _listed(pl) -> set[str]:
+    return {f["dsn"].removeprefix("file:") for f in _index_doc(pl)["files"]}
+
+
+def _walk(run_dir: Path) -> set[str]:
+    """Every file of a run directory that publish indexed before the exclusion rules existed."""
+    return {
+        f.relative_to(run_dir).as_posix()
+        for f in run_dir.rglob("*")
+        if f.is_file()
+        and f.relative_to(run_dir).parts[0] not in R.EXCLUDE_TOP
+        and f.relative_to(run_dir).as_posix() != R.INDEX_REL
+    }
+
+
+def _clone(pl, tmp_path, leave_out: set[str]) -> Path:
+    """The plan directory as a clone would hold it: no store and none of ``leave_out``."""
+    run_rel = pl.run.path.relative_to(pl.run.plan.path)
+    dest = tmp_path / "clone" / pl.run.plan.name
+
+    def ignore(d, names):
+        base = Path(d)
+        if not base.is_relative_to(pl.run.path):
+            return []
+        return [
+            n
+            for n in names
+            if (base == pl.run.path and n == "store")
+            or (base / n).relative_to(pl.run.path).as_posix() in leave_out
+        ]
+
+    shutil.copytree(pl.run.plan.path, dest, ignore=ignore)
+    return dest / run_rel
+
+
+@pytest.fixture
+def git_project(monkeypatch):
+    """Make a scratch project a Git repository, isolated from user and system configuration."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        monkeypatch.delenv(name, raising=False)
+
+    def init(project: Path, ignore: str) -> None:
+        subprocess.run(["git", "init", "-q", str(project)], check=True, capture_output=True)
+        (project / ".gitignore").write_text(ignore)
+
+    return init
+
+
+def _git_add(project: Path, *paths: Path) -> None:
+    subprocess.run(
+        ["git", "-C", str(project), "add", "-f", "--", *map(str, paths)], check=True, capture_output=True
+    )
+
+
+def test_a_clean_run_publishes_every_file_and_excludes_nothing(setup, workspace, tmp_path):
+    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
+    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
+    before = _walk(pl.run.path)
+    out = _publish(pl, workspace)
+    idx = _index_doc(pl)
+    assert idx["schema"] == "momotron-artifact-index/1"
+    assert idx["excluded"] == [] and out["excluded"] == {}
+    # no Git work tree around a scratch project: only the first two rules apply
+    assert idx["exclusion"] == {"rules": ["cache", "unpinned-input"], "git": "not-a-work-tree"}
+    assert out["exclusion"] == idx["exclusion"]
+    # the same files as before the rules existed, plus the snapshot copies publish made
+    listed = _listed(pl)
+    assert before <= listed and all(k.startswith("artifacts/workspace/") for k in listed - before)
+    inputs = {k for k in listed if k.startswith("inputs/")}
+    assert {
+        "inputs/manifest.json",
+        "inputs/plan.edn",
+        "inputs/planning.edn",
+        "inputs/tools/registry.json",
+    } <= inputs
+    assert any(k.startswith("inputs/tools/scripts/") for k in inputs)
+    assert any(k.startswith("inputs/processes/plan-task/") for k in inputs)
+    assert inputs == {k for k in _walk(pl.run.path) if k.startswith("inputs/")}  # every pinned input
+
+
+def test_cache_and_unpinned_files_are_left_out_and_a_clone_without_them_verifies(setup, workspace, tmp_path):
+    pl = setup(pol=policy(DOCS_MAY))
+
+    def worker(packet):
+        reply: dict[str, Any] = Worker()(packet)
+        if packet["owner"] == "t1" and not packet.get("hook"):
+            # a declared artifact whose path has a cache component is named by the record
+            ws = Path(packet["workspace"])
+            (ws / ".lsp").mkdir(exist_ok=True)
+            (ws / ".lsp" / "settings.json").write_text("{}\n")
+            reply["outputs"]["artifacts"].append(".lsp/settings.json")
+        return reply
+
+    assert X.Controller(pl, workspace, worker).run_loop()["result"] == "completed"
+    run = pl.run.path
+    attempt = next(p.name for p in (run / "attempts").iterdir() if p.is_dir())
+    stray = {
+        "inputs/.clj-kondo/.cache/v1/lock": "cache",
+        "inputs/revisions/.lsp/.cache/db.transit.json": "cache",
+        ".lsp/.cache/db.transit.json": "cache",
+        ".DS_Store": "cache",
+        ".intervention-answer.lock": "cache",
+        f"attempts/{attempt}/.result.json.x1y2z3.tmp": "cache",
+        f"attempts/{attempt}/__pycache__/m.cpython-314.pyc": "cache",
+        "inputs/notes.txt": "unpinned-input",
+        "inputs/revisions/draft.edn": "unpinned-input",
+        "inputs/processes/plan-task/extra.md": "unpinned-input",
+    }
+    for rel in stray:
+        (run / rel).parent.mkdir(parents=True, exist_ok=True)
+        (run / rel).write_text("x")
+    revision = f"inputs/revisions/{'ab' * 32}.edn"  # a mounted revision is a record file
+    (run / revision).write_text("(pim {})\n")
+    out = _publish(pl, workspace)
+    idx = _index_doc(pl)
+    assert {e["path"]: e["rule"] for e in idx["excluded"]} == stray
+    assert idx["excluded"] == sorted(idx["excluded"], key=lambda e: e["path"])
+    assert out["excluded"] == {"cache": 7, "unpinned-input": 3}
+    listed = _listed(pl)
+    assert not listed & set(stray) and revision in listed
+    assert "artifacts/workspace/.lsp/settings.json" in listed  # a named file is never cache
+    moved = _clone(pl, tmp_path, set(stray))
+    assert not any((moved / rel).exists() for rel in stray)
+    assert R.verify(moved, offline_pim=pl.pim)["problems"] == []
+    seen = R.inspect(moved, pl.pim)
+    assert seen["result"] == "ok" and seen["problems"] == [], seen
+
+
+def test_git_ignored_files_are_left_out_and_an_ignored_record_file_is_refused(
+    setup, workspace, tmp_path, git_project
+):
+    pl = setup(pol=policy(DOCS_MAY))
+
+    def worker(packet):
+        reply: dict[str, Any] = Worker()(packet)
+        if packet["owner"] == "t1" and not packet.get("hook"):
+            ws = Path(packet["workspace"])
+            (ws / "build").mkdir(exist_ok=True)
+            (ws / "build" / "out.txt").write_text("built\n")
+            reply["outputs"]["artifacts"].append("build/out.txt")
+        return reply
+
+    assert X.Controller(pl, workspace, worker).run_loop()["result"] == "completed"
+    run, project = pl.run.path, pl.run.plan.path.parents[2]
+    git_project(project, "*.scratch\n!keep.scratch\n**/attempts/*/result.json\nbuild/\n")
+    (run / "evidence").mkdir()
+    for name in ("a.scratch", "keep.scratch", "tracked.scratch"):
+        (run / "evidence" / name).write_text(name)
+    _git_add(project, run / "evidence" / "tracked.scratch")
+
+    with pytest.raises(MomoError) as ei:
+        _publish(pl, workspace)
+    assert ei.value.code == "evidence-ignored"
+    refused = {f["path"]: f for f in ei.value.detail["files"]}
+    results = sorted(p.relative_to(run).as_posix() for p in run.glob("attempts/*/result.json"))
+    assert results and sorted(refused) == sorted([*results, "artifacts/workspace/build/out.txt"])
+    assert refused[results[0]]["pattern"] == "**/attempts/*/result.json"
+    assert refused[results[0]]["source"].endswith(".gitignore") and refused[results[0]]["line"] == 3
+    assert refused["artifacts/workspace/build/out.txt"]["pattern"] == "build/"  # a copy inherits the rule
+    assert "git add -f" in ei.value.message and "remove" not in ei.value.message.lower()
+    for name in (R.INDEX_REL, R.GRAPH_FILE, R.RESULT_FILE):
+        assert not (run / name).exists()
+    assert pl._nodes(R.RESULT_LABEL) == []
+
+    # the remedy: track the refused files; a tracked file is not reported as ignored
+    _git_add(project, *(run / k for k in refused))
+    out = _publish(pl, workspace)
+    idx = _index_doc(pl)
+    assert idx["exclusion"] == {"rules": ["cache", "unpinned-input", "git-ignored"], "git": "consulted"}
+    assert idx["excluded"] == [{"path": "evidence/a.scratch", "rule": "git-ignored"}]
+    assert out["excluded"] == {"git-ignored": 1}
+    listed = _listed(pl)
+    assert {"evidence/keep.scratch", "evidence/tracked.scratch", *refused} <= listed
+    assert "evidence/a.scratch" not in listed
+    moved = _clone(pl, tmp_path, {"evidence/a.scratch"})
+    assert R.verify(moved, offline_pim=pl.pim)["problems"] == []
+
+
+def test_an_ignore_rule_for_a_file_publish_writes_later_is_refused(setup, workspace, git_project):
+    pl = setup(pol=policy(DOCS_MAY))
+    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
+    git_project(pl.run.plan.path.parents[2], "graph.edn\n")
+    with pytest.raises(MomoError) as ei:
+        _publish(pl, workspace)
+    assert ei.value.code == "evidence-ignored"
+    assert [(f["path"], f["pattern"]) for f in ei.value.detail["files"]] == [("graph.edn", "graph.edn")]
+    assert not (pl.run.path / R.INDEX_REL).exists() and not (pl.run.path / R.GRAPH_FILE).exists()
+
+
+def test_a_project_that_ignores_its_runs_publishes_without_the_git_rule(
+    setup, workspace, tmp_path, git_project
+):
+    pl = setup(pol=policy(DOCS_MAY))
+    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
+    git_project(pl.run.plan.path.parents[2], ".momotron/plans/*/runs/\n")
+    out = _publish(pl, workspace)
+    idx = _index_doc(pl)
+    assert out["outcome"] == "completed"
+    assert idx["exclusion"] == {"rules": ["cache", "unpinned-input"], "git": "run-ignored"}
+    assert idx["excluded"] == []
+    listed = _listed(pl)
+    assert "run.json" in listed and "inputs/manifest.json" in listed
+    assert any(k.startswith("attempts/") for k in listed)
+    assert R.verify(_clone(pl, tmp_path, set()), offline_pim=pl.pim)["problems"] == []
+
+
+def test_a_git_failure_fails_the_publish_and_a_missing_git_does_not(setup, workspace, monkeypatch):
+    pl = setup(pol=policy(DOCS_MAY))
+    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
+    real = R._git
+
+    def dubious(cwd, *args, stdin=None):
+        return subprocess.CompletedProcess(
+            ["git", *args], 128, "", "fatal: detected dubious ownership in repository"
+        )
+
+    monkeypatch.setattr(R, "_git", dubious)
+    with pytest.raises(MomoError) as ei:
+        _publish(pl, workspace)
+    assert ei.value.code == "git-check-failed" and "dubious ownership" in ei.value.message
+    assert not (pl.run.path / R.INDEX_REL).exists() and not (pl.run.path / R.GRAPH_FILE).exists()
+
+    # inside a .git directory rev-parse succeeds and prints false: that is not a work tree
+    monkeypatch.setattr(
+        R, "_git", lambda cwd, *a, stdin=None: subprocess.CompletedProcess(["git"], 0, "false\n", "")
+    )
+    assert R.git_ignored(pl.run.path, ["run.json"]) == ("not-a-work-tree", set())
+    # no git executable: the first two rules apply and publish succeeds
+    monkeypatch.setattr(R, "_git", lambda cwd, *a, stdin=None: None)
+    assert _publish(pl, workspace)["outcome"] == "completed"
+    assert _index_doc(pl)["exclusion"] == {"rules": ["cache", "unpinned-input"], "git": "no-git"}
+    monkeypatch.setattr(R, "_git", real)
+    # variables that point git at another repository are not passed on
+    monkeypatch.setenv("GIT_DIR", str(pl.run.path / "elsewhere.git"))
+    assert R.git_ignored(pl.run.path, ["run.json"]) == ("not-a-work-tree", set())
+
+
+def test_a_resumed_publish_keeps_the_stored_index(setup, workspace, tmp_path, fake_acpx):
+    pl = setup(pol=policy(DOCS_MAY))
+    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
+    run = pl.run.path
+    code, out = _cli(
+        tmp_path, pl, fake_acpx, "publish", "--workspace", workspace, env={R.CRASH_ENV: "after-terminal"}
+    )
+    assert code == 71 and not (run / R.RESULT_FILE).exists(), out
+    stored = (run / R.INDEX_REL).read_bytes()
+    # files that appear after the terminal record are not re-evaluated: the index stands
+    (run / ".DS_Store").write_text("x")
+    (run / "inputs" / "late.txt").write_text("x")
+    code, out = _cli(tmp_path, pl, fake_acpx, "publish", "--workspace", workspace)
+    assert code == 0 and out["outcome"] == "completed", out
+    assert (run / R.INDEX_REL).read_bytes() == stored
+    assert out["excluded"] == {} and R.verify(run, offline_pim=pl.pim)["problems"] == []
+
+
 ROOT = Path(__file__).resolve().parents[1]
 
 

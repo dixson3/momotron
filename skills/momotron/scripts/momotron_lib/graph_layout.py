@@ -129,6 +129,10 @@ def _write_json(path: Path, doc: dict) -> None:
     L.atomic_write(path, (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode())
 
 
+# editor and interpreter caches in a process source directory are not pinned as inputs
+PIN_IGNORE = ("__pycache__", "*.pyc", ".clj-kondo", ".lsp", ".DS_Store")
+
+
 def _git(cwd: Path, *args: str) -> str | None:
     try:
         p = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, timeout=10)
@@ -939,7 +943,7 @@ def _pin_processes(plan_nodes: list[dict], inputs: Path, cfg, process_dirs: dict
             continue
         src = PB._process_source(pid, process_dirs, cfg)
         dest = inputs / "processes" / pid
-        shutil.copytree(src, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        shutil.copytree(src, dest, ignore=shutil.ignore_patterns(*PIN_IGNORE))
         info = PB.doc("validate", dest / "process.edn")
         if info.get("app") != "process":
             raise MomoError(
