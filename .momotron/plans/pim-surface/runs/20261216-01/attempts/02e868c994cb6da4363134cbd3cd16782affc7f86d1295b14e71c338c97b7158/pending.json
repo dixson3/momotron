@@ -1,0 +1,44 @@
+{
+ "attempt": "02e868c994cb6da4363134cbd3cd16782affc7f86d1295b14e71c338c97b7158",
+ "claimant": "worker",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "namespace": "plan-task",
+ "occurrence": "feb37bd3efdda0b56c71a68aeaee31206190312c258205693e948b0a1e21fd47",
+ "outputs": {
+  "artifacts": [
+   "docs/architecture.md",
+   "docs/graph-runtime.md",
+   "docs/how-momotron-works.html",
+   "docs/how-momotron-works.md",
+   "docs/pim-backend.md",
+   "docs/requirements-matrix.md",
+   "README.md",
+   "skills/momotron/SKILL.md"
+  ],
+  "summary": "Align the README, packaged skill, installation and runtime guides, ADR-012 and the test matrix with the supported PIM binding. Explain lock timing and contract-coded settlement. Keep the prior lock setting explanation in the PIM installation guide so the runtime guide can omit that variable while the operator instructions retain it. Rebuild the narrative HTML from the corrected compatibility section.\n\nCoverage passed (one test). Documentation link check passed (14 files, 61 links, no problems). Ruff lint passed. Slidetool reported a self-contained file with no issues and all six browser checks passed. The narrative source passed the mechanical READY check. The editorial voice check was skipped because the local VOICE.md and AUDIENCE.md guidance is unavailable. The full required suite runs after the controller closes this final issue."
+ },
+ "persisted_at": "2026-12-16T22:22:38+00:00",
+ "pid": "plan-task",
+ "process_run": "eb86da2937308ac6cd2444f3445e8096783c966069f80ef2094e6ee5ae5119ef",
+ "reason": null,
+ "result": {
+  "agent": {
+   "path": "processes/plan-task/agents/worker.md",
+   "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400"
+  },
+  "artifacts": {
+   "README.md": "e6964509e5942ab75ec1c10c5cad1a1a61d9d44e64cfc6a37965a6d003633d6d",
+   "docs/architecture.md": "3606ce557a3807545e381dcb49713803bbffbf63df5616bdd6b41865429877fe",
+   "docs/graph-runtime.md": "1c686d13b32a8648ab4e267d386135dc29a50e7f744fec717b842313cf37c737",
+   "docs/how-momotron-works.html": "a8c357440c8f135604e742d1a84d7ced4c79ad1586e58e3dfe47d048b783fa4e",
+   "docs/how-momotron-works.md": "e943aa156fa8143a68f2b78a1de073b11ca8a05561c480489927c77209424c50",
+   "docs/pim-backend.md": "c42e98b25f5f131212b96860058350366d1660c600c641eb6e007504801e1d6f",
+   "docs/requirements-matrix.md": "298cc977dcc6574f2b7028c5ab001976a6777c6fc6142f927bbeca7ff81a46c4",
+   "skills/momotron/SKILL.md": "b467c8eca210d8db4349cfb15bf66365adb0bc0b39dcecdd4b813b6a499e2620"
+  },
+  "summary": "Align the README, packaged skill, installation and runtime guides, ADR-012 and the test matrix with the supported PIM binding. Explain lock timing and contract-coded settlement. Keep the prior lock setting explanation in the PIM installation guide so the runtime guide can omit that variable while the operator instructions retain it. Rebuild the narrative HTML from the corrected compatibility section.\n\nCoverage passed (one test). Documentation link check passed (14 files, 61 links, no problems). Ruff lint passed. Slidetool reported a self-contained file with no issues and all six browser checks passed. The narrative source passed the mechanical READY check. The editorial voice check was skipped because the local VOICE.md and AUDIENCE.md guidance is unavailable. The full required suite runs after the controller closes this final issue."
+ },
+ "result_sha256": "9cd8071518abc6a2282496270903eb01af29c1b9bb39b756b6bfca28336b1d30",
+ "schema": "momotron-graph-pending/1"
+}

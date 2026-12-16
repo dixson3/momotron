@@ -112,6 +112,7 @@ class Planner:
                 namespace,
                 actor=MOMOTRON,
                 cwd=self.run.plan.path,
+                source=self.store,
             )
         return self._handles[namespace]
 
@@ -213,6 +214,7 @@ class Planner:
 
     # -- the foreground loop -----------------------------------------------------------
 
+    @PB.read_scope()
     def next(self) -> dict:
         """The next thing the foreground must do: a packet (``work-ready``), an intervention
         (``blocked-human``) or a terminal state (``completed``)."""
@@ -494,6 +496,7 @@ class Planner:
         T._write_json(d.attempt_dir(attempt) / "packet.json", packet)
         return packet
 
+    @PB.read_scope()
     def submit(self, attempt: str, result: Any) -> dict:
         """Record the foreground's result for an agent packet. A validation result for a digest
         that is no longer the latest revision is refused (``stale-subject``)."""
@@ -650,6 +653,7 @@ class Planner:
         L.atomic_write(self.run.path / rel, (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode())
         return rel
 
+    @PB.read_scope()
     def status(self) -> dict:
         revs = self.revisions() or [self.latest()]
         findings = self.findings()

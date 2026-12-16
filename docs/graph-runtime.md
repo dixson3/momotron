@@ -6,9 +6,9 @@ description: Graph runtime plan directories — issue-app plan EDN under .momotr
 # Graph runtime: plan directories and runs
 
 The **graph runtime** is the execution engine. The normal verbs route graph plans here, and
-`momotron graph …` exposes runtime operations directly. The installed PIM binding must advertise
-compatibility with `pim-plan-contract` v2 or v3 and meet the required capability versions. See
-[installed release](pim-backend.md#using-an-installed-pim-release-supported).
+`momotron graph …` exposes runtime operations directly. The installed PIM binding must support
+`pim-plan-contract` v3 and the required capability versions and binding features. See the
+[installation guide](pim-backend.md#using-an-installed-pim-release-supported).
 
 ## Plan selection
 
@@ -128,11 +128,10 @@ Momotron creates an EDN store with an inline log and never compresses it. `pim c
 the individual events, and a published run exports every command from genesis. `result.edn`
 records whether the export does (`graph.from_genesis`).
 
-**Gate.** `start` on an EDN backend, and every verb that opens an EDN run store, first require
-`backends.edn` as in the table. A binding without it is refused with
-`pim-capabilities-unsupported` before a store is created or opened; for a new run the message
-names `pim.store` `"ladybug"` as the alternative. A `pim-plan-contract` 2 binding still starts
-and opens Ladybug runs. `graph binding` reports the backends the binding supports under `stores`.
+**Gate.** Every verb that creates or opens an EDN run store first checks `backends.edn` as in the
+table. When the EDN backend is the only missing requirement, `pim-capabilities-unsupported`
+suggests `pim.store` set to `"ladybug"` for new runs. `graph binding` lists the supported
+backends under `stores`.
 
 **EDN store errors.** Three PIM errors describe the store, not the request. Momotron reports
 them under its own codes, for EDN runs only, from every verb.
@@ -143,10 +142,11 @@ them under its own codes, for EDN runs only, from every verb.
 | `store-defective` | PIM refuses to read the store file: a damaged line, a wrong digest, a broken chain (`wal_error`) | Momotron does not repair a store; `graph rerun` creates a new run |
 | `store-write-unknown` | PIM reported an I/O error from a call that writes | whether the command was written is unknown; run the verb again, which reads the store before it repeats anything |
 
-Only `store-busy` is retried. A repeated verb is safe after `store-write-unknown`: a submission
-replays by its attempt id, publish looks for its terminal result node before creating one, and a
-claim is found in the run before another is made. `settle` records a refusal only when PIM
-refused the submission; after any other error the submission stays pending.
+Only lock timeouts are retried. An EDN binding call gives PIM up to 10 seconds per attempt, capped by `MOMOTRON_STORE_BUSY_BUDGET_MS`. It retries only when another full wait fits in the remaining budget. With the default budget of 30 seconds, sustained lock contention typically returns after about 20 seconds. The error reports elapsed time for the whole call in `waited_ms` and the last PIM attempt's timing under `pim`. See [configuring EDN lock waits](pim-backend.md#lock-waits-on-edn-run-stores).
+
+A repeated verb is safe after `store-write-unknown`. A submission replays by its attempt ID, publish looks for its terminal result node before creating one, and a claim is found in the run before another is made.
+
+`settle` records `stale_attempt`, `unknown_attempt`, `result_conflict` and `not_running` as final refusals. For `result_digest_mismatch` and `output_contract_violation`, it records the refusal and submits a failure for that attempt before writing the acknowledgement. The task then follows its retry rule. If PIM refuses the failure with a contract code, the acknowledgement records both refusals. Other errors, including a conflict without a contract code, leave the submission pending. Inspect the error and use `graph rerun` to start a new run if needed.
 
 **Limits of EDN run stores.**
 
@@ -156,9 +156,17 @@ refused the submission; after any other error the submission stays pending.
   excludes it.
 - A copied store keeps its identity, the `:id` in the header of `store.edn`. `graph restore`
   creates a fork with a new identity.
-- Every PIM call reads the whole file. See [step cost](#step-cost-by-store-backend).
+- An EDN binding call without a read-session equivalent opens and reads the store file. See [step cost](#step-cost-by-store-backend).
 - Momotron `108364d` and earlier cannot open an EDN run (`dsn-unsupported`) and refuse a config
   that sets `pim.store`.
+
+## EDN read sessions
+
+A PIM read session loads one committed store view and answers reads across namespaces. Momotron uses one session at a time during a graph verb for node and reference queries, mounts, readiness, guards, rounds, invocations, `run show` and `run ready`. It derives the run outcome from `run show`. The same session serves those queries in layout, policy and provenance code.
+
+Momotron discards the session before a write, subprocess, worker call, acpx prompt or polling sleep, and when the verb returns. The next read captures a new view. Writes through another Momotron handle in the same process also invalidate the view for that store. Opening a session uses the same EDN store error handling and lock retry as other binding calls.
+
+`store_identity` and `invocation_caller` still read through the handle, as do graph export and writes. A fresh CLI process also opens the store before capturing its first session. The load counts include these calls when they occur. Ladybug continues to use per-call reads.
 
 ## Verbs
 
@@ -178,13 +186,13 @@ refused the submission; after any other error the submission stays pending.
 
 ## Start
 
-1. **Capability gate.** Read `pim.capabilities()` and require compatibility with `pim-plan-contract` v2 or v3
-   and `graph_mount@1`, `invoke@2`, `run_outcomes@1`, `attempt_identity@1`, `guarded_close@2`,
-   `repeat_rounds@1`, `export_restore@1`, `offline_inspection@1` (a higher capability version
-   satisfies a lower requirement). Otherwise fail with `pim-capabilities-unsupported`, listing
-   each missing or too-old capability, the required and observed versions and the observed
-   `manifest_sha256`. A run on the EDN backend also requires `backends.edn` (see
-   [Run store backends](#run-store-backends)). Nothing is created.
+1. **Capability gate.** Require `pim-plan-contract` v3 and `graph_mount@1`, `invoke@2`,
+   `run_outcomes@1`, `attempt_identity@2`, `guarded_close@2`, `repeat_rounds@1`, `export_restore@1`
+   and `offline_inspection@1`. Higher capability versions satisfy lower requirements. Also check
+   the Python binding for `Pim.read_session`, `Pim.store_identity`, `graph_export`, `graph_import`,
+   `graph_fork` and the `lock_timeout_ms` constructor parameter. `pim-capabilities-unsupported`
+   identifies each missing capability or feature, alongside the manifest digest. EDN runs also
+   require `backends.edn`. The gate runs before store creation.
 2. **Validate.** `doc validate` must report an issue-app definition. Pim's diagnostics are
    returned (`pim-*` errors with `detail.pim.diagnostics`) and nothing is created otherwise. The
    revision is snapshotted in `revisions/`.
@@ -592,7 +600,7 @@ run and verifies it anywhere.
 | `momotron graph publish <plan> [--workspace DIR] [--terminal exception --reason TEXT] [--refuse-drift]` | record the terminal outcome, export the journal, verify, write `result.edn` last; reports `drift` |
 | `momotron graph verify <run-dir \| plan>` | offline: every artifact digest, the export, every evidence ref in the graph; `archive-invalid` names each missing or altered file |
 | `momotron graph inspect <run-dir \| plan>` | offline verification plus provenance: each epic's close → seal → hook run → accepted attempts → evidence file and digest; sessions and prompt references |
-| `momotron graph restore <run-dir \| plan> [--dest DIR]` | import the export into a fresh store of the archive's backend (`graph import --fork`, a new identity), answer the same provenance queries from it, stop the owner of a restored Ladybug store |
+| `momotron graph restore <run-dir \| plan> [--dest DIR]` | fork the export into a fresh store of the archive's backend, answer the same provenance queries, stop the owner of a restored Ladybug store |
 
 **Publish**, in order:
 1. Refused while a controller prompt is running (`controller-busy`). The publisher holds the
@@ -609,11 +617,9 @@ run and verifies it anywhere.
    the mutable lease file `controller.json` and the files the exclusion rules below leave out.
 4. A `momotron-result` node (planning namespace) records the outcome, the index digest and the
    closed and open owners, once.
-5. The full journal is exported to `graph.edn` through the installed `pim` CLI (the binding has
-   no export verb; the CLI must serve the binding's manifest, `pim-cli-mismatch` otherwise). The
-   head is recorded in `archive.json`. An interrupted publish exports again and must reach that
-   head (`head-moved` if anything was written since). The terminal head is the head the first
-   export captures. On an EDN run the export is PIM's EDN store archive.
+5. PIM's Python binding exports the full journal to `graph.edn`. Momotron records the head in
+   `archive.json`. An interrupted publish exports again and must reach the same terminal head
+   (`head-moved` if anything was written since). For an EDN run, the export is PIM's EDN store archive.
 6. The index, the export and the graph's evidence refs are verified (through
    `offline:graph.edn`), then `result.edn` is written atomically, last. The live store is kept.
 
@@ -729,26 +735,24 @@ memory in the owner.
 
 ## Step cost by store backend
 
-Every PIM call on an EDN store reads and folds the whole store file, so the cost of a step is the
-number of PIM calls times the cost of one call, and it grows with the store. A Ladybug owner
-keeps the graph loaded between calls.
+The benchmark ran on December 16, 2026 with PIM `b1ad0f6` on an arm64 Mac with macOS 26.7.1 and 10 logical CPUs. The one-minute system load averages at the start and end of the trials ranged from 5.37 to 6.96. The small run used three tasks and four hooks. The larger run used a generated plan of 255 independent tasks with the fake worker. Store size includes every file in the run's store directory.
 
-Measured on 2026-12-11 with PIM `acdfbbd` on the store of a completed run of the execute test
-plan (three epics, three issues, four hook runs), on a machine under load. The test
-`test_the_cost_of_a_step_on_a_completed_run_is_measured` repeats the measurement and writes it to
-`test-artifacts/step-cost-<backend>.json`.
+| Completed run | EDN, 3 tasks | Ladybug, 3 tasks | EDN, 255 tasks | Ladybug, 255 tasks |
+| :-- | --: | --: | --: | --: |
+| Commands | 82 | 82 | 1,045 | 1,045 |
+| Store bytes | 346,033 | 10,243,615 | 3,951,076 | 37,790,323 |
+| `controller-step`, fresh CLI | 0.2096 s | 1.1955 s | 7.2048 s | 57.3649 s |
+| `observe`, fresh CLI | 0.1745 s | 0.8276 s | 3.8266 s | 29.0767 s |
+| `controller-step`, open handle | 0.0481 s | 0.5351 s | 6.9788 s | 58.3005 s |
+| `observe`, open handle | 0.0300 s | 0.2123 s | 3.3408 s | 29.5298 s |
+| EDN loads per operation, fresh CLI / open handle | 2 / 1 | 0 / 0 | 2 / 1 | 0 / 0 |
+| Session queries, `controller-step` / `observe` | 47 / 20 | 0 / 0 | 1,047 / 520 | 0 / 0 |
 
-| | EDN | Ladybug |
-| :-- | --: | --: |
-| Store size | 346 KB (82 commands) | 10.2 MB |
-| `controller-step`, 47 PIM calls | 1.8 s | 0.8 s |
-| `observe`, 20 PIM calls | 0.75 s | 0.33 s |
-| One `node_list` call | 37 ms | 12 ms |
+Both 82-command EDN CLI operations met the one-second target for issue #17. The larger measurements have no time threshold. At command 1,004, a mid-run EDN step took 4.5179 s with seven loads, two writes and 540 session queries. The number of owner queries grows with the number of owners. The physical loads follow writes and other view invalidations. The first Ladybug mid-run trial hit the 60-second controller lease and was fenced. The in-process benchmark retried with a 300-second lease and took 70.4216 s with two writes. The fresh CLI timings used the default lease.
 
-An EDN `controller-step` on this small store already takes more than one second. Momotron does
-not compress run stores, so the remedy is fewer PIM calls per step. That work is not part of the
-EDN default and is described in the follow-up text in
-`.momotron/plans/edn-run-stores/runs/20261211-01/evidence/followup-step-cost.md`.
+The regression tests count native loads with `PIM_EDN_LOAD_TRACE=1`, including loads during writes, and count session queries separately. A completed `controller-step` and `observe` each load the EDN store once on both a two-task and a six-task run with an open handle. The first dispatch used 13 loads for four writes on both runs. The test allows up to six loads plus four per write.
+
+[Benchmark script](../.momotron/plans/pim-surface/runs/20261216-01/evidence/step-cost.py) · [Raw output](../.momotron/plans/pim-surface/runs/20261216-01/evidence/step-cost.json)
 
 ## Not yet
 

@@ -1,0 +1,60 @@
+{
+ "attempt": "d772971e95e3cb6420f3a8db67099115f74176d5f16ff459e6b704089f7201d4",
+ "element": "plan-validation#round/red-team",
+ "kind": "complete",
+ "occurrence": "0c49dfb44f612640afa80b4c382beec80f8f676f9c2ce3f934ced5631ccb805a",
+ "reason": null,
+ "result_sha256": "bd113b64c02c1f72aa2b2c1421e2e84caaa483f88c824b4ac878388c79685947",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "session",
+     "text": "The session rule discards a session only before the verb's own writes. graph execute --wait reads, waits for another process that writes the store, then reads again with no write of its own: graph_execute.py:1333 (state_digest -> observe), :1356 (proc.wait while the controller agent runs controller-step, dispatch and close in other processes), :1364 (observe). Under the rule the second observe answers from the pre-launch session, so tests/test_graph_execute.py:418-419 (result completed) fails. dispatch likewise holds a session across the worker call (:962-966). Minimum fix: also discard the session before a verb waits on a subprocess or worker, or scope a session to one state()/observe() call; add a test where another process writes between two reads of one verb."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "Issue errors sizes the handle's lock wait for 'a writing command, which can wait twice'. At PIM b1ad0f6 one call's lock acquisitions share a single wait (crates/pim-app/src/edn.rs:142-162, LockBudget), so the halving is not needed and store-busy would be reported at about half the budget. The constructor value also overrides PIM_EDN_LOCK_TIMEOUT_MS (edn.rs:106-113), so an operator's shorter wait, honoured today (pim_backend.py:324-330), is ignored without notice. State the share against the shared budget and document the dropped operator override."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "Issue errors requires that Momotron neither reads nor writes PIM_EDN_LOCK_TIMEOUT_MS anywhere, checked by a grep of the library. graph_record._cli sets it for the pim executable (graph_record.py:201) and is removed only by issue archive, which depends on errors. errors can close only by converting _cli to --lock-timeout-ms, work that archive then deletes, or by taking over archive's removal. Scope the grep to exclude graph_record until archive, or move the criterion to archive."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "Issue errors leaves a submission refused with output_contract_violation pending. PIM's refusal is deterministic for the same result (crates/pim-app/src/process.rs:2302-2306, invalid_args), and settle re-sends every pending result first in each controller-step and run loop (graph_execute.py:843-856, :911, :866). Such a run fails at settle on every later step with no recorded refusal and no stated exit. This is present behaviour, but the plan fixes it in the acceptance and the guide. Name the operator's exit, or record a refusal for this code."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "session",
+     "text": "The store-load count in issue session is a Momotron-side definition (handle constructions, session opens, per-call reads). It omits writes, which also read and fold the file, and it is asserted only on a completed run, where a step writes little. A step that does work discards the session at each write, so its loads scale with its writes, and that case, the one behind the lease concern in issue 17, is unmeasured. PIM reports physical loads with PIM_EDN_LOAD_TRACE=1 (crates/pim-py/tests/test_edn.py:107-131). Count those, and record loads for one working step."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "session",
+     "text": "Issue session requires times on a store with at least 1,000 commands but does not say how that store is produced. The execute test plan yields 82 commands, so the larger store needs either a plan about twelve times the size run to completion or a synthetic store, and the two give different shapes (owners versus commands). No threshold applies to that measurement. Name the construction and its bound so the work is finite and the figure repeatable. Calls kept on the per-call handle (invocation_caller per guard-history run, graph_planning.py:241-243) grow with validation generations; state that growth."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "gate",
+     "text": "Once the gate requires binding features that exist only from PIM b1ad0f6, two parts of the present gate no longer describe a reachable case: SUPPORTED_CONTRACT_VERSIONS still accepts contract 2 (graph_layout.py:72), and the refusal hint tells the operator to set pim.store to ladybug to create runs 'with this binding' (graph_layout.py:243-244), which the feature check would still refuse. Issue gate should say whether both are removed or kept, so the error text and graph binding do not give advice that fails."
+    }
+   ],
+   "verdict": "revise"
+  },
+  "status": "succeeded",
+  "summary": "One blocking finding: the read-session lifetime rule in issue session returns stale state when a verb waits on another process that writes the store (graph execute --wait). Six nonblocking notes on lock waits, issue ordering, a settle failure path, measurement coverage and the gate's hint."
+ }
+}

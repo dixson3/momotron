@@ -1,0 +1,42 @@
+{
+ "artifacts": {
+  ".momotron/plans/pim-surface/runs/20261216-01/evidence/step-cost.json": "a2cefd7a31a2fa134536ca352788d66cecb87e6b2cc1c1b2cdb71c15a042f832",
+  ".momotron/plans/pim-surface/runs/20261216-01/evidence/step-cost.py": "a1968a9ec1e6bf7be96231e10ab20319ff1c47e6cef43e7267b099dc5d00d78f",
+  "docs/graph-runtime.md": "9bad9bb184756dcadb853657557ca4992cd0c1456ccc65486c8510152dd273fd",
+  "skills/momotron/scripts/momotron_lib/graph_execute.py": "1ec146329bfa0e8c9ec0e1a3424c6a0b285472ddd171a6740c8a8626ad10118c",
+  "skills/momotron/scripts/momotron_lib/graph_layout.py": "3e66dca3a709004366daaabbe9ee90860e45f638a717a7630e9009dc7bd248f2",
+  "skills/momotron/scripts/momotron_lib/graph_planning.py": "05e61f218f8182b455d0fec3c3615ce7e4b1d01a5a6464237beb5198f1ff6841",
+  "skills/momotron/scripts/momotron_lib/graph_record.py": "66564dbfc157dfe66a3f5b03a8104b64bb4c381a3a0891a7f608964dc45364a6",
+  "skills/momotron/scripts/momotron_lib/graph_tools.py": "990d5a164bf9cb9320c49047aa85d0a29b11df6ceb104eb2c0937f4d8f5bac46",
+  "skills/momotron/scripts/momotron_lib/pim_backend.py": "358924d207717e5594cee692e1c8b8387c676ff1ed7df9305124b54d84910f50",
+  "skills/momotron/scripts/momotron_lib/verbs_graph.py": "3e74c8b468895361b9edb67b4e392587158813bf2bc5b1fa68585a20bdf6ff56",
+  "tests/test_graph_execute.py": "9d8957a64f84a550ce39fe49d3a28481fc2e4dc4a122f7b46a83783fbc77f625"
+ },
+ "attempt": "2e05809b23636d12c7c7914d413d62a033bc84b45c3b62b7ef287ffb6d256268",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "occurrence": "7c88599a4687132ab8de400dafa93874bd925d635deb7b980542c04f0177a4e3",
+ "reason": null,
+ "result_sha256": "508c0df33a50be68f1baaaef2d84dba2a4f0b3b127b9788c81aac15cc970c5ae",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    ".momotron/plans/pim-surface/runs/20261216-01/evidence/step-cost.json",
+    ".momotron/plans/pim-surface/runs/20261216-01/evidence/step-cost.py",
+    "docs/graph-runtime.md",
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/graph_layout.py",
+    "skills/momotron/scripts/momotron_lib/graph_planning.py",
+    "skills/momotron/scripts/momotron_lib/graph_record.py",
+    "skills/momotron/scripts/momotron_lib/graph_tools.py",
+    "skills/momotron/scripts/momotron_lib/pim_backend.py",
+    "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+    "tests/test_graph_execute.py"
+   ],
+   "summary": "Reuse an EDN read session across a graph verb and discard it after writes, process and worker boundaries, polling waits and verb return. Handles share same-store invalidation across planners. Ladybug keeps its per-call reads. Freshness tests cover a same-process writer, external commits during execute --wait and dispatch, and session open lock errors.\n\nRuff lint, changed-file formatting and docs links passed. Twelve focused tests passed on the configured binding (97 deselected), followed by two focused checks of same-store invalidation and coverage. Both two- and six-task completed steps and observations use one physical load. First dispatch uses 13 loads for four writes in both cases.\n\nThe 82-command EDN CLI took 0.2096 s for controller-step and 0.1745 s for observe, meeting issue 17. The 255-task benchmark reached 1,045 commands per backend. Large EDN CLI timings were 7.2048 s and 3.8266 s. Its mid-run step at command 1,004 took 4.5179 s, seven loads and two writes. Large Ladybug CLI timings were 57.3649 s and 29.0767 s. Its first mid-run step hit the usual lease; the 300-second in-process benchmark reported 70.4216 s and two writes. The CLI used the default lease. No acceptance deviations."
+  },
+  "status": "succeeded",
+  "summary": "Reuse an EDN read session across a graph verb and discard it after writes, process and worker boundaries, polling waits and verb return. Handles share same-store invalidation across planners. Ladybug keeps its per-call reads. Freshness tests cover a same-process writer, external commits during execute --wait and dispatch, and session open lock errors.\n\nRuff lint, changed-file formatting and docs links passed. Twelve focused tests passed on the configured binding (97 deselected), followed by two focused checks of same-store invalidation and coverage. Both two- and six-task completed steps and observations use one physical load. First dispatch uses 13 loads for four writes in both cases.\n\nThe 82-command EDN CLI took 0.2096 s for controller-step and 0.1745 s for observe, meeting issue 17. The 255-task benchmark reached 1,045 commands per backend. Large EDN CLI timings were 7.2048 s and 3.8266 s. Its mid-run step at command 1,004 took 4.5179 s, seven loads and two writes. Large Ladybug CLI timings were 57.3649 s and 29.0767 s. Its first mid-run step hit the usual lease; the 300-second in-process benchmark reported 70.4216 s and two writes. The CLI used the default lease. No acceptance deviations."
+ }
+}

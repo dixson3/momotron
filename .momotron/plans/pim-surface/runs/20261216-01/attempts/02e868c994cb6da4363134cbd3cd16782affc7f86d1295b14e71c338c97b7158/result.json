@@ -1,0 +1,17 @@
+{
+ "status": "succeeded",
+ "summary": "Align the README, packaged skill, installation and runtime guides, ADR-012 and the test matrix with the supported PIM binding. Explain lock timing and contract-coded settlement. Keep the prior lock setting explanation in the PIM installation guide so the runtime guide can omit that variable while the operator instructions retain it. Rebuild the narrative HTML from the corrected compatibility section.\n\nCoverage passed (one test). Documentation link check passed (14 files, 61 links, no problems). Ruff lint passed. Slidetool reported a self-contained file with no issues and all six browser checks passed. The narrative source passed the mechanical READY check. The editorial voice check was skipped because the local VOICE.md and AUDIENCE.md guidance is unavailable. The full required suite runs after the controller closes this final issue.",
+ "outputs": {
+  "summary": "Align the README, packaged skill, installation and runtime guides, ADR-012 and the test matrix with the supported PIM binding. Explain lock timing and contract-coded settlement. Keep the prior lock setting explanation in the PIM installation guide so the runtime guide can omit that variable while the operator instructions retain it. Rebuild the narrative HTML from the corrected compatibility section.\n\nCoverage passed (one test). Documentation link check passed (14 files, 61 links, no problems). Ruff lint passed. Slidetool reported a self-contained file with no issues and all six browser checks passed. The narrative source passed the mechanical READY check. The editorial voice check was skipped because the local VOICE.md and AUDIENCE.md guidance is unavailable. The full required suite runs after the controller closes this final issue.",
+  "artifacts": [
+   "docs/architecture.md",
+   "docs/graph-runtime.md",
+   "docs/how-momotron-works.html",
+   "docs/how-momotron-works.md",
+   "docs/pim-backend.md",
+   "docs/requirements-matrix.md",
+   "README.md",
+   "skills/momotron/SKILL.md"
+  ]
+ }
+}

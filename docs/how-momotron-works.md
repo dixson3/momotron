@@ -47,7 +47,7 @@ The controller holds a time-limited lease. Its token changes when ownership pass
 
 ## Installation and verification {nav="Using it"}
 
-The skill and standalone CLI ship the same graph processes and review assets. Execution requires a native PIM binding that advertises a compatible plan contract and the required capability versions. The compatibility check accepts v2 and v3. The native graph suite ran against v2, and a manifest fixture exercises v3 acceptance.[^verification]
+The skill and standalone CLI ship the same graph processes and review assets. Execution requires a native PIM binding that supports `pim-plan-contract` v3 and the required capabilities and binding features. Run `momotron graph binding` to check the installed binding.[^verification]
 
 The quick-start guide covers skill installation, planning, execution, and review. The runtime guide lists the commands and the files they produce. [Quick start](../README.md) · [Graph runtime guide](graph-runtime.md)
 

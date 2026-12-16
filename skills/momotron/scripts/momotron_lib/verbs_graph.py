@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from . import pim_backend as PB
 from .cli import command
 from .commands import common, load_config
 from .errors import MomoError
@@ -139,6 +140,7 @@ def _pairs(items: list[str]) -> dict[str, str]:
     "rebuild, show",
     _args,
 )
+@PB.read_scope()
 def cmd_graph(args):
     from . import graph_layout as G
 

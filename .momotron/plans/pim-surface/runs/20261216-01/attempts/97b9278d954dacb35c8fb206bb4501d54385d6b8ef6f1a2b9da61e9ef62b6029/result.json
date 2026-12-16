@@ -1,0 +1,14 @@
+{
+ "status": "succeeded",
+ "summary": "Read both store identities with the binding and verify that the Ladybug identity equals the former owner-status value. Export and fork through the binding and retire the CLI subprocess and its error codes. Both backends publish, verify, inspect and restore without pim on PATH. The archive tests check the result shape, retry bytes, restored provenance and owner cleanup. Existing published archives were unchanged.\n\nRuff lint and changed-file formatting passed. The first archive test run passed seven tests and found two failures due to the test PATH omitting uv. With uv on the isolated PATH, all nine selected tests passed (47 deselected), including coverage and tracked archive verification. momotron graph verify edn-run-stores reported ok and no problems. No deviations.",
+ "outputs": {
+  "summary": "Read both store identities with the binding and verify that the Ladybug identity equals the former owner-status value. Export and fork through the binding and retire the CLI subprocess and its error codes. Both backends publish, verify, inspect and restore without pim on PATH. The archive tests check the result shape, retry bytes, restored provenance and owner cleanup. Existing published archives were unchanged.\n\nRuff lint and changed-file formatting passed. The first archive test run passed seven tests and found two failures due to the test PATH omitting uv. With uv on the isolated PATH, all nine selected tests passed (47 deselected), including coverage and tracked archive verification. momotron graph verify edn-run-stores reported ok and no problems. No deviations.",
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "skills/momotron/scripts/momotron_lib/graph_record.py",
+   "skills/momotron/scripts/momotron_lib/pim_backend.py",
+   "tests/test_graph_layout.py",
+   "tests/test_graph_record.py"
+  ]
+ }
+}

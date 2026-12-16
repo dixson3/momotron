@@ -1,0 +1,16 @@
+{
+ "status": "succeeded",
+ "summary": "Use the PIM constructor lock option and preserve structured refusal and timing details. The document engine keeps its existing conflict code. A rejected result is failed before acknowledgement, with a durable marker for replay after interruption. Record a contract-coded refusal of the recovery fail, and leave unexpected errors pending. Cached handles reopen for a changed wait. The guide records the effective full-wait retry policy and the old environment variable override behaviour.\n\nRuff lint and changed-file formatting passed. The initial broader run passed 81 tests and failed the lock test because its probe watched submission instead of the constructor. After correcting the probe, the focused rerun passed 11 tests (including coverage), with 71 deselected. The real one-second lock test passed with a 500 ms tolerance. No deviations.",
+ "outputs": {
+  "summary": "Use the PIM constructor lock option and preserve structured refusal and timing details. The document engine keeps its existing conflict code. A rejected result is failed before acknowledgement, with a durable marker for replay after interruption. Record a contract-coded refusal of the recovery fail, and leave unexpected errors pending. Cached handles reopen for a changed wait. The guide records the effective full-wait retry policy and the old environment variable override behaviour.\n\nRuff lint and changed-file formatting passed. The initial broader run passed 81 tests and failed the lock test because its probe watched submission instead of the constructor. After correcting the probe, the focused rerun passed 11 tests (including coverage), with 71 deselected. The real one-second lock test passed with a 500 ms tolerance. No deviations.",
+  "artifacts": [
+   "docs/graph-runtime.md",
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_record.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/scripts/momotron_lib/pim_backend.py",
+   "tests/test_graph_execute.py",
+   "tests/test_graph_layout.py"
+  ]
+ }
+}

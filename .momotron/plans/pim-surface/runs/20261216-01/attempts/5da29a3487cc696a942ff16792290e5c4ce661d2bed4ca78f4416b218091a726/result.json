@@ -1,0 +1,39 @@
+{
+ "outputs": {
+  "findings": [
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "errors",
+    "text": "The criterion that Momotron reads or writes PIM_EDN_LOCK_TIMEOUT_MS nowhere, checked by a grep of the library, has to pass in `errors`, but graph_record._cli still sets the variable for the executable (graph_record.py:201) and is removed only in `archive`, which depends on `errors`. It is satisfiable: the pim CLI at b1ad0f6 accepts --lock-timeout-ms (crates/pim-cli/src/appcli.rs:21). State that `errors` switches _cli to that flag until `archive` removes it, or move the grep test to `archive`."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "errors",
+    "text": "Two details of the lock rule. (1) At b1ad0f6 lock_timeout_ms bounds one call's lock waits in total (crates/pim-app/src/store.rs:86-88, edn.rs LockBudget), so the premise that a writing command can wait twice no longer holds; derive the share from the total. (2) tests/test_graph_execute.py:540 asserts detail[\"waited_ms\"] >= 300 with a 300 ms budget. If that key becomes the wait PIM reported for the last attempt it will be below the budget, and the criterion forbids adjusting the test. Keep Momotron's elapsed time in waited_ms and put PIM's waited_ms and lock_timeout_ms under detail.pim."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "errors",
+    "text": "output_contract_violation is deterministic for a persisted result: PIM raises invalid_args with that contract code (crates/pim-app/src/process.rs:2301-2306) and pending.json is never rewritten. Leaving it pending means every later controller_step and run_loop raises in settle (graph_execute.py:913, 849-853) before any other work, so the run cannot advance. This is the present behaviour on this PIM, so the plan does not regress it, but the guide text the criterion requires should name the recovery, or settle should record this code as a permanent refusal like the other five."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "session",
+    "text": "The discard rule covers only the verb's own writes. Controller._dispatch_packet reads state, then waits for the worker, then accept_reply reads the occurrence (graph_execute.py:962-966, 455); with no Momotron write in between, that read would come from a session opened before the worker ran, and would miss a supersede, cancel or answer written by another process meanwhile. PIM still refuses a stale submission, but Momotron's own stale-attempt check is bypassed and a pending.json is left. Add: the session is also discarded before a worker or tool subprocess is awaited, with a test."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "session",
+    "text": "The description says every read is pl._h(ns).<method> wrapped in Planner._call or Dispatcher._call. Some are not: store.graph_mounts() on the open_run_store handle (graph_layout.py:1047, 1137; graph_policy.py:157) and h(plan_ns).ref_list and ph.invocation_caller in graph_record.trace (graph_record.py:612, 629). The acceptance lists graph_mounts and ref_list among session reads, so these sites need routing too, or the criterion should say they stay per-call and are counted as store loads."
+   }
+  ],
+  "verdict": "accept"
+ },
+ "status": "succeeded",
+ "summary": "Revision 1 is executable as written: dependencies are acyclic and complete, the binding features it relies on exist in the PIM b1ad0f6 build, and the issues cover the three acceptance points of #17. Five nonblocking notes for the executor."
+}

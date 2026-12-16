@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import SKILL
@@ -238,19 +239,23 @@ def test_an_invalid_plan_is_rejected_with_diagnostics_and_creates_no_run(pim_bin
 # ------------------------------------------ clause: unsupported capabilities, before any run
 
 
-@pytest.mark.parametrize("version", [2, 3])
-def test_supported_contract_is_accepted_only_when_advertised(version):
+def test_supported_contract_is_accepted_only_when_advertised():
     manifest = {
-        "contract": {"name": "pim-plan-contract", "version": version, "compatible": [version]},
+        "contract": {"name": "pim-plan-contract", "version": 3, "compatible": [3]},
         "capabilities": {name: {"version": v} for name, v in G.REQUIRED_CAPABILITIES.items()},
     }
     assert G.check_capabilities(manifest) == []
 
     manifest["contract"]["version"] = 4
-    manifest["contract"]["compatible"] = [version, 4]
+    manifest["contract"]["compatible"] = [3, 4]
     assert G.check_capabilities(manifest) == []
 
     manifest["contract"]["compatible"] = [4]
+    assert [p["problem"] for p in G.check_capabilities(manifest)] == ["contract-unsupported"]
+
+    # contract 2 is no longer supported: no binding that serves it has the features this
+    # runtime calls
+    manifest["contract"] = {"name": "pim-plan-contract", "version": 2, "compatible": [2]}
     assert [p["problem"] for p in G.check_capabilities(manifest)] == ["contract-unsupported"]
 
 
@@ -260,8 +265,12 @@ def _degraded(manifest: dict, how: str) -> dict:
         del m["capabilities"]["invoke"]
     elif how == "downgraded":
         m["capabilities"]["guarded_close"]["version"] = 1
+    elif how == "attempt-identity-1":
+        m["capabilities"]["attempt_identity"]["version"] = 1
     elif how == "contract-v4-only":
         m["contract"] = {"name": "pim-plan-contract", "version": 4, "compatible": [4]}
+    elif how == "contract-v2":
+        m["contract"] = {"name": "pim-plan-contract", "version": 2, "compatible": [2]}
     return m
 
 
@@ -271,8 +280,16 @@ def _degraded(manifest: dict, how: str) -> dict:
         ("missing", {"capability": "invoke", "required": 2, "observed": None, "problem": "missing"}),
         ("downgraded", {"capability": "guarded_close", "required": 2, "observed": 1, "problem": "too-old"}),
         (
+            "attempt-identity-1",
+            {"capability": "attempt_identity", "required": 2, "observed": 1, "problem": "too-old"},
+        ),
+        (
             "contract-v4-only",
-            {"contract": "pim-plan-contract", "required": [2, 3], "problem": "contract-unsupported"},
+            {"contract": "pim-plan-contract", "required": [3], "problem": "contract-unsupported"},
+        ),
+        (
+            "contract-v2",
+            {"contract": "pim-plan-contract", "required": [3], "problem": "contract-unsupported"},
         ),
     ],
 )
@@ -293,6 +310,78 @@ def test_unsupported_capabilities_are_reported_before_any_run_starts(
     assert code == 2 and out["error"]["code"] == "pim-capabilities-unsupported"
     assert out["error"]["detail"]["missing"][0]["problem"] == expect["problem"]
     assert not pd.runs_dir.exists()
+
+
+def _open_without_lock_option(self, store="", namespace=None, *, actor=None):
+    raise AssertionError("the store was opened")
+
+
+def _open_with_lock_option(self, store="", namespace=None, *, actor=None, lock_timeout_ms=None):
+    raise AssertionError("the store was opened")
+
+
+def _binding_without(real, feature: str):
+    """The installed binding with one required binding feature removed. Its ``Pim`` is a stand-in
+    whose constructor fails, so a gate that lets the call through is caught as an opened store."""
+    ns: dict[str, Any] = {
+        n: (lambda self, *a, **k: None) for n in G.REQUIRED_PIM_METHODS if f"Pim.{n}" != feature
+    }
+    no_lock = feature == "Pim(lock_timeout_ms=)"
+    ns["__init__"] = _open_without_lock_option if no_lock else _open_with_lock_option
+    dropped = {feature} & set(G.REQUIRED_MODULE_FUNCTIONS)
+
+    class Binding:
+        Pim = type("Pim", (), ns)
+
+        def __getattr__(self, name):
+            if name in dropped:
+                raise AttributeError(name)
+            return getattr(real, name)
+
+    return Binding()
+
+
+@pytest.mark.parametrize("feature", list(G.REQUIRED_BINDING_FEATURES))
+def test_a_binding_without_a_required_feature_is_refused_by_name(pim_binding, project, feature):
+    assert G.binding_features(pim_binding) == []  # the installed release offers them all
+    stub = _binding_without(pim_binding, feature)
+    assert [p["feature"] for p in G.binding_features(stub)] == [feature]
+
+    pd = G.create_plan(project, "gated-feature")
+    with pytest.raises(MomoError) as ei:
+        G.start(pd, stub)
+    e = ei.value
+    assert e.code == "pim-capabilities-unsupported"
+    assert [p["feature"] for p in e.detail["missing"]] == [feature]
+    assert e.detail["missing"][0]["problem"] == "binding-feature-missing"
+    assert feature in e.message and feature in e.detail["required"]["features"]
+    # the binding lacks a feature, not the EDN backend, so Ladybug is not offered as a way out
+    assert 'pim.store to "ladybug"' not in e.message
+    assert not pd.runs_dir.exists() and not pd.revisions_dir.exists()
+
+
+def test_a_refusal_lists_binding_features_beside_the_manifest_differences(pim_binding, project, monkeypatch):
+    real = pim_binding.capabilities()
+    monkeypatch.setattr(pim_binding, "capabilities", lambda **kw: _no_edn_runs(real, None))
+    stub = _binding_without(pim_binding, "graph_import")
+    pd = G.create_plan(project, "gated-both")
+    with pytest.raises(MomoError) as ei:
+        G.start(pd, stub, backend="edn")
+    e = ei.value
+    assert [G.problem_name(p) for p in e.detail["missing"]] == ["graph_import", "backends.edn"]
+    assert "graph_import" in e.message and "backends.edn" in e.message
+    assert 'pim.store to "ladybug"' not in e.message  # more than the EDN backend is missing
+    assert not pd.runs_dir.exists() and not pd.revisions_dir.exists()
+
+
+def test_graph_binding_names_a_missing_binding_feature(pim_binding, monkeypatch):
+    report = G.binding_report(None)
+    assert report["supported"] is True and report["stores"] == {"edn": True, "ladybug": True}
+    monkeypatch.delattr(pim_binding, "graph_fork")
+    report = G.binding_report(None)
+    assert report["supported"] is False
+    assert [p["feature"] for p in report["problems"]] == ["graph_fork"]
+    assert report["stores"] == {"edn": False, "ladybug": False}
 
 
 def test_resume_is_gated_before_the_store_is_opened(pim_binding, project, monkeypatch):
@@ -511,8 +600,9 @@ def test_a_store_error_while_constructing_a_handle_is_reported_like_one_from_a_c
     else:  # pragma: no cover - a missing store file is always refused
         raise AssertionError("pim opened a store file that does not exist")
 
-    def refuse(*args, **kwargs):
-        raise refusal
+    class refuse(pim_binding.Pim):  # keeps the binding features the gate checks for
+        def __init__(self, *args, **kwargs):
+            raise refusal
 
     with G.open_run_store(pim_binding, run) as store:
         monkeypatch.setattr(pim_binding, "Pim", refuse)
@@ -534,7 +624,7 @@ def _refusing(pim, *errors):
     """A call that raises each pim error in turn, then answers."""
     queue = [pim.PimError(code, f"{code}: simulated") for code in errors]
 
-    def call():
+    def call(_wait_ms):
         if queue:
             raise queue.pop(0)
         return "answered"
@@ -545,6 +635,7 @@ def _refusing(pim, *errors):
 def test_only_a_lock_timeout_is_retried_and_store_errors_have_their_own_codes(pim_binding, monkeypatch):
     f = Path("/runs/1/store/store.edn")
     monkeypatch.setenv("MOMOTRON_STORE_BUSY_BUDGET_MS", "400")
+    monkeypatch.setattr(PB, "PIM_LOCK_WAIT_MS", 100)
     assert (
         PB.edn_call(pim_binding, f, "node-list", _refusing(pim_binding, "db_busy", "db_busy")) == "answered"
     )
@@ -554,8 +645,8 @@ def test_only_a_lock_timeout_is_retried_and_store_errors_have_their_own_codes(pi
     with pytest.raises(MomoError) as ei:
         PB.edn_call(pim_binding, f, "node-create", always_busy)
     assert ei.value.code == "store-busy" and ei.value.detail["store"] == str(f)
-    assert 0.4 <= time.monotonic() - began < 5 and ei.value.detail["waited_ms"] >= 400
-    assert os.environ.get("PIM_EDN_LOCK_TIMEOUT_MS") is None  # pim's wait is restored afterwards
+    assert 0.2 <= time.monotonic() - began < 0.7
+    assert 200 <= ei.value.detail["waited_ms"] < 700
 
     with pytest.raises(MomoError) as ei:
         PB.edn_call(pim_binding, f, "node-list", _refusing(pim_binding, "wal_error"), plan="demo")
@@ -567,59 +658,57 @@ def test_only_a_lock_timeout_is_retried_and_store_errors_have_their_own_codes(pi
         PB.edn_call(pim_binding, f, "run-claim", unknown)
     assert ei.value.code == "store-write-unknown"
     with pytest.raises(pim_binding.PimError):  # not retried: the next refusal is still queued
-        unknown()
+        unknown(100)
     with pytest.raises(pim_binding.PimError) as raw:  # a read that fails wrote nothing
         PB.edn_call(pim_binding, f, "node-list", _refusing(pim_binding, "io_error"), writes=False)
     assert raw.value.code == "io_error"
     with pytest.raises(pim_binding.PimError):  # any other refusal is the caller's to report
         PB.edn_call(pim_binding, f, "node-show", _refusing(pim_binding, "not_found"))
 
-    # the lock wait pim is given: half the remaining budget, never above its default
-    assert PB.lock_wait_ms(30_000) == 10_000 and PB.lock_wait_ms(4_000) == 2_000 and PB.lock_wait_ms(0) == 1
     assert PB._writes("run", ("run", {"op": "claim"})) and not PB._writes("run", ("run", {"op": "show"}))
     assert not PB._writes("builtin", ("readiness", {})) and PB._writes("node_close", ())
 
 
-def test_the_pim_cli_reports_the_same_store_errors_for_an_edn_store(monkeypatch, tmp_path):
+def test_binding_transfers_use_run_store_error_handling(pim_binding, monkeypatch, tmp_path):
     from momotron_lib import graph_record as R
 
-    replies = []
+    calls = []
 
-    def fake_run(argv, **kw):
-        replies.append(kw.get("env", {}).get("PIM_EDN_LOCK_TIMEOUT_MS") if kw.get("env") else None)
-        error = script.pop(0)
-        body = {"ok": True, "data": {"head": "h"}} if error is None else {"ok": False, "error": error}
-        return subprocess.CompletedProcess(argv, 0 if error is None else 2, json.dumps(body), "")
+    def transfer(dsn, *, store, lock_timeout_ms=None):
+        calls.append((dsn, store, lock_timeout_ms))
+        error = replies.pop(0)
+        if error is not None:
+            raise pim_binding.PimError(error, f"{error}: simulated")
+        return {"head": "h"}
 
-    monkeypatch.setattr(R.subprocess, "run", fake_run)
+    monkeypatch.setattr(pim_binding, "graph_export", transfer)
+    monkeypatch.setattr(pim_binding, "graph_fork", transfer)
     monkeypatch.setenv("MOMOTRON_STORE_BUSY_BUDGET_MS", "300")
-    store = tmp_path / "store.edn"
-    busy = {"code": "db_busy", "message": "db_busy: locked"}
+    monkeypatch.setattr(PB, "PIM_LOCK_WAIT_MS", 100)
+    path = tmp_path / "export here.edn"
+    store = tmp_path / "store"
+    replies = ["db_busy", None]
+    assert R._transfer(pim_binding, "export", path, "edn", store, "demo") == {"head": "h"}
+    assert calls == [(R.file_dsn(path), G.BACKENDS["edn"].uri(store), 100)] * 2
+    for op, error, expected in (
+        ("export", "wal_error", "store-defective"),
+        ("fork", "io_error", "store-write-unknown"),
+        ("export", "not_found", "pim-not-found"),
+    ):
+        replies = [error]
+        with pytest.raises(MomoError) as ei:
+            R._transfer(pim_binding, op, path, "edn", store, "demo")
+        assert ei.value.code == expected
+    replies = ["db_busy"]
+    with pytest.raises(MomoError) as ei:
+        R._transfer(pim_binding, "export", path, "ladybug", store, "demo")
+    assert ei.value.code == "pim-db-busy" and calls[-1][-1] is None
 
-    script = [busy, None]
-    assert R._cli("pim", "graph", "export", "file:x.edn", edn_store=store) == {"head": "h"}
-    assert len(replies) == 2 and all(r and int(r) <= 150 for r in replies)  # pim's wait is bounded
-    script = [busy] * 10_000
-    with pytest.raises(MomoError) as ei:
-        R._cli("pim", "graph", "export", "file:x.edn", edn_store=store)
-    assert ei.value.code == "store-busy" and ei.value.detail["pim"]["op"] == "pim graph export"
-    script = [{"code": "wal_error", "message": "wal_error: bad digest"}]
-    with pytest.raises(MomoError) as ei:
-        R._cli("pim", "graph", "export", "file:x.edn", edn_store=store, plan="demo")
-    assert ei.value.code == "store-defective" and ei.value.detail["store"] == str(store)
-    script = [{"code": "io_error", "message": "io_error: write failed"}]
-    with pytest.raises(MomoError) as ei:
-        R._cli("pim", "graph", "import", "file:x.edn", edn_store=store)
-    assert ei.value.code == "store-write-unknown"
-    # a Ladybug store, or any other refusal, keeps the generic CLI error
-    script, n = [busy], len(replies)
-    with pytest.raises(MomoError) as ei:
-        R._cli("pim", "graph", "export", "file:x.edn")
-    assert ei.value.code == "pim-cli-failed" and replies[n] is None
-    script = [{"code": "not_found", "message": "no store"}]
-    with pytest.raises(MomoError) as ei:
-        R._cli("pim", "graph", "export", "file:x.edn", edn_store=store)
-    assert ei.value.code == "pim-cli-failed"
+
+def test_library_leaves_the_pim_lock_environment_alone():
+    library = Path(PB.__file__).parent
+    found = [p.name for p in library.glob("*.py") if "PIM_EDN_LOCK_TIMEOUT_MS" in p.read_text()]
+    assert not found
 
 
 def test_a_defective_edn_store_is_reported_with_its_file_and_is_not_repaired(pim_binding, project):
@@ -639,6 +728,7 @@ def test_a_defective_edn_store_is_reported_with_its_file_and_is_not_repaired(pim
     with pytest.raises(MomoError) as ei:
         G.resume(pd, pim_binding)
     assert ei.value.code == "store-defective"
+    assert ei.value.detail["store"] == str(f) and ei.value.detail["remedy"] == "momotron graph rerun broken"
     f.write_bytes(good)
     assert G.resume(pd, pim_binding)["store"]["store_uuid"] == out["store"]["store_uuid"]
 
@@ -702,11 +792,10 @@ def test_two_writers_and_a_reader_share_one_edn_run_store(pim_binding, site, pro
 # ------------------------------------------------- clause: the gate for each store backend
 
 
-def _contract2(manifest: dict, edn: dict | None) -> dict:
-    """The manifest of an older pim release: pim-plan-contract 2, with no EDN backend (7988e2b)
-    or one that cannot export its graph (07279d4)."""
+def _no_edn_runs(manifest: dict, edn: dict | None) -> dict:
+    """The manifest of a pim release that serves this runtime's contract and capabilities but has
+    no EDN backend (7988e2b) or one that cannot export its graph (07279d4)."""
     m = json.loads(json.dumps(manifest))
-    m["contract"] = {"name": G.CONTRACT_NAME, "version": 2, "compatible": [2]}
     if edn is None:
         m["backends"].pop("edn", None)
     else:
@@ -727,7 +816,7 @@ def test_edn_runs_need_the_edn_backend_and_ladybug_runs_do_not(pim_binding, proj
     assert G.binding_report(None)["stores"] == {"edn": True, "ladybug": True}
     assert G.run_backend(pim_binding, pd.runs_dir / out["run_id"]) == "edn"
 
-    old = _contract2(real, edn)
+    old = _no_edn_runs(real, edn)
     monkeypatch.setattr(pim_binding, "capabilities", lambda **kw: old)
     report = G.binding_report(None)
     assert report["supported"] is True and report["stores"] == {"edn": False, "ladybug": True}
