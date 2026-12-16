@@ -348,8 +348,9 @@ def binding_report(cfg_values: dict | None) -> dict:
         try:
             require_capabilities(pim, name)
             out["stores"][name] = True
-        except MomoError:
+        except MomoError as e:
             out["stores"][name] = False
+            out.setdefault("store_problems", {})[name] = e.detail["missing"]
     return out
 
 

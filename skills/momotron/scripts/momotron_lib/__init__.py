@@ -1,5 +1,6 @@
 """momotron: portable planning bundles with durable process execution."""
 
+import sys
 from pathlib import Path
 
 __version__ = "0.1.0"
@@ -17,3 +18,12 @@ def skill_root() -> Path:
     if (packaged / "SKILL.md").is_file():
         return packaged
     return here.parent.parent
+
+
+def entry_argv(python: str | None = None) -> list[str]:
+    """Invoke this tree's skill script or, for a wheel, its package entry point."""
+    interpreter = python or sys.executable
+    root = skill_root()
+    if root == Path(__file__).resolve().parent / "_skill":
+        return [interpreter, "-m", "momotron_lib"]
+    return [interpreter, str(root / "scripts" / "momotron.py")]

@@ -20,7 +20,7 @@ The [architecture decisions](architecture.md) define these IDs. The coverage tes
 | REQ-MOMO-009 | `test_graph_feedback.py` |
 | REQ-MOMO-010 | `test_graph_feedback.py` |
 | REQ-MOMO-011 | `test_skill.py` |
-| REQ-MOMO-012 | `test_graph_e2e.py`, `test_handoff.py`, `test_installation.py` |
+| REQ-MOMO-012 | `test_graph_e2e.py`, `test_handoff.py`, `test_installation.py`, `test_selftest.py` |
 | REQ-MOMO-013 | `test_handoff.py` |
 | REQ-MOMO-014 | `test_findings_check.py`, `test_graph_planning.py` |
 | REQ-MOMO-015 | `test_graph_execute.py` |

@@ -7,19 +7,20 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "James Dixson" }]
 requires-python = ">=3.12"
-dependencies = []
+# The native PIM binding is shipped separately and imports pydantic.
+dependencies = ["pydantic>=2,<3"]
 
 [project.optional-dependencies]
-# Optional PIM EDN backend (`momotron pim …`, backend = "pim"). The `pim` binding itself is
-# built from a local PIM checkout and is not on PyPI; see docs/pim-backend.md.
 pim = ["pydantic>=2,<3"]
 
 [project.scripts]
 momotron = "momotron_lib.cli:main"
 
 [dependency-groups]
-# pydantic: the PIM binding's runtime dependency, so the PIM-backed tests run under `uv sync`.
-dev = ["pytest>=8", "ruff>=0.6", "playwright>=1.45", "pydantic>=2,<3"]
+dev = ["pytest>=8", "ruff>=0.6", "playwright>=1.45"]
+
+[tool.uv]
+cache-keys = [{file = "pyproject.toml"}, {file = "README.md"}, {file = "LICENSE"}, {file = "skills/momotron/**/*"}]
 
 [build-system]
 requires = ["hatchling>=1.25"]
@@ -38,6 +39,7 @@ only-include = [
   "skills/momotron/examples",
   "skills/momotron/tools",
   "skills/momotron/graph",
+  "skills/momotron/selftest",
 ]
 
 [tool.hatch.build.targets.wheel.sources]
@@ -47,6 +49,7 @@ only-include = [
 "skills/momotron/examples" = "momotron_lib/_skill/examples"
 "skills/momotron/tools" = "momotron_lib/_skill/tools"
 "skills/momotron/graph" = "momotron_lib/_skill/graph"
+"skills/momotron/selftest" = "momotron_lib/_skill/selftest"
 
 [tool.hatch.build.targets.wheel.force-include]
 "skills/momotron/SKILL.md" = "momotron_lib/_skill/SKILL.md"

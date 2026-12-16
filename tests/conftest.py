@@ -200,11 +200,11 @@ def setup(pim_binding, tmp_path):
 
 @pytest.fixture
 def fake_acpx(tmp_path):
-    """The fake acpx (tests/fixtures/fake_acpx_graph.py) in a bin dir, with its log and db."""
+    """The packaged fake acpx in a bin dir, with its log and db."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     executable = bin_dir / "acpx"
-    target = Path(__file__).parent / "fixtures" / "fake_acpx_graph.py"
+    target = SKILL / "selftest" / "fake_acpx_graph.py"
     executable.write_text(
         f"#!{sys.executable}\nimport runpy\nrunpy.run_path({str(target)!r}, run_name='__main__')\n"
     )

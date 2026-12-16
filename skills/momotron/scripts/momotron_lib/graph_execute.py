@@ -52,7 +52,6 @@ import platform
 import re
 import shutil
 import subprocess
-import sys
 import threading
 import time
 import uuid
@@ -60,6 +59,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from . import entry_argv
 from . import graph_layout as G
 from . import graph_planning as P
 from . import graph_policy as Y
@@ -1429,9 +1429,6 @@ def _alive(pid: int | None) -> bool:
 # ---------------------------------------------------------------------- the launcher
 
 
-ENTRY = Path(__file__).resolve().parents[1] / "momotron.py"
-
-
 def _controller_doc(run: G.Run) -> dict:
     return _read(run.path / CONTROLLER_FILE) or {"schema": CONTROLLER_SCHEMA, "token": 0}
 
@@ -1469,11 +1466,7 @@ def controller_packet(pl: P.Planner, sessions: Sessions, workspace: Path, prompt
     """The attempt-scoped controller packet: the run, the pinned role and the only verbs the
     controller may use to change the graph (argv templates; ``{attempt}``/``{owner}`` filled in)."""
     run = pl.run
-    base = [
-        os.environ.get("MOMOTRON_PYTHON") or sys.executable,
-        str(ENTRY),
-        "graph",
-    ]
+    base = [*entry_argv(os.environ.get("MOMOTRON_PYTHON")), "graph"]
     tail = [str(run.plan.path), "--run", run.run_id, "--project", str(run.plan.path.parents[2])]
     ws = ["--workspace", str(workspace), "--acpx-agent", sessions.agent]
     if sessions.model:

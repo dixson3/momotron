@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tarfile
 import zipfile
 from pathlib import Path
@@ -18,17 +19,34 @@ NPX = ["npx", "-y", f"--package={SKILLS_CLI}", "skills"]
 
 
 def clean_env(home, xdg):
-    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONPATH")}
-    npm_cache = subprocess.run(
-        ["npm", "config", "get", "cache"], capture_output=True, text=True
-    ).stdout.strip()
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("VIRTUAL_ENV", "PYTHONPATH") and not k.startswith("MOMOTRON_")
+    }
+    npm_cache = (
+        subprocess.run(
+            ["npm", "config", "get", "cache"], capture_output=True, text=True, timeout=20
+        ).stdout.strip()
+        if shutil.which("npm")
+        else str(home / ".npm")
+    )
+    uv_cache = subprocess.check_output(["uv", "cache", "dir"], text=True, timeout=20).strip()
     env.update(
         HOME=str(home),
         XDG_CONFIG_HOME=str(xdg),
+        XDG_DATA_HOME=str(home / ".local/share"),
+        XDG_STATE_HOME=str(home / ".local/state"),
+        XDG_CACHE_HOME=str(home / ".cache"),
+        XDG_BIN_HOME=str(home / ".local/bin"),
         DO_NOT_TRACK="1",
         DISABLE_TELEMETRY="1",
         npm_config_cache=npm_cache,
-        UV_CACHE_DIR=os.environ.get("UV_CACHE_DIR", str(os.path.expanduser("~/.cache/uv"))),
+        UV_CACHE_DIR=uv_cache,
+        UV_PYTHON=sys.executable,
+        UV_PYTHON_INSTALL_DIR=str(home / ".local/share/uv/python"),
+        UV_TOOL_DIR=str(home / ".local/share/uv/tools"),
+        UV_TOOL_BIN_DIR=str(home / ".local/bin"),
     )
     return env
 
@@ -94,6 +112,7 @@ def test_installed_tree_is_complete_and_independent(installed):
         "assets/render.js",
         "schemas/config.schema.json",
         "examples/graph-plan/plan.edn",
+        "selftest/fake_acpx_graph.py",
         "tools/registry.json",
         "tools/scripts/adr_index_check.py",
         "tools/scripts/index_entry.py",
@@ -181,9 +200,65 @@ def test_source_and_wheel_ship_only_graph_runtime(tmp_path):
         wheel_paths = wheel.namelist()
         metadata = wheel.read(next(p for p in wheel_paths if p.endswith("/METADATA")))
     assert "momotron_lib/cli.py" in wheel_paths
+    assert "momotron_lib/__main__.py" in wheel_paths
+    assert "momotron_lib/_skill/selftest/fake_acpx_graph.py" in wheel_paths
+    assert any(p.endswith("/selftest/fake_acpx_graph.py") for p in source_paths)
+    assert b"Requires-Dist: pydantic<3,>=2\n" in metadata
     assert "momotron_lib/_skill/examples/graph-plan/plan.edn" in wheel_paths
     assert not any(
         p.endswith((".yaml", ".yml", "/yamlio.py", "/pim_convert.py")) for p in source_paths + wheel_paths
     )
     assert not any("/.momotron/plans/" in p for p in source_paths + wheel_paths)
     assert b"pyyaml" not in metadata.lower()
+
+
+def _scratch_tool_env(tmp_path, pim_binding):
+    home = tmp_path / "home"
+    config = home / ".config" / "momotron"
+    config.mkdir(parents=True)
+    site = Path(pim_binding.__file__).parents[1]
+    (config / "config.json").write_text(json.dumps({"schema_version": 1, "pim": {"site": str(site)}}))
+    env = clean_env(home, config.parent)
+    env["TMPDIR"] = str(tmp_path)
+    env["PATH"] = os.pathsep.join(
+        entry
+        for entry in env["PATH"].split(os.pathsep)
+        if entry and not Path(entry).resolve().is_relative_to(ROOT)
+    )
+    return home, env
+
+
+@pytest.mark.req("REQ-MOMO-012")
+def test_built_wheel_runs_controller(tmp_path, pim_binding):
+    home, env = _scratch_tool_env(tmp_path, pim_binding)
+    built = subprocess.run(
+        ["uv", "build", "--wheel", "--out-dir", str(tmp_path), str(ROOT)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert built.returncode == 0, built.stdout + built.stderr
+    wheel = next(tmp_path.glob("*.whl"))
+    installed = subprocess.run(
+        ["uv", "tool", "install", "--from", str(wheel), "momotron"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    proc = subprocess.run(
+        [home / ".local/bin/momotron", "selftest", "--backend", "edn"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    report = json.loads(proc.stdout)
+    assert Path(report["skill_root"]).is_relative_to(home)
+    assert any(check["name"] == "edn: run" and check["ok"] for check in report["checks"])
