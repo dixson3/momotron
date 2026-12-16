@@ -246,3 +246,35 @@ def test_publish_refuses_unfinished_runs_live_controllers_and_a_moved_head(
         rec.publish(terminal="exception", reason="stop")
     assert ei.value.code == "head-moved"
     assert not (pl.run.path / R.RESULT_FILE).exists()
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True)
+
+
+def test_committed_run_archives_verify_from_tracked_files(tmp_path, pim_binding):
+    """Every published run committed under ``.momotron/plans`` verifies from the files Git tracks.
+
+    The plan directory is extracted with ``git archive``, so an untracked local file cannot make
+    the check pass: an index that lists a file the repository does not track fails here. The run
+    time grows with each committed archive."""
+    inside = _git("rev-parse", "--is-inside-work-tree")
+    if inside.returncode != 0 or inside.stdout.strip() != "true":
+        pytest.skip("not a Git checkout: committed run archives cannot be listed")
+    listed = _git("ls-files", "-z", "--", ".momotron/plans/*/runs/*/result.edn")
+    assert listed.returncode == 0, listed.stderr
+    results = [Path(p) for p in listed.stdout.split("\0") if p]
+    assert results, "the repository tracks at least one published run (edn-run-stores)"
+    for i, plan_dir in enumerate(sorted({r.parents[2] for r in results})):
+        tar = tmp_path / f"plan-{i}.tar"
+        made = _git("archive", "--format=tar", "-o", str(tar), "HEAD", "--", plan_dir.as_posix())
+        assert made.returncode == 0, made.stderr
+        dest = tmp_path / f"clone-{i}"
+        dest.mkdir()
+        subprocess.run(["tar", "-xf", str(tar), "-C", str(dest)], check=True)
+        for r in sorted(r for r in results if r.parents[2] == plan_dir):
+            report = R.verify(dest / r.parent, offline_pim=pim_binding)
+            assert report["problems"] == [], (r.parent.as_posix(), report["problems"])
