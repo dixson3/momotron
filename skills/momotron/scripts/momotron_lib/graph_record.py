@@ -37,6 +37,7 @@ can serve next to the original) and answers the same provenance queries.
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -50,6 +51,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from . import config as cfgmod
 from . import graph_execute as X
 from . import graph_layout as G
 from . import graph_planning as P
@@ -71,21 +73,17 @@ EVIDENCE_DIRS = ("attempts", "controller", "sessions", "artifacts")
 # record file the record identifies by path: a pinned input, or a listed snapshot copy.
 RECORD_DIRS = ("attempts", "sessions", "controller", "artifacts")
 RECORD_TOP = ("run.json", GRAPH_FILE, RESULT_FILE, ARCHIVE_FILE, INDEX_REL)
-CACHE_PARTS = frozenset({".clj-kondo", ".lsp", "__pycache__", ".DS_Store"})
-CACHE_NAMES = frozenset({".intervention-answer.lock"})
-_ATOMIC_TMP = re.compile(r"^\..+\.[^.]+\.tmp$")  # ledger.atomic_write: .<name>.<random>.tmp
 _REVISION_INPUT = re.compile(r"^inputs/revisions/[0-9a-f]{64}\.edn$")
 _GIT_ENV_DROP = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 GIT_TIMEOUT = 30
 
 
 def is_cache(rel: Path) -> bool:
-    """Rule ``cache``: editor and interpreter caches and Momotron's own transient files."""
-    return (
-        bool(CACHE_PARTS & set(rel.parts))
-        or rel.suffix == ".pyc"
-        or rel.name in CACHE_NAMES
-        or bool(_ATOMIC_TMP.match(rel.name))
+    """Rule ``cache``: machine-local files (editor and interpreter caches, lock files, Momotron's
+    and pim's temporaries). The names come from the table that also feeds the ignore rules
+    ``momotron init`` writes (``config.MACHINE_LOCAL_*``)."""
+    return not cfgmod.MACHINE_LOCAL_DIRS.isdisjoint(rel.parts[:-1]) or any(
+        fnmatch.fnmatchcase(part, pattern) for part in rel.parts for pattern in cfgmod.MACHINE_LOCAL_FILES
     )
 
 

@@ -96,7 +96,20 @@ def graph_plan_start(cfg: cfgmod.Config, name: str, title: str | None, objective
         started = G.start(pd, pim, cfg=cfg)["run_id"]
     run = pd.run()
     out = _planner_view(pim, run, lambda pl: pl.next())
-    return {**out, "engine": "graph", "plan": pd.name, "run_id": run.run_id, "started": started}
+    out = {**out, "engine": "graph", "plan": pd.name, "run_id": run.run_id, "started": started}
+    return with_gitignore_warning(cfg, out, run.path)
+
+
+def with_gitignore_warning(cfg: cfgmod.Config, out: dict, run_dir: str | Path | None = None) -> dict:
+    """Add warnings to the result of a verb that created a run: the project is in a Git work tree
+    and lacks the current ignore rules, or a project rule excludes the run directory itself.
+    Nothing is changed: ``momotron init`` writes the rules, the project owns its own."""
+    root = Path(cfg.project_root)
+    found = [cfgmod.gitignore_warning(root)]
+    if run_dir is not None:
+        found.append(cfgmod.run_ignored_warning(root, run_dir))
+    warnings = [*(out.get("warnings") or []), *(w for w in found if w)]
+    return {**out, "warnings": warnings} if warnings else out
 
 
 def graph_status(cfg: cfgmod.Config, plan_dir: Path) -> dict:

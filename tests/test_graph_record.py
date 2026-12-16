@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from momotron_lib import config as C
 from momotron_lib import graph_execute as X
 from momotron_lib import graph_layout as G
 from momotron_lib import graph_record as R
@@ -365,7 +366,12 @@ def test_cache_and_unpinned_files_are_left_out_and_a_clone_without_them_verifies
         ".DS_Store": "cache",
         ".intervention-answer.lock": "cache",
         f"attempts/{attempt}/.result.json.x1y2z3.tmp": "cache",
-        f"attempts/{attempt}/__pycache__/m.cpython-314.pyc": "cache",
+        f"attempts/{attempt}/.result.json.tmp-4711-ab12": "cache",
+        f"attempts/{attempt}/.result.edn.fmt-tmp-4711-ab12": "cache",
+        f"attempts/{attempt}/result.edn.lock": "cache",
+        f"attempts/{attempt}/.attempt.lock": "cache",
+        f"attempts/{attempt}/__pycache__/sentinel.txt": "cache",
+        f"attempts/{attempt}/m.cpython-314.pyc": "cache",
         "inputs/notes.txt": "unpinned-input",
         "inputs/revisions/draft.edn": "unpinned-input",
         "inputs/processes/plan-task/extra.md": "unpinned-input",
@@ -379,7 +385,7 @@ def test_cache_and_unpinned_files_are_left_out_and_a_clone_without_them_verifies
     idx = _index_doc(pl)
     assert {e["path"]: e["rule"] for e in idx["excluded"]} == stray
     assert idx["excluded"] == sorted(idx["excluded"], key=lambda e: e["path"])
-    assert out["excluded"] == {"cache": 7, "unpinned-input": 3}
+    assert out["excluded"] == {"cache": 12, "unpinned-input": 3}
     listed = _listed(pl)
     assert not listed & set(stray) and revision in listed
     assert "artifacts/workspace/.lsp/settings.json" in listed  # a named file is never cache
@@ -406,6 +412,7 @@ def test_git_ignored_files_are_left_out_and_an_ignored_record_file_is_refused(
 
     assert X.Controller(pl, workspace, worker).run_loop()["result"] == "completed"
     run, project = pl.run.path, pl.run.plan.path.parents[2]
+    # Projects without the managed block still use their root ignore rules.
     git_project(project, "*.scratch\n!keep.scratch\n**/attempts/*/result.json\nbuild/\n")
     (run / "evidence").mkdir()
     for name in ("a.scratch", "keep.scratch", "tracked.scratch"):
@@ -438,6 +445,47 @@ def test_git_ignored_files_are_left_out_and_an_ignored_record_file_is_refused(
     assert "evidence/a.scratch" not in listed
     moved = _clone(pl, tmp_path, {"evidence/a.scratch"})
     assert R.verify(moved, offline_pim=pl.pim)["problems"] == []
+
+
+def test_ignored_snapshot_artifacts_can_be_force_added_or_reincluded_after_the_block(
+    setup, workspace, git_project
+):
+    pl = setup(pol=policy(DOCS_MAY))
+    run, project = pl.run.path, pl.run.plan.path.parents[2]
+    git_project(project, "dist/\n")
+    C.init_project(project)
+
+    def worker(packet):
+        reply: dict[str, Any] = Worker()(packet)
+        if packet["owner"] == "t1" and not packet.get("hook"):
+            ws = Path(packet["workspace"])
+            (ws / "dist").mkdir()
+            (ws / "dist/app.js").write_text("ready\n")
+            (ws / ".gitignore").write_text("dist/\n")
+            (ws / ".declared.lock").write_text("named artifact\n")
+            reply["outputs"]["artifacts"].extend([".gitignore", "dist/app.js", ".declared.lock"])
+        return reply
+
+    assert X.Controller(pl, workspace, worker).run_loop()["result"] == "completed"
+    with pytest.raises(MomoError) as ei:
+        _publish(pl, workspace)
+    assert ei.value.code == "evidence-ignored"
+    snapshot = "artifacts/workspace"
+    nested = f"{snapshot}/dist/app.js"
+    lock = f"{snapshot}/.declared.lock"
+    refused = {f["path"]: f for f in ei.value.detail["files"]}
+    assert set(refused) == {nested, lock}
+    assert refused[nested]["source"].endswith(f"/{snapshot}/.gitignore")
+    assert refused[lock]["pattern"] == "plans/**/.*.lock"
+    _git_add(project, run / nested)
+    gi = project / ".momotron/.gitignore"
+    exception = f"!plans/*/runs/*/{lock}\n"
+    gi.write_text(gi.read_text().replace("/cache/\n", "old-cache/\n") + exception)
+    assert C.init_project(project)["updated"] == [".momotron/.gitignore"]
+    assert gi.read_text().endswith(f"{C.GITIGNORE_END}\n{exception}")
+    assert _publish(pl, workspace)["outcome"] == "completed"
+    assert {nested, lock, f"{snapshot}/.gitignore"} <= _listed(pl)
+    assert R.verify(run, offline_pim=pl.pim)["problems"] == []
 
 
 def test_an_ignore_rule_for_a_file_publish_writes_later_is_refused(setup, workspace, git_project):

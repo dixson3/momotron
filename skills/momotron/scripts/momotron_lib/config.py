@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import stat
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,6 +19,7 @@ from typing import Any
 
 from . import skill_root
 from .errors import MomoError
+from .ledger import atomic_write
 from .schema import validate_config
 
 BUILTIN: dict[str, Any] = {
@@ -199,14 +202,161 @@ def resolve(
     return Config(root, values, prov, processes, files)
 
 
-GITIGNORE = "# momotron: the cache is disposable; never store state here\ncache/\n"
+# The file earlier versions of `init` wrote. It is replaced by the managed block.
+LEGACY_GITIGNORE = "# momotron: the cache is disposable; never store state here\ncache/\n"
+
+# Machine-local names inside a plan directory, as (name, is a directory), in the order the
+# ignore block lists them. One table feeds the ignore rules `init` writes and the artifact
+# index's `cache` rule (graph_record), so the two cannot diverge: a file Git ignores under this
+# table is also a file the published record does not list.
+MACHINE_LOCAL: tuple[tuple[str, bool], ...] = (
+    ("*.edn.lock", False),  # pim store and document locks
+    (".*.lock", False),  # .intervention-answer.lock, the review page lock .plan.html.lock
+    (".*.tmp", False),  # Momotron atomic-write temporaries: .<name>.<random>.tmp
+    (".*.tmp-*", False),  # pim temporaries: .<name>.tmp-<pid>-<hex>
+    (".*.fmt-tmp-*", False),  # pim temporaries: .<name>.fmt-tmp-<pid>-<hex>
+    (".clj-kondo", True),  # editor and interpreter caches
+    (".lsp", True),
+    ("__pycache__", True),
+    ("*.pyc", False),
+    (".DS_Store", False),
+)
+MACHINE_LOCAL_DIRS = frozenset(name for name, is_dir in MACHINE_LOCAL if is_dir)
+MACHINE_LOCAL_FILES = tuple(name for name, is_dir in MACHINE_LOCAL if not is_dir)
+# Files of a run directory that are machine-local or rebuilt from the record.
+RUN_LOCAL = ("store/", "controller.json", "graph.partial.edn")
+
+GITIGNORE_BEGIN = (
+    "# >>> momotron managed block: written by `momotron init`, edits between the markers are replaced"
+)
+GITIGNORE_END = "# <<< momotron managed block"
+
+
+def gitignore_block() -> list[str]:
+    """Return the managed rules in Git precedence order, relative to ``.momotron/``."""
+    return [
+        GITIGNORE_BEGIN,
+        "/cache/",
+        "!plans/*/runs/*/**",
+        *(f"plans/*/runs/*/{name}" for name in RUN_LOCAL),
+        *(f"plans/**/{name}/" if is_dir else f"plans/**/{name}" for name, is_dir in MACHINE_LOCAL),
+        GITIGNORE_END,
+    ]
+
+
+def merge_gitignore(existing: str | None, where: Path | str = ".momotron/.gitignore") -> str:
+    """Maintain the managed rules while preserving the marker lines and all surrounding bytes.
+
+    For mixed line endings, follow the begin marker's ending when replacing a block,
+    or the first existing line ending when appending one.
+    """
+    block = gitignore_block()
+    if existing is None or existing == LEGACY_GITIGNORE:
+        return "\n".join(block) + "\n"
+    lines = re.findall(r"[^\n]*\n|[^\n]+", existing)
+    markers = (GITIGNORE_BEGIN, GITIGNORE_END)
+    marks = [(i, line.strip()) for i, line in enumerate(lines) if line.strip() in markers]
+    if [marker for _, marker in marks] == list(markers):
+        (begin, _), (end, _) = marks
+        eol = "\r\n" if lines[begin].endswith("\r\n") else "\n"
+        return "".join(lines[: begin + 1]) + eol.join(block[1:-1]) + eol + "".join(lines[end:])
+    if marks:
+        line, problem = marks[0][0], "the begin marker has no end marker"
+        for n, (at, marker) in enumerate(marks):
+            if n >= len(markers) or marker != markers[n]:
+                line = at
+                problem = (
+                    "an end marker comes before a begin marker"
+                    if n == 0
+                    else "the markers appear more than once or out of order"
+                )
+                break
+        raise MomoError(
+            "gitignore-malformed",
+            f"{where}:{line + 1}: {problem}. Nothing was written. Repair or remove the managed block "
+            "(the two marker lines and the lines between them) and run `momotron init` again.",
+            file=str(where),
+            line=line + 1,
+        )
+    first_break = existing.find("\n")
+    eol = "\r\n" if first_break > 0 and existing[first_break - 1] == "\r" else "\n"
+    body = existing + eol if existing and not existing.endswith("\n") else existing
+    return body + eol.join(block) + eol
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess | None:
+    """Run Git in ``root`` (None: Git is unavailable or did not answer in time)."""
+    try:
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _read_exact(path: Path) -> str | None:
+    """Read a regular UTF-8 ignore file with its original line endings, if it exists."""
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise MomoError("gitignore-unreadable", f"{path} must be a regular file", file=str(path))
+        with path.open(encoding="utf-8", newline="") as fh:
+            return fh.read()
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError) as e:
+        raise MomoError("gitignore-unreadable", f"cannot read {path}: {e}", file=str(path)) from e
+
+
+def gitignore_current(root: Path) -> bool:
+    """Whether the project's ``.momotron/.gitignore`` holds the current managed block."""
+    gi = root / ".momotron" / ".gitignore"
+    try:
+        text = _read_exact(gi)
+        return text is not None and merge_gitignore(text, gi) == text
+    except MomoError:
+        return False
+
+
+def gitignore_warning(root: Path) -> str | None:
+    """A warning for verbs that create a run: the project is in a Git work tree and its ignore
+    rules are missing or out of date, so a run store would show as untracked."""
+    inside = _git(root, "rev-parse", "--is-inside-work-tree")
+    if inside is None or inside.returncode != 0 or inside.stdout.strip() != "true":
+        return None
+    if gitignore_current(root):
+        return None
+    return (
+        f"{root / '.momotron' / '.gitignore'} does not hold the current Momotron ignore rules. "
+        "Run `momotron init` to make Git ignore the run store and other machine-local files."
+    )
+
+
+def run_ignored_warning(root: Path, run_dir: Path | str) -> str | None:
+    """A warning for verbs that create a run: a rule of the project excludes the run directory or
+    one of its parents. Git does not re-include below an excluded directory, so the managed block's
+    re-include line cannot reach the run and the whole record stays untracked."""
+    found = _git(root, "check-ignore", "-q", "--", str(run_dir))
+    if found is None or found.returncode != 0:
+        return None
+    return (
+        f"Git ignores the run directory {run_dir}. Momotron's ignore rules cannot re-include a path "
+        "below an excluded directory. Narrow the rule, or track the record with `git add -f` after publish."
+    )
 
 
 def init_project(project: str | os.PathLike | None = None) -> dict:
-    """Create the project support tree (REQ-MOMO-003.e). Idempotent; never overwrites."""
+    """Create the project support tree (REQ-MOMO-003.e). Idempotent. It creates what is missing
+    and maintains one thing in an existing file: the managed block of ``.momotron/.gitignore``."""
     root = find_project_root(project)
     mdir = root / ".momotron"
-    created = []
+    gi = mdir / ".gitignore"
+    before = _read_exact(gi)
+    after = merge_gitignore(before, gi)  # raises before anything is created
+    created, updated = [], []
+    if after != before:
+        try:
+            atomic_write(gi, after.encode("utf-8"))
+        except OSError as e:
+            raise MomoError("gitignore-unwritable", f"cannot write {gi}: {e}", file=str(gi)) from e
+        (created if before is None else updated).append(str(gi.relative_to(root)))
     for sub in ("processes", "cache"):
         d = mdir / sub
         if not d.exists():
@@ -217,8 +367,4 @@ def init_project(project: str | os.PathLike | None = None) -> dict:
         doc = {"schema_version": 1, "engine": "graph"}
         cfg.write_text(json.dumps(doc, indent=2) + "\n")
         created.append(str(cfg.relative_to(root)))
-    gi = mdir / ".gitignore"
-    if not gi.exists():
-        gi.write_text(GITIGNORE)
-        created.append(str(gi.relative_to(root)))
-    return {"project_root": str(root), "created": created}
+    return {"project_root": str(root), "created": created, "updated": updated}

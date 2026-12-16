@@ -237,3 +237,169 @@ def test_runs_without_the_pinned_controller_role_report_the_rerun_hint(pim_bindi
     code, out = momo("run", "old")
     assert code == 2 and out["error"]["code"] == "process-not-pinned"
     assert "graph rerun" in out["error"]["detail"]["hint"]
+
+
+# ------------------------------------------------------------ what Git tracks of a run
+
+
+@pytest.fixture
+def git_env(monkeypatch):
+    """Git isolated from the user's and the system's configuration, with a commit identity."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        monkeypatch.delenv(name, raising=False)
+    for who in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{who}_NAME", "Test Operator")
+        monkeypatch.setenv(f"GIT_{who}_EMAIL", "operator@example.invalid")
+
+
+def _git(cwd: Path, *args: str) -> str:
+    proc = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True)
+    assert proc.returncode == 0, (args, proc.stderr)
+    return proc.stdout
+
+
+def _git_project(tmp_path: Path, pim_binding, fake_acpx, backend: str) -> tuple[Path, Momo]:
+    project = tmp_path / "git project"
+    project.mkdir()
+    _git(project, "init", "-q")
+    (project / ".gitignore").write_text("dist/\n__pycache__/\n*.log\n")  # rules a project often has
+    momo = Momo(project, tmp_path, _site(pim_binding), fake_acpx)
+    code, out = momo("init")
+    assert code == 0 and ".momotron/.gitignore" in out["created"], out
+    if backend == "ladybug":
+        cfg_file = project / ".momotron" / "config.json"
+        cfg_file.write_text(json.dumps({**json.loads(cfg_file.read_text()), "pim": {"store": "ladybug"}}))
+    return project, momo
+
+
+@pytest.mark.req("REQ-MOMO-003")
+@pytest.mark.parametrize("backend", ["edn", "ladybug"])
+def test_a_published_run_in_a_git_project_is_tracked_and_its_clone_verifies(
+    pim_binding, tmp_path, fake_acpx, backend, git_env
+):
+    project, momo = _git_project(tmp_path, pim_binding, fake_acpx, backend)
+    ws = tmp_path / "target repo"
+    ws.mkdir()
+    assert momo("new", "svc", "--title", "Service", "--objective", "Ship it")[0] == 0
+    code, out = momo("plan", "start", "svc", "--actor", "alice")
+    assert code == 10 and "warnings" not in out, out  # the block is current: nothing to warn about
+    assert _plan_loop(momo)["state"] == "validated"
+    assert momo("render", "svc")[0] == 0  # leaves the review page lock beside plan.html
+    code, out = momo("run", "svc", "--workspace", ws)
+    assert code == 0 and out["result"] == "completed", out
+    plan_dir = project / ".momotron" / "plans" / "svc"
+    run_dir = next((plan_dir / "runs").iterdir())
+    run_rel = run_dir.relative_to(project).as_posix()
+    attempt = next(p for p in (run_dir / "attempts").iterdir() if p.is_dir())
+    # one machine-local file per pattern of the block, planted before publish
+    planted = [
+        run_dir / ".intervention-answer.lock",
+        attempt / ".result.json.k3j2h1.tmp",
+        attempt / ".result.json.tmp-4711-ab12",
+        attempt / ".result.edn.fmt-tmp-4711-ab12",
+        attempt / "result.edn.lock",
+        attempt / "__pycache__" / "sentinel.txt",
+        attempt / "m.cpython-314.pyc",
+        attempt / ".DS_Store",
+        attempt / ".lsp" / ".cache" / "db.transit.json",
+        attempt / ".clj-kondo" / ".cache" / "v1" / "lock",
+    ]
+    for f in planted:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("x")
+    code, pub = momo("graph", "publish", "svc", "--workspace", ws)
+    assert code == 0 and pub["outcome"] == "completed", pub
+
+    listed = {
+        f["dsn"].removeprefix("file:")
+        for f in json.loads((run_dir / "artifacts/index.json").read_text())["files"]
+    }
+    status = _git(project, "status", "--porcelain", "-z", "--untracked-files=all").split("\0")[:-1]
+    assert all(line.startswith("?? ") for line in status), status
+    untracked = {line.removeprefix("?? ") for line in status}
+    for f in planted:  # each is ignored by Git and absent from the index
+        assert f.relative_to(run_dir).as_posix() not in listed, f
+        assert f.relative_to(project).as_posix() not in untracked, f
+    local = {
+        f"{run_rel}/controller.json",
+        f"{run_rel}/graph.partial.edn",
+        ".momotron/plans/svc/.plan.html.lock",
+    }
+    assert not untracked & local and not any(p.startswith(f"{run_rel}/store/") for p in untracked)
+    assert (run_dir / "store").is_dir() and (plan_dir / ".plan.html.lock").is_file()  # present, and ignored
+    for name in (
+        "run.json",
+        "graph.edn",
+        "result.edn",
+        "archive.json",
+        "inputs/manifest.json",
+        "artifacts/index.json",
+    ):
+        assert f"{run_rel}/{name}" in untracked, name
+    assert any(p.startswith(f"{run_rel}/attempts/") for p in untracked)
+    logs = [p for p in untracked if p.endswith(".log")]
+    assert logs and all(p.startswith(run_rel) for p in logs)  # kept despite the project's *.log rule
+    # every listed file is one Git will track
+    assert {f"{run_rel}/{k}" for k in listed} <= untracked
+    plan_rel = plan_dir.relative_to(project).as_posix()
+    plan_files = {".gitignore", ".momotron/.gitignore", ".momotron/config.json"} | {
+        f"{plan_rel}/{name}" for name in ("plan.edn", "plan.html")
+    }
+    tracked_run_files = {"run.json", "graph.edn", "result.edn", "archive.json"}
+    tracked_run_dirs = ("inputs/", "attempts/", "artifacts/", "sessions/", "controller/", "evidence/")
+    run_paths = {p.removeprefix(f"{run_rel}/") for p in untracked if p.startswith(f"{run_rel}/")}
+    assert {p for p in run_paths - tracked_run_files if not p.startswith(tracked_run_dirs)} == set()
+    revision_files = {p for p in untracked if p.startswith(f"{plan_rel}/revisions/")}
+    assert revision_files and all(p.endswith((".edn", ".notes.json")) for p in revision_files)
+    assert untracked == plan_files | revision_files | {f"{run_rel}/{p}" for p in run_paths}
+
+    _git(project, "add", "-A")
+    _git(project, "commit", "-q", "-m", "record the run")
+    clone = tmp_path / "clone"
+    _git(tmp_path, "clone", "-q", str(project), str(clone))
+    cloned = Momo(clone, tmp_path, _site(pim_binding), fake_acpx)
+    assert not (clone / run_rel / "store").exists()
+    code, ver = cloned("graph", "verify", "svc")
+    assert code == 0 and ver["result"] == "ok" and ver["problems"] == [], ver
+    code, res = cloned("graph", "restore", clone / run_rel, "--dest", tmp_path / "restored")
+    assert code == 0 and res["import"]["forked"], res
+
+
+@pytest.mark.req("REQ-MOMO-003")
+def test_run_creating_verbs_warn_until_init_writes_the_ignore_rules(
+    pim_binding, tmp_path, fake_acpx, git_env
+):
+    project, momo = _git_project(tmp_path, pim_binding, fake_acpx, "edn")
+    gi = project / ".momotron" / ".gitignore"
+    gi.write_text("cache/\n")  # a project initialised before the block existed
+    assert momo("new", "fresh")[0] == 0
+    code, out = momo("graph", "start", "fresh")
+    assert code == 0 and len(out["warnings"]) == 1 and "momotron init" in out["warnings"][0], out
+    assert momo("new", "svc")[0] == 0
+    code, out = momo("plan", "start", "svc", "--actor", "alice")
+    assert code == 10 and len(out["warnings"]) == 1 and "momotron init" in out["warnings"][0], out
+    assert gi.read_text() == "cache/\n"  # a warning changes nothing
+    code, out = momo("graph", "rerun", "svc")
+    assert code == 0 and "momotron init" in out["warnings"][0], out
+    code, out = momo("init")
+    assert out["updated"] == [".momotron/.gitignore"]
+    code, out = momo("graph", "rerun", "svc")
+    assert code == 0 and "warnings" not in out, out
+
+
+@pytest.mark.req("REQ-MOMO-003")
+def test_run_creation_warns_when_git_excludes_a_parent(pim_binding, tmp_path, fake_acpx, git_env):
+    project, momo = _git_project(tmp_path, pim_binding, fake_acpx, "edn")
+    root_ignore = project / ".gitignore"
+    root_ignore.write_text("runs/\n")
+    assert momo("new", "svc")[0] == 0
+    code, out = momo("graph", "start", "svc")
+    assert code == 0 and len(out["warnings"]) == 1, out
+    assert "Git ignores the run directory" in out["warnings"][0] and out["run_dir"] in out["warnings"][0]
+    assert root_ignore.read_text() == "runs/\n"
+    assert momo("init")[1]["updated"] == []  # the managed block was already current
+    root_ignore.write_text("runs/\n!runs/\n")
+    code, out = momo("graph", "rerun", "svc")
+    assert code == 0 and "warnings" not in out, out

@@ -6,19 +6,9 @@ build/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
-.momotron/cache/
 test-artifacts/
 .pi/subagent-schedules/
 
-# editor/tool droppings and pim lock files inside plan directories
-.momotron/plans/**/.clj-kondo/
-.momotron/plans/**/.lsp/
-.momotron/plans/**/*.edn.lock
+# editor droppings; the rules for .momotron/ are in .momotron/.gitignore (written by `momotron init`)
 .clj-kondo/
 .lsp/
-
-# run stores and the controller lease: a published run is reproducible from its graph.edn
-# (`momotron graph restore`), and controller.json is mutable lease state
-.momotron/plans/*/runs/*/store/
-.momotron/plans/*/runs/*/controller.json
-.momotron/plans/*/runs/*/graph.partial.edn
