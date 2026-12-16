@@ -1,0 +1,14 @@
+{
+ "status": "succeeded",
+ "summary": "Require PIM contract v3, attempt identity v2 and the named Python binding features before opening a graph store. Document the minimum PIM revision. Both backends are supported at b1ad0f6. Ruff lint and changed-file formatting passed. The resumed gate recorded 55 passing targeted tests; the gate and coverage rerun passed 43 tests. The four unrelated formatting files are reserved for issue 18. No acceptance deviations.",
+ "outputs": {
+  "summary": "Require PIM contract v3, attempt identity v2 and the named Python binding features before opening a graph store. Document the minimum PIM revision. Both backends are supported at b1ad0f6. Ruff lint and changed-file formatting passed. The resumed gate recorded 55 passing targeted tests; the gate and coverage rerun passed 43 tests. The four unrelated formatting files are reserved for issue 18. No acceptance deviations.",
+  "artifacts": [
+   ".momotron/plans/pim-surface/runs/20261216-01/run.json",
+   "docs/pim-backend.md",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "skills/momotron/SKILL.md",
+   "tests/test_graph_layout.py"
+  ]
+ }
+}

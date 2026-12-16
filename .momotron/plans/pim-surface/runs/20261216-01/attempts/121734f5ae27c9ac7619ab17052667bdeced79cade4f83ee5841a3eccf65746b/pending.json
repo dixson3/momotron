@@ -1,0 +1,42 @@
+{
+ "attempt": "121734f5ae27c9ac7619ab17052667bdeced79cade4f83ee5841a3eccf65746b",
+ "claimant": "worker",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "namespace": "plan-task",
+ "occurrence": "eddd488176301134442e83a99d159bff4e34ac5f959cc087aa2964fd64e6eb6b",
+ "outputs": {
+  "artifacts": [
+   "docs/graph-runtime.md",
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_record.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/scripts/momotron_lib/pim_backend.py",
+   "tests/test_graph_execute.py",
+   "tests/test_graph_layout.py"
+  ],
+  "summary": "Use the PIM constructor lock option and preserve structured refusal and timing details. The document engine keeps its existing conflict code. A rejected result is failed before acknowledgement, with a durable marker for replay after interruption. Record a contract-coded refusal of the recovery fail, and leave unexpected errors pending. Cached handles reopen for a changed wait. The guide records the effective full-wait retry policy and the old environment variable override behaviour.\n\nRuff lint and changed-file formatting passed. The initial broader run passed 81 tests and failed the lock test because its probe watched submission instead of the constructor. After correcting the probe, the focused rerun passed 11 tests (including coverage), with 71 deselected. The real one-second lock test passed with a 500 ms tolerance. No deviations."
+ },
+ "persisted_at": "2026-12-16T21:43:18+00:00",
+ "pid": "plan-task",
+ "process_run": "5ef2f4bde2b82ee473d5e8af2679f1ed0ed9c9d3d2561922d6038fdd895e0f63",
+ "reason": null,
+ "result": {
+  "agent": {
+   "path": "processes/plan-task/agents/worker.md",
+   "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400"
+  },
+  "artifacts": {
+   "docs/graph-runtime.md": "7e4ab6b4c48c771a0a63f1686207d741de0d9e78669adc90ff35647584eb98c9",
+   "skills/momotron/scripts/momotron_lib/graph_execute.py": "1a229df6df6b7ff87839d2c4f1713d46e42ff1337600c065edc74d305dd3293b",
+   "skills/momotron/scripts/momotron_lib/graph_record.py": "4755f813cd7e920ea19efbd38fc51f5d2cf097c591cc5b251633d0a50f39a9f9",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py": "50b37d3f474796de905f2c7e19f82630a07410685d1e9596cf94ad2f0f0860b7",
+   "skills/momotron/scripts/momotron_lib/pim_backend.py": "f55509c5a3845e86ff3f04c5c5862f0a33254d7c97a2b95db328da31a74ded4f",
+   "tests/test_graph_execute.py": "08eacdef2c93558dc0d0937acde96aed525e70addaede43fedc237accd6f301d",
+   "tests/test_graph_layout.py": "472733149f634f0b39d2b4b9676b54c8680c238690fbab6d29155ca94d198dce"
+  },
+  "summary": "Use the PIM constructor lock option and preserve structured refusal and timing details. The document engine keeps its existing conflict code. A rejected result is failed before acknowledgement, with a durable marker for replay after interruption. Record a contract-coded refusal of the recovery fail, and leave unexpected errors pending. Cached handles reopen for a changed wait. The guide records the effective full-wait retry policy and the old environment variable override behaviour.\n\nRuff lint and changed-file formatting passed. The initial broader run passed 81 tests and failed the lock test because its probe watched submission instead of the constructor. After correcting the probe, the focused rerun passed 11 tests (including coverage), with 71 deselected. The real one-second lock test passed with a 500 ms tolerance. No deviations."
+ },
+ "result_sha256": "f40031fb3efc4f35526526027161b76f3d2ca126e9a8847368ce678504008885",
+ "schema": "momotron-graph-pending/1"
+}

@@ -1,0 +1,33 @@
+{
+ "outputs": {
+  "findings": [
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "errors",
+    "text": "The settle rule for result_digest_mismatch and output_contract_violation writes the refusal first and then calls run fail. settle skips an attempt that has ack.json (graph_execute.py:845) and Driver.drive re-sends pending.json for any running occurrence without reading ack.json (graph_execute.py:333-339). A crash between the two writes leaves a refused ack on a running attempt, and every later step raises the same refusal. The criterion also does not say what settle does when its own run fail is refused; PIM checks the digest before attempt staleness (pim process.rs:209-216), so stale_attempt is possible. Fail the attempt before recording, or make the record resumable, and add a crash-point test."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "errors",
+    "text": "The handle wait is fixed at min(budget, 10 s) and a retry starts only when a full wait still fits. With the default 30 s budget the second attempt ends just after 20 s (edn_call sleeps 0.02 s between attempts, pim_backend.py:412), so the third never starts and store-busy is raised after about 20 s. Today the last attempt is shortened to the remainder and the call waits close to 30 s (lock_wait_ms, pim_backend.py:324-330). The budget rule holds, but the effective wait drops by a third. State it in the guide, or pass the remainder as the per-call lock_timeout_ms where the call goes through verb, run, builtin or read_session."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "docs",
+    "text": "Issue errors requires the guide to say that a shorter PIM_EDN_LOCK_TIMEOUT_MS no longer shortens Momotron's calls. Issue docs requires docs/graph-runtime.md to drop the environment variable from its text and tables. If the guide is docs/graph-runtime.md the two criteria conflict. The variable is also absent from the documentation today: grep finds no PIM_EDN_LOCK_TIMEOUT_MS in docs/*.md, README.md or skills/momotron/SKILL.md, so there is nothing to drop. Keep the one sentence from errors (the store-busy row, docs/graph-runtime.md:92) and delete the drop clause from docs."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "session",
+    "text": "No criterion bounds the loads of observe or controller-step on a completed run: the test only requires equal counts for two and six tasks and states them. The one-second acceptance of issue #17 is a recorded measurement with a clause that lets the plan finish when it is missed. The plan can therefore complete with every test passing and #17 unmet. Assert the stated load counts as upper bounds in the step-cost test, and have the result say that #17 stays open when either EDN time on the 82-command store is one second or more."
+   }
+  ],
+  "verdict": "accept"
+ },
+ "status": "succeeded",
+ "summary": "Revision 2 is executable as written: dependencies are acyclic (gate, errors, then archive and session, then docs) and every PIM behaviour the plan relies on is present in the b1ad0f6 binding. Four nonblocking notes for the executor, none requiring another revision."
+}

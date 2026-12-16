@@ -1,0 +1,54 @@
+{
+ "attempt": "8862eff75547a98ceb660ba301c51e69155e0406f40caa074fac90996cb12215",
+ "element": "plan-validation#round/red-team",
+ "kind": "complete",
+ "occurrence": "a1ce525c6e9174411956e086e96469bed8d39c2b9687fd455b898620ef3cbbeb",
+ "reason": null,
+ "result_sha256": "2553a31d8a23631e9e3f39292ec93621b61d1ab8dd81880fc2c133f22cda4cd3",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "The premise that PIM leaves the attempt running holds for output_contract_violation only. result_digest_mismatch is checked before attempt identity (pim crates/pim-app/src/process.rs:210-216), so the attempt may be settled or superseded, or its run ended, and settle's own run fail is then refused with result_conflict, stale_attempt or not_running. tests/test_graph_execute.py:551-560 produces this case on a completed run and has to keep passing. The plan gives no rule for a refused fail. Fix: a contract-coded refusal of that fail is recorded with the refusal and not raised."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "settle writes ack.json before it fails the attempt, and it skips every attempt that has ack.json (graph_execute.py:845). If the fail is not committed (crash, store-busy), the attempt stays running. Driver.drive re-sends pending.json for a running occurrence without reading ack.json (graph_execute.py:333-339), so every later step raises the same refusal. The forced-code test passes without covering this. Fix: send the fail before writing the ack (a repeat with the same reason is replayed), or have settle repeat the fail while the ack records no failure."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "Handles are cached per namespace (graph_planning.py:104-116), so a constructor lock_timeout_ms is fixed when the handle opens, while store_busy_budget_ms() is read on every call (pim_backend.py:315). tests/test_graph_execute.py:533 lowers the budget to 300 ms after the handles exist; each locked call would then wait 10 s. Its assertion (waited_ms >= 300) still passes, so the kept rule that one call ends within the budget can break unnoticed. The convenience methods take no per-call wait (pim __init__.py:634-637). Fix: reopen the handle when the budget differs from the one it was opened with, and assert an upper bound on elapsed time."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "errors",
+     "text": "pim_error is shared with the document engine, whose retry loops test e.code == 'pim-conflict' (pim_backend.py:490, used at 852, 881, 1477, 1548 and 1733). Refusals of pim doc run-complete now also carry details.contract_code (pim crates/pim-app/src/document/surface.rs:79-96). If the rename to pim-<contract code> is made in pim_error, a not_running refusal on that path no longer matches _conflict. Fix: rename the code only in attempt_error (the graph paths) and let pim_error copy contract_code into the detail, or make _conflict test detail.pim.code."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "session",
+     "text": "The list of discard points omits the end of the verb. Planner objects are reused across library calls in one process: tests/test_graph_execute.py:634-648 runs run_loop, controller_step, observe and node_list on one pl. A session left open after a read-only call answers the next call from an old commit once another process, or another Planner on the same store in this process, has written. Fix: discard the session when each verb or library entry point returns, and keep it per store file so a write through any handle in the process discards it."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "session",
+     "text": "Both asserted load counts and all recorded times are taken on a completed run, where Controller.step returns at once (graph_execute.py:1011-1013). Issue #17's concern is a step during a run approaching the 60 s lease; there every write discards the session and Controller.state reloads the store. Only the first-dispatch step gets a bound on loads, and no time. Every criterion can be met while a mid-run step on the 1,000-command store stays slow. Fix: also record loads, writes and time for one mid-run controller-step on the larger store, and state how its loads grow with the number of owners."
+    }
+   ],
+   "verdict": "accept"
+  },
+  "status": "succeeded",
+  "summary": "Revision 2 can be executed as written: its claims about the PIM b1ad0f6 binding (read session, store identity, graph functions, lock option, contract codes) hold against the code. Six nonblocking findings cover gaps in the settle rule, the fixed lock wait, the shared error mapping, the session's lifetime and the scope of the measurement."
+ }
+}

@@ -1,0 +1,30 @@
+{
+ "artifacts": {
+  "skills/momotron/scripts/momotron_lib/graph_layout.py": "9f839179b43e27cb0bcddf00f72cae1341ba02b41885319d53d166bedca0aec9",
+  "skills/momotron/scripts/momotron_lib/graph_record.py": "4df25abedcd21366c755f2ac3f7c8902ddda97c2fa93b7c7af74010978cc4e07",
+  "skills/momotron/scripts/momotron_lib/pim_backend.py": "c14363561104264ff009fd62770134e0e52ebc00f6c26f55bcd2d92c49ae45ac",
+  "tests/test_graph_layout.py": "161ce8425f921c31eebb2ffb3846fef747d0e6d4873a014d2f088987b49ff646",
+  "tests/test_graph_record.py": "bfc7e2ee53c0e21db487ff99a146bc438bca8ce558e07fb114f83ac588335c08"
+ },
+ "attempt": "97b9278d954dacb35c8fb206bb4501d54385d6b8ef6f1a2b9da61e9ef62b6029",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "occurrence": "479cf56c8b1624d3f1d51b9124ef7674b446f802d8c9edda4a456f7ab4c99cc4",
+ "reason": null,
+ "result_sha256": "11a4cf044232eb37b988affcef0136506099dc3f11526e8cd4cfba94d270c258",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/scripts/momotron_lib/graph_layout.py",
+    "skills/momotron/scripts/momotron_lib/graph_record.py",
+    "skills/momotron/scripts/momotron_lib/pim_backend.py",
+    "tests/test_graph_layout.py",
+    "tests/test_graph_record.py"
+   ],
+   "summary": "Read both store identities with the binding and verify that the Ladybug identity equals the former owner-status value. Export and fork through the binding and retire the CLI subprocess and its error codes. Both backends publish, verify, inspect and restore without pim on PATH. The archive tests check the result shape, retry bytes, restored provenance and owner cleanup. Existing published archives were unchanged.\n\nRuff lint and changed-file formatting passed. The first archive test run passed seven tests and found two failures due to the test PATH omitting uv. With uv on the isolated PATH, all nine selected tests passed (47 deselected), including coverage and tracked archive verification. momotron graph verify edn-run-stores reported ok and no problems. No deviations."
+  },
+  "status": "succeeded",
+  "summary": "Read both store identities with the binding and verify that the Ladybug identity equals the former owner-status value. Export and fork through the binding and retire the CLI subprocess and its error codes. Both backends publish, verify, inspect and restore without pim on PATH. The archive tests check the result shape, retry bytes, restored provenance and owner cleanup. Existing published archives were unchanged.\n\nRuff lint and changed-file formatting passed. The first archive test run passed seven tests and found two failures due to the test PATH omitting uv. With uv on the isolated PATH, all nine selected tests passed (47 deselected), including coverage and tracked archive verification. momotron graph verify edn-run-stores reported ok and no problems. No deviations."
+ }
+}

@@ -1,0 +1,125 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "121734f5ae27c9ac7619ab17052667bdeced79cade4f83ee5841a3eccf65746b",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "The contract code of a refusal is read from the PIM error's details.contract_code and never from message text; the Momotron error keeps the code pim-<contract code> and carries details.contract_code, and for db_busy the waited_ms and lock_timeout_ms PIM reported. settle records a permanent refusal for stale_attempt, unknown_attempt, result_conflict and not_running. For result_digest_mismatch and output_contract_violation PIM leaves the attempt running and refuses the same payload every time, so a pending result would be re-sent and refused at every later step: settle records the refusal and then fails that attempt with run fail and a reason quoting the contract code and PIM message, so the task follows the existing retry rule; a test forces each code once and sees the refusal recorded, the attempt failed and the task dispatched again. Any other error, including a conflict without a contract code, is raised and leaves the submission pending; the guide names that case and its exit (the operator inspects the error, and graph rerun starts a new run). Handles on an EDN run store are opened with the constructor's lock_timeout_ms, and binding calls no longer set or read PIM_EDN_LOCK_TIMEOUT_MS; a test holds the lock with flock and sees os.environ unchanged. (graph_record._cli still sets it for the executable until issue archive removes that function; the library-wide check is in archive.) The rule that one Momotron call on an EDN store ends within the busy budget is kept. PIM b1ad0f6 bounds all lock acquisitions of one call by a single wait, so the handle's wait is the budget capped at PIM's default of 10 seconds, and a retry after db_busy starts only when that wait still fits inside the budget. The operator's control is MOMOTRON_STORE_BUSY_BUDGET_MS; a shorter PIM_EDN_LOCK_TIMEOUT_MS set by the operator no longer shortens Momotron's calls, and the guide says so. In a store-busy error waited_ms stays Momotron's elapsed time for the whole call, and the wait PIM reported for the last attempt is added under a separate key. A test with the lock held and a 1 second budget shows store-busy within the budget plus a stated tolerance and no refusal recorded. store-busy, store-defective and store-write-unknown keep their codes, meanings and messages. The existing tests of a stale result, a duplicate reply, a locked store and an unknown write outcome pass, adjusted only where they asserted the environment variable or stubbed message text.",
+  "alias": "errors",
+  "description": "attempt_error searches the message for four codes. pim_error copies only document_code, rule and diagnostics into the Momotron error, so contract_code and waited_ms are dropped. Controller.settle records a permanent refusal for a matched contract code or any conflict; a plain conflict was included because a refusal for a run or occurrence that is no longer running had no code, and it now has not_running. edn_call sets and restores PIM_EDN_LOCK_TIMEOUT_MS around each call and retries db_busy inside a 30 second budget (MOMOTRON_STORE_BUSY_BUDGET_MS); graph_record._cli repeats that for the executable.",
+  "title": "Take contract codes and lock waits from PIM"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "eddd488176301134442e83a99d159bff4e34ac5f959cc087aa2964fd64e6eb6b",
+ "owner": "errors",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r2-red-team-1",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "errors",
+   "text": "The premise that PIM leaves the attempt running holds for output_contract_violation only. result_digest_mismatch is checked before attempt identity (pim crates/pim-app/src/process.rs:210-216), so the attempt may be settled or superseded, or its run ended, and settle's own run fail is then refused with result_conflict, stale_attempt or not_running. tests/test_graph_execute.py:551-560 produces this case on a completed run and has to keep passing. The plan gives no rule for a refused fail. Fix: a contract-coded refusal of that fail is recorded with the refusal and not raised."
+  },
+  {
+   "id": "g1-r2-red-team-2",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "errors",
+   "text": "settle writes ack.json before it fails the attempt, and it skips every attempt that has ack.json (graph_execute.py:845). If the fail is not committed (crash, store-busy), the attempt stays running. Driver.drive re-sends pending.json for a running occurrence without reading ack.json (graph_execute.py:333-339), so every later step raises the same refusal. The forced-code test passes without covering this. Fix: send the fail before writing the ack (a repeat with the same reason is replayed), or have settle repeat the fail while the ack records no failure."
+  },
+  {
+   "id": "g1-r2-red-team-3",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "errors",
+   "text": "Handles are cached per namespace (graph_planning.py:104-116), so a constructor lock_timeout_ms is fixed when the handle opens, while store_busy_budget_ms() is read on every call (pim_backend.py:315). tests/test_graph_execute.py:533 lowers the budget to 300 ms after the handles exist; each locked call would then wait 10 s. Its assertion (waited_ms >= 300) still passes, so the kept rule that one call ends within the budget can break unnoticed. The convenience methods take no per-call wait (pim __init__.py:634-637). Fix: reopen the handle when the budget differs from the one it was opened with, and assert an upper bound on elapsed time."
+  },
+  {
+   "id": "g1-r2-red-team-4",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "errors",
+   "text": "pim_error is shared with the document engine, whose retry loops test e.code == 'pim-conflict' (pim_backend.py:490, used at 852, 881, 1477, 1548 and 1733). Refusals of pim doc run-complete now also carry details.contract_code (pim crates/pim-app/src/document/surface.rs:79-96). If the rename to pim-<contract code> is made in pim_error, a not_running refusal on that path no longer matches _conflict. Fix: rename the code only in attempt_error (the graph paths) and let pim_error copy contract_code into the detail, or make _conflict test detail.pim.code."
+  },
+  {
+   "id": "g1-r2-red-team-5",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "session",
+   "text": "The list of discard points omits the end of the verb. Planner objects are reused across library calls in one process: tests/test_graph_execute.py:634-648 runs run_loop, controller_step, observe and node_list on one pl. A session left open after a read-only call answers the next call from an old commit once another process, or another Planner on the same store in this process, has written. Fix: discard the session when each verb or library entry point returns, and keep it per store file so a write through any handle in the process discards it."
+  },
+  {
+   "id": "g1-r2-red-team-6",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "session",
+   "text": "Both asserted load counts and all recorded times are taken on a completed run, where Controller.step returns at once (graph_execute.py:1011-1013). Issue #17's concern is a step during a run approaching the 60 s lease; there every write discards the session and Controller.state reloads the store. Only the first-dispatch step gets a bound on loads, and no time. Every criterion can be met while a mid-run step on the 1,000-command store stays slow. Fix: also record loads, writes and time for one mid-run controller-step on the larger store, and state how its loads grow with the number of owners."
+  },
+  {
+   "id": "g1-r2-review-1",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "errors",
+   "text": "The settle rule for result_digest_mismatch and output_contract_violation writes the refusal first and then calls run fail. settle skips an attempt that has ack.json (graph_execute.py:845) and Driver.drive re-sends pending.json for any running occurrence without reading ack.json (graph_execute.py:333-339). A crash between the two writes leaves a refused ack on a running attempt, and every later step raises the same refusal. The criterion also does not say what settle does when its own run fail is refused; PIM checks the digest before attempt staleness (pim process.rs:209-216), so stale_attempt is possible. Fail the attempt before recording, or make the record resumable, and add a crash-point test."
+  },
+  {
+   "id": "g1-r2-review-2",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "errors",
+   "text": "The handle wait is fixed at min(budget, 10 s) and a retry starts only when a full wait still fits. With the default 30 s budget the second attempt ends just after 20 s (edn_call sleeps 0.02 s between attempts, pim_backend.py:412), so the third never starts and store-busy is raised after about 20 s. Today the last attempt is shortened to the remainder and the call waits close to 30 s (lock_wait_ms, pim_backend.py:324-330). The budget rule holds, but the effective wait drops by a third. State it in the guide, or pass the remainder as the per-call lock_timeout_ms where the call goes through verb, run, builtin or read_session."
+  },
+  {
+   "id": "g1-r2-review-3",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "docs",
+   "text": "Issue errors requires the guide to say that a shorter PIM_EDN_LOCK_TIMEOUT_MS no longer shortens Momotron's calls. Issue docs requires docs/graph-runtime.md to drop the environment variable from its text and tables. If the guide is docs/graph-runtime.md the two criteria conflict. The variable is also absent from the documentation today: grep finds no PIM_EDN_LOCK_TIMEOUT_MS in docs/*.md, README.md or skills/momotron/SKILL.md, so there is nothing to drop. Keep the one sentence from errors (the store-busy row, docs/graph-runtime.md:92) and delete the drop clause from docs."
+  },
+  {
+   "id": "g1-r2-review-4",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "session",
+   "text": "No criterion bounds the loads of observe or controller-step on a completed run: the test only requires equal counts for two and six tasks and states them. The one-second acceptance of issue #17 is a recorded measurement with a clause that lets the plan finish when it is missed. The plan can therefore complete with every test passing and #17 unmet. Assert the stated load counts as upper bounds in the step-cost test, and have the result say that #17 stays open when either EDN time on the 82-command store is one second or more."
+  }
+ ],
+ "process_run": "5ef2f4bde2b82ee473d5e8af2679f1ed0ed9c9d3d2561922d6038fdd895e0f63",
+ "result_path": "/Users/james.dixson/workspace/dixson3/momotron-wt/pim-surface/.momotron/plans/pim-surface/runs/20261216-01/attempts/121734f5ae27c9ac7619ab17052667bdeced79cade4f83ee5841a3eccf65746b/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261216-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "/Users/james.dixson/workspace/dixson3/momotron-wt/pim-surface"
+}

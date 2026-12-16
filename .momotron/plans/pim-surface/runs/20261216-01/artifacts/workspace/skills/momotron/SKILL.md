@@ -1,0 +1,50 @@
+---
+name: momotron
+description: Plan, review and execute multi-step work through the Momotron graph runtime. TRIGGER when creating, validating, running, resuming, publishing, rendering, or reviewing a Momotron plan. SKIP for one-off tasks that need no plan.
+---
+# momotron
+
+Run the CLI shipped with this skill. Resolve it relative to this file, never the working directory.
+
+```bash
+MOMO="uv run <this-skill-dir>/scripts/momotron.py"
+$MOMO version
+$MOMO graph binding
+```
+
+The CLI returns JSON envelopes. Use `result` and exit status to determine the next action. Graph execution requires PIM revision `b1ad0f6` or later with `pim-plan-contract` v3 and the capabilities and binding features listed by `graph binding`. Report `pim-capabilities-unsupported` with the reported version, capability differences and missing features.
+
+## Plan and review
+
+```bash
+$MOMO init
+$MOMO new <plan>
+$MOMO plan start <plan> --actor <operator>
+$MOMO graph plan-next <plan>
+```
+
+Plans live at `.momotron/plans/<plan>/plan.edn`. Work on one assigned packet at a time. Keep reviewer and red-team packets independent. Classify review findings as BLOCKING, NONBLOCKING or DEFERRED. Tie a blocking finding to reproducible evidence and a minimum fix. Submit each result with `graph plan-submit <plan> --attempt <id> --result <file>`. For a revision request, edit `plan.edn` as directed, then use `graph plan-revise <plan> --dispositions <file>` with a disposition for each finding.
+
+Pass operator decisions through `graph answer <plan> --request <id> --generation <number> --choice <choice> --actor <operator>`. Use the request's exact choice and generation. Gate rejection blocks dependent work. Relay `blocked-human` results to the operator.
+
+## Execute and resume
+
+```bash
+$MOMO run <plan> --workspace <checkout>
+$MOMO graph observe <plan>
+$MOMO resume <plan>
+```
+
+`graph execute` prompts the named acpx controller session and returns a receipt. `run` waits for its turn to finish. The controller uses `graph controller-step` followed by `graph dispatch` or `graph close` as directed by its packet. Only `graph dispatch` prompts the worker session. As the observer, use `graph observe` for heartbeat, owner state and requests. Follow the recorded packet when acting as a worker or controller.
+
+Resume reopens the same run and store. A run keeps the store backend it was created on: an EDN file by default, or Ladybug when config `pim.store` is `"ladybug"`. On an EDN run, `store-busy` means another process held the store and nothing was written, and `store-write-unknown` means the outcome of a write is unknown; run the same verb again in both cases. Relay `store-defective` to the operator: the store is not repaired and a new run needs `graph rerun`. On a Ladybug run after a PIM upgrade a verb can fail with `store-rebuild-required`. Relay it to the operator; `graph rebuild <plan>` is one-way, applies to Ladybug runs only and requires an operator decision. `graph rerun` creates a fresh run and requires an operator decision. A run pins its inputs, processes and tools. A worker's result must satisfy the packet's `accepts` contract. Follow the packet's workspace and write constraints.
+
+Completion hooks come from `.momotron/policy.json` and the plan's `:hooks` selections. `graph policy-why` explains the resolution. Relay a conflict or failed guarded close to the operator with its evidence.
+
+After completion, `graph publish <plan> --workspace <checkout>` records the run. The PIM binding handles export and restore without a `pim` executable on PATH. `graph inspect <run-dir>` traces the record offline. Publishing an unfinished run with `--terminal exception` requires an operator decision.
+
+## Render and review
+
+`render <plan>` writes `plan.html`. `serve <plan>` runs the loopback review server so each comment save persists to that page. `feedback import <plan>` snapshots comments and their rendered revision under `reviews/`.
+
+See `docs/graph-runtime.md` in the repository for the graph CLI reference.

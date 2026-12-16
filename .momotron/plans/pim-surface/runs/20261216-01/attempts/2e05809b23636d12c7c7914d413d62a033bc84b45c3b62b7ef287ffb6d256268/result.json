@@ -1,0 +1,20 @@
+{
+ "status": "succeeded",
+ "summary": "Reuse an EDN read session across a graph verb and discard it after writes, process and worker boundaries, polling waits and verb return. Handles share same-store invalidation across planners. Ladybug keeps its per-call reads. Freshness tests cover a same-process writer, external commits during execute --wait and dispatch, and session open lock errors.\n\nRuff lint, changed-file formatting and docs links passed. Twelve focused tests passed on the configured binding (97 deselected), followed by two focused checks of same-store invalidation and coverage. Both two- and six-task completed steps and observations use one physical load. First dispatch uses 13 loads for four writes in both cases.\n\nThe 82-command EDN CLI took 0.2096 s for controller-step and 0.1745 s for observe, meeting issue 17. The 255-task benchmark reached 1,045 commands per backend. Large EDN CLI timings were 7.2048 s and 3.8266 s. Its mid-run step at command 1,004 took 4.5179 s, seven loads and two writes. Large Ladybug CLI timings were 57.3649 s and 29.0767 s. Its first mid-run step hit the usual lease; the 300-second in-process benchmark reported 70.4216 s and two writes. The CLI used the default lease. No acceptance deviations.",
+ "outputs": {
+  "summary": "Reuse an EDN read session across a graph verb and discard it after writes, process and worker boundaries, polling waits and verb return. Handles share same-store invalidation across planners. Ladybug keeps its per-call reads. Freshness tests cover a same-process writer, external commits during execute --wait and dispatch, and session open lock errors.\n\nRuff lint, changed-file formatting and docs links passed. Twelve focused tests passed on the configured binding (97 deselected), followed by two focused checks of same-store invalidation and coverage. Both two- and six-task completed steps and observations use one physical load. First dispatch uses 13 loads for four writes in both cases.\n\nThe 82-command EDN CLI took 0.2096 s for controller-step and 0.1745 s for observe, meeting issue 17. The 255-task benchmark reached 1,045 commands per backend. Large EDN CLI timings were 7.2048 s and 3.8266 s. Its mid-run step at command 1,004 took 4.5179 s, seven loads and two writes. Large Ladybug CLI timings were 57.3649 s and 29.0767 s. Its first mid-run step hit the usual lease; the 300-second in-process benchmark reported 70.4216 s and two writes. The CLI used the default lease. No acceptance deviations.",
+  "artifacts": [
+   ".momotron/plans/pim-surface/runs/20261216-01/evidence/step-cost.json",
+   ".momotron/plans/pim-surface/runs/20261216-01/evidence/step-cost.py",
+   "docs/graph-runtime.md",
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "skills/momotron/scripts/momotron_lib/graph_planning.py",
+   "skills/momotron/scripts/momotron_lib/graph_record.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/scripts/momotron_lib/pim_backend.py",
+   "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+   "tests/test_graph_execute.py"
+  ]
+ }
+}

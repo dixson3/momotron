@@ -1,0 +1,296 @@
+{
+  "runs": [
+    {
+      "backend": "edn",
+      "cli_controller_step": {
+        "load_kinds": {
+          "capture": 1,
+          "live": 1
+        },
+        "physical_edn_loads": 2,
+        "seconds": 0.2096
+      },
+      "cli_observe": {
+        "load_kinds": {
+          "capture": 1,
+          "live": 1
+        },
+        "physical_edn_loads": 2,
+        "seconds": 0.1745
+      },
+      "commands": 82,
+      "conditions": {
+        "load_average_after": [
+          6.7216796875,
+          8.36767578125,
+          7.73681640625
+        ],
+        "load_average_before": [
+          6.958984375,
+          8.44189453125,
+          7.75927734375
+        ],
+        "logical_cpus": 10,
+        "machine": "arm64",
+        "os": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+        "pim_revision": "b1ad0f6c893a0f6be811757b40f570160a0735ff"
+      },
+      "controller_step": {
+        "load_kinds": {
+          "capture": 1
+        },
+        "physical_edn_loads": 1,
+        "query_kinds": {
+          "guard_show": 14,
+          "invocations": 2,
+          "node_list": 15,
+          "node_show": 12,
+          "readiness": 2,
+          "run_show": 2
+        },
+        "seconds": 0.0481,
+        "session_queries": 47
+      },
+      "mid_run_controller_step": null,
+      "observe": {
+        "load_kinds": {
+          "capture": 1
+        },
+        "physical_edn_loads": 1,
+        "query_kinds": {
+          "guard_show": 6,
+          "node_list": 7,
+          "node_show": 6,
+          "readiness": 1
+        },
+        "seconds": 0.03,
+        "session_queries": 20
+      },
+      "store_bytes": 346033,
+      "tasks": 3,
+      "benchmark_lease_seconds": 60
+    },
+    {
+      "backend": "ladybug",
+      "cli_controller_step": {
+        "load_kinds": {},
+        "physical_edn_loads": 0,
+        "seconds": 1.1955
+      },
+      "cli_observe": {
+        "load_kinds": {},
+        "physical_edn_loads": 0,
+        "seconds": 0.8276
+      },
+      "commands": 82,
+      "conditions": {
+        "load_average_after": [
+          5.36572265625,
+          7.8212890625,
+          7.5693359375
+        ],
+        "load_average_before": [
+          6.7216796875,
+          8.36767578125,
+          7.73681640625
+        ],
+        "logical_cpus": 10,
+        "machine": "arm64",
+        "os": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+        "pim_revision": "b1ad0f6c893a0f6be811757b40f570160a0735ff"
+      },
+      "controller_step": {
+        "load_kinds": {},
+        "physical_edn_loads": 0,
+        "query_kinds": {},
+        "seconds": 0.5351,
+        "session_queries": 0
+      },
+      "mid_run_controller_step": null,
+      "observe": {
+        "load_kinds": {},
+        "physical_edn_loads": 0,
+        "query_kinds": {},
+        "seconds": 0.2123,
+        "session_queries": 0
+      },
+      "store_bytes": 10243615,
+      "tasks": 3,
+      "benchmark_lease_seconds": 60
+    },
+    {
+      "backend": "edn",
+      "cli_controller_step": {
+        "load_kinds": {
+          "capture": 1,
+          "live": 1
+        },
+        "physical_edn_loads": 2,
+        "seconds": 7.2048
+      },
+      "cli_observe": {
+        "load_kinds": {
+          "capture": 1,
+          "live": 1
+        },
+        "physical_edn_loads": 2,
+        "seconds": 3.8266
+      },
+      "commands": 1045,
+      "conditions": {
+        "load_average_after": [
+          5.76220703125,
+          7.20751953125,
+          7.54150390625
+        ],
+        "load_average_before": [
+          5.36572265625,
+          7.8212890625,
+          7.5693359375
+        ],
+        "logical_cpus": 10,
+        "machine": "arm64",
+        "os": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+        "pim_revision": "b1ad0f6c893a0f6be811757b40f570160a0735ff"
+      },
+      "controller_step": {
+        "load_kinds": {
+          "capture": 1
+        },
+        "physical_edn_loads": 1,
+        "query_kinds": {
+          "guard_show": 514,
+          "invocations": 2,
+          "node_list": 15,
+          "node_show": 512,
+          "readiness": 2,
+          "run_show": 2
+        },
+        "seconds": 6.9788,
+        "session_queries": 1047
+      },
+      "mid_run_controller_step": {
+        "commands_before": 1004,
+        "load_kinds": {
+          "capture": 3,
+          "live": 4
+        },
+        "physical_edn_loads": 7,
+        "query_kinds": {
+          "guard_show": 258,
+          "invocations": 3,
+          "node_list": 14,
+          "node_show": 257,
+          "readiness": 1,
+          "run_ready": 1,
+          "run_show": 6
+        },
+        "seconds": 4.5179,
+        "session_queries": 540,
+        "tasks_remaining": 10,
+        "writes": 2
+      },
+      "observe": {
+        "load_kinds": {
+          "capture": 1
+        },
+        "physical_edn_loads": 1,
+        "query_kinds": {
+          "guard_show": 256,
+          "node_list": 7,
+          "node_show": 256,
+          "readiness": 1
+        },
+        "seconds": 3.3408,
+        "session_queries": 520
+      },
+      "store_bytes": 3951076,
+      "tasks": 255,
+      "benchmark_lease_seconds": 60
+    },
+    {
+      "backend": "ladybug",
+      "benchmark_lease_seconds": 300,
+      "cli_controller_step": {
+        "load_kinds": {},
+        "physical_edn_loads": 0,
+        "seconds": 57.3649
+      },
+      "cli_observe": {
+        "load_kinds": {},
+        "physical_edn_loads": 0,
+        "seconds": 29.0767
+      },
+      "commands": 1045,
+      "conditions": {
+        "load_average_after": [
+          5.3818359375,
+          5.31591796875,
+          6.10791015625
+        ],
+        "load_average_before": [
+          6.8056640625,
+          6.498046875,
+          7.01416015625
+        ],
+        "logical_cpus": 10,
+        "machine": "arm64",
+        "os": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+        "pim_revision": "b1ad0f6c893a0f6be811757b40f570160a0735ff"
+      },
+      "controller_step": {
+        "load_kinds": {},
+        "physical_edn_loads": 0,
+        "query_kinds": {},
+        "seconds": 58.3005,
+        "session_queries": 0
+      },
+      "mid_run_controller_step": {
+        "commands_before": 1004,
+        "load_kinds": {},
+        "physical_edn_loads": 0,
+        "query_kinds": {},
+        "seconds": 70.4216,
+        "session_queries": 0,
+        "tasks_remaining": 10,
+        "writes": 2
+      },
+      "observe": {
+        "load_kinds": {},
+        "physical_edn_loads": 0,
+        "query_kinds": {},
+        "seconds": 29.5298,
+        "session_queries": 0
+      },
+      "store_bytes": 37790323,
+      "tasks": 255
+    }
+  ],
+  "load_regression_cases": [
+    {
+      "tasks": 2,
+      "first_step_loads": 13,
+      "first_step_writes": 4,
+      "first_step_queries": 44,
+      "completed_step_loads": 1,
+      "completed_step_queries": 31,
+      "observe_loads": 1,
+      "observe_queries": 12
+    },
+    {
+      "tasks": 6,
+      "first_step_loads": 13,
+      "first_step_writes": 4,
+      "first_step_queries": 52,
+      "completed_step_loads": 1,
+      "completed_step_queries": 47,
+      "observe_loads": 1,
+      "observe_queries": 20
+    }
+  ],
+  "initial_ladybug_large_trial": {
+    "lease_seconds": 60,
+    "result": "controller-fenced",
+    "message": "lease token 1 is no longer current"
+  }
+}
