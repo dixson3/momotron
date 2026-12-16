@@ -1,4 +1,5 @@
 """momotron: portable planning bundles with durable process execution."""
+
 from pathlib import Path
 
 __version__ = "0.1.0"

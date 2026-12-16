@@ -20,7 +20,7 @@ pytestmark = [pytest.mark.req("REQ-MOMO-007"), pytest.mark.pim]
 
 ONLY = (
     '(pim {:format :pim/document :version 1 :role :definition :id "p"}\n'
-    '  (namespace p {:app issue}\n'
+    "  (namespace p {:app issue}\n"
     '    (issue only {:title "only" :status :open :executor {:kind :agent :role "worker"}})))\n'
 )
 
@@ -173,8 +173,14 @@ def test_two_workspaces_interleaved_run_to_completion(pim_binding, tmp_path):
         assert out["result"] == "work-ready", out
         ws.submit(out["attempt"], w(out["packet"]), who)
     assert done == 2
-    assert w.seen == ["research/retrieve", "research/assess", "research/synthesize", "research/critique",
-                      "research/package", "decide"]
+    assert w.seen == [
+        "research/retrieve",
+        "research/assess",
+        "research/synthesize",
+        "research/critique",
+        "research/package",
+        "decide",
+    ]
     st = alice.status()
     assert st["abandoned_runs"] == [] and st["orphan_runs"] == []
 
@@ -209,7 +215,7 @@ def test_packet_carries_runner_fields_and_description_asset(pim_binding, tmp_pat
     plan = d / "plan.edn"
     plan.write_text(
         '(pim {:format :pim/document :version 1 :role :definition :id "p"}\n'
-        '  (namespace p {:app issue}\n'
+        "  (namespace p {:app issue}\n"
         '    (issue only {:title "only" :status :open :description "short"\n'
         '                 :description_asset "plan-assets/task.md" :outcomes ["a" "b"]\n'
         '                 :executor {:kind :agent :role "worker" :session "s1" :independent true\n'
@@ -226,7 +232,10 @@ def test_packet_carries_runner_fields_and_description_asset(pim_binding, tmp_pat
     assert p["permissions"].startswith("You may write only these destinations:")
     default = PB.Workspace.create(PLAN_EDN, tmp_path / "ws2", process_dirs={"research": RESEARCH})
     assert default.next_work("me")["packet"]["allowed_operations"] == [
-        "read-bundle", "write-artifacts", "edit-working-dir"]
+        "read-bundle",
+        "write-artifacts",
+        "edit-working-dir",
+    ]
 
 
 @pytest.mark.parametrize("adapter", ["acpx", "command"])
@@ -248,7 +257,9 @@ def test_unsupported_adapter_in_a_process_is_a_gap(pim_binding, tmp_path):
     pe.write_text(pe.read_text().replace('"agents/critic.md"}', '"agents/critic.md" :adapter "acpx"}'))
     with pytest.raises(MomoError) as ei:
         PB.Workspace.create(PLAN_EDN, tmp_path / "ws", process_dirs={"research": pdir})
-    assert [g["path"] for g in ei.value.detail["gaps"]] == ["processes.research.research/critique.executor.adapter"]
+    assert [g["path"] for g in ei.value.detail["gaps"]] == [
+        "processes.research.research/critique.executor.adapter"
+    ]
 
 
 # ------------------------------------------------------------------------- binding resolution
@@ -257,8 +268,14 @@ def test_unsupported_adapter_in_a_process_is_a_gap(pim_binding, tmp_path):
 def _probe(code: str, env: dict) -> dict:
     full = {k: v for k, v in os.environ.items() if not k.startswith("MOMOTRON_PIM") and k != "PYTHONPATH"}
     full.update(env)
-    p = subprocess.run([sys.executable, "-c", code], env=full, capture_output=True, text=True, timeout=120,
-                       cwd=str(SKILL / "scripts"))
+    p = subprocess.run(
+        [sys.executable, "-c", code],
+        env=full,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=str(SKILL / "scripts"),
+    )
     assert p.returncode == 0, p.stderr
     return json.loads(p.stdout.strip().splitlines()[-1])
 
@@ -272,9 +289,11 @@ PROBE = (
 
 def test_explicit_site_is_loaded_from_its_path_without_sys_path(pim_binding):
     site = Path(pim_binding.__file__).resolve().parents[1]
-    out = _probe(PROBE + "PB.binding()\n"
-                 "print(json.dumps({'file': PB.binding_info()['file'], 'same': sys.path == before}))",
-                 {"MOMOTRON_PIM_SITE": str(site)})
+    out = _probe(
+        PROBE + "PB.binding()\n"
+        "print(json.dumps({'file': PB.binding_info()['file'], 'same': sys.path == before}))",
+        {"MOMOTRON_PIM_SITE": str(site)},
+    )
     assert out["same"] is True and Path(out["file"]).resolve().is_relative_to(site)
 
 
@@ -288,8 +307,10 @@ def test_importable_pim_without_document_api_falls_back_to_the_checkout(pim_bind
     fake = tmp_path / "fake"
     (fake / "pim").mkdir(parents=True)
     (fake / "pim" / "__init__.py").write_text("OLD = True\n")
-    code = (PROBE + f"PB.binding(cfg_values={{'pim': {{'checkout': {str(checkout)!r}}}}})\n"
-            "print(json.dumps({'file': PB.binding_info()['file']}))")
+    code = (
+        PROBE + f"PB.binding(cfg_values={{'pim': {{'checkout': {str(checkout)!r}}}}})\n"
+        "print(json.dumps({'file': PB.binding_info()['file']}))"
+    )
     out = _probe(code, {"PYTHONPATH": str(fake)})
     assert Path(out["file"]).resolve().is_relative_to(site)
 
@@ -305,7 +326,7 @@ def test_error_detail_keeps_the_full_message(pim_binding, tmp_path):
     from test_pim_backend import BAD_PROCESS
 
     bad = tmp_path / "bad.edn"
-    bad.write_text(BAD_PROCESS.replace("(end e)", "(end e) (task b {:executor {:kind :agent :role \"w\"}})"))
+    bad.write_text(BAD_PROCESS.replace("(end e)", '(end e) (task b {:executor {:kind :agent :role "w"}})'))
     with pytest.raises(MomoError) as ei:
         PB.validate(bad)
     full = ei.value.detail["pim"]["message"]
@@ -338,8 +359,14 @@ def test_plan_task_takeover_then_submit(pim_binding, tmp_path):
     alice, bob = ws_pair(tmp_path, plan=only_plan(tmp_path))
     held = alice.next_work("alice")  # alice then crashes
     out = bob.takeover("only", "alice", "bob")
-    assert out == {"result": "ok", "step": "only", "from": "alice", "claimant": "bob",
-                   "abandoned_attempt": "only#1", "attempt": "only#2"}
+    assert out == {
+        "result": "ok",
+        "step": "only",
+        "from": "alice",
+        "claimant": "bob",
+        "abandoned_attempt": "only#1",
+        "attempt": "only#2",
+    }
     props = bob.plan_node("only")["props"]
     assert props["assignee"] == "bob"
     first, second = props["momotron_attempts"]
@@ -370,7 +397,9 @@ def test_process_step_takeover_then_continue(pim_binding, tmp_path):
     show = bob.run_show("research", held["packet"]["run"])
     retrieve = next(o for o in show["occurrences"] if o["element"] == "research/retrieve")
     assert [(a["n"], a["status"], a["actor"]) for a in retrieve["attempts"]] == [
-        (1, "failed", "alice"), (2, "succeeded", "bob")]
+        (1, "failed", "alice"),
+        (2, "succeeded", "bob"),
+    ]
 
 
 def test_takeover_that_exhausts_the_pim_budget_says_blocked(pim_binding, tmp_path):
@@ -407,7 +436,10 @@ def test_takeover_refused_when_old_is_not_the_holder(pim_binding, tmp_path):
 
 
 def test_takeover_with_stale_frontier_is_refused(pim_binding, tmp_path):
-    for plan, step, kw in [(only_plan(tmp_path), "only", {}), (PLAN_EDN, "research", {"process_dirs": {"research": RESEARCH}})]:
+    for plan, step, kw in [
+        (only_plan(tmp_path), "only", {}),
+        (PLAN_EDN, "research", {"process_dirs": {"research": RESEARCH}}),
+    ]:
         ws = PB.Workspace.create(plan, tmp_path / f"ws-{step}", **kw)
         stale, _ = ws.plan_snapshot()
         ws.next_work("alice")
@@ -423,9 +455,13 @@ def test_cli_takeover(pim_binding, run_cli, tmp_path):
     on = ("--project", tmp_path, "--set", "backend=pim")
     ws = PB.Workspace.create(only_plan(tmp_path), tmp_path / "ws")
     ws.next_work("alice")
-    code, out = run_cli("pim", "takeover", ws.path, "--step", "only", "--from", "alice", "--claimant", "bob", *on)
+    code, out = run_cli(
+        "pim", "takeover", ws.path, "--step", "only", "--from", "alice", "--claimant", "bob", *on
+    )
     assert code == 0 and out["attempt"] == "only#2"
-    code, out = run_cli("pim", "takeover", ws.path, "--step", "only", "--from", "alice", "--claimant", "carol", *on)
+    code, out = run_cli(
+        "pim", "takeover", ws.path, "--step", "only", "--from", "alice", "--claimant", "carol", *on
+    )
     assert code == 2 and out["error"]["code"] == "not-holder"
 
 
@@ -449,8 +485,12 @@ def test_default_claimants_are_unique_and_never_share_work(pim_binding, tmp_path
     assert m1["attempt"] == "research/retrieve#1" and m2["result"] == "in-progress"
     # Separate processes draw separate claimants too.
     code = "import sys; sys.path.insert(0, sys.argv[1]); from momotron_lib import pim_backend as PB; print(PB.default_claimant())"
-    outs = {subprocess.run([sys.executable, "-c", code, str(SKILL / "scripts")], capture_output=True, text=True,
-                           check=True).stdout.strip() for _ in range(2)}
+    outs = {
+        subprocess.run(
+            [sys.executable, "-c", code, str(SKILL / "scripts")], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        for _ in range(2)
+    }
     assert len(outs) == 2
 
 
@@ -460,12 +500,17 @@ def test_claim_before_attempt_crash_window_is_recovered_by_the_assignee(pim_bind
     alice, bob = ws_pair(tmp_path, plan=only_plan(tmp_path))
     claim_step(alice, "only", "alice")  # the claim landed; the attempt write did not
     props = alice.plan_node("only")["props"]
-    assert (props["status"], props["assignee"], props.get("momotron_attempts")) == ("in_progress", "alice", None)
+    assert (props["status"], props["assignee"], props.get("momotron_attempts")) == (
+        "in_progress",
+        "alice",
+        None,
+    )
     assert bob.next_work("bob")["result"] == "in-progress"
     out = alice.next_work("alice")
     assert out["attempt"] == "only#1" and out["resumed"] is True
     assert strip_at(alice.plan_node("only")["props"]["momotron_attempts"]) == [
-        {"n": 1, "claimant": "alice", "state": "running"}]
+        {"n": 1, "claimant": "alice", "state": "running"}
+    ]
 
 
 # ------------------------------------------------------------------- correction 3
@@ -476,7 +521,9 @@ def _cli_ws(tmp_path):
     return ws, ("--project", tmp_path, "--set", "backend=pim")
 
 
-def test_cli_sessions_need_distinct_claimants_and_cannot_impersonate(pim_binding, run_cli, tmp_path, monkeypatch):
+def test_cli_sessions_need_distinct_claimants_and_cannot_impersonate(
+    pim_binding, run_cli, tmp_path, monkeypatch
+):
     """cli.sh: session A takes work; session B (another MOMOTRON_CLAIMANT) sees the holder, cannot
     submit A's attempt, and needs --as-holder (reported) to do so on purpose."""
     ws, on = _cli_ws(tmp_path)
@@ -489,11 +536,18 @@ def test_cli_sessions_need_distinct_claimants_and_cannot_impersonate(pim_binding
     assert code == 12
     assert_busy(b, ["research"], "session-b")
     (h,) = b["holders"]
-    assert (h["assignee"], h["attempt"], h["attempt_holder"]) == ("session-a", "research/retrieve#1", "session-a")
+    assert (h["assignee"], h["attempt"], h["attempt_holder"]) == (
+        "session-a",
+        "research/retrieve#1",
+        "session-a",
+    )
     assert h["held_seconds"] >= 0
     code, sub = run_cli("pim", "submit", ws.path, "--attempt", a["attempt"], *on)
     assert code == 2 and sub["error"]["code"] == "not-claimant"
-    assert (sub["error"]["detail"]["claimant"], sub["error"]["detail"]["claimant_source"]) == ("session-b", "env")
+    assert (sub["error"]["detail"]["claimant"], sub["error"]["detail"]["claimant_source"]) == (
+        "session-b",
+        "env",
+    )
     code, sub = run_cli("pim", "submit", ws.path, "--attempt", a["attempt"], "--as-holder", *on)
     assert code == 0 and sub["as_holder"] is True and sub["claimant"] == "session-a"
     assert sub["warning"].startswith("AS-HOLDER")

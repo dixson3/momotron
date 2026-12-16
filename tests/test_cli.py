@@ -126,3 +126,41 @@ def test_a_stray_runtime_package_is_found_outside_plan_bundles(tmp_path):
 def test_ruff_clean():
     proc = subprocess.run(["uv", "run", "ruff", "check", "."], cwd=ROOT, capture_output=True, text=True)
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def _ruff_format_check(root: Path) -> subprocess.CompletedProcess:
+    """``ruff format --check`` with the repository's configuration (``.momotron`` stays excluded)."""
+    return subprocess.run(
+        [
+            "uv",
+            "run",
+            "--project",
+            str(ROOT),
+            "ruff",
+            "format",
+            "--check",
+            "--config",
+            str(ROOT / "pyproject.toml"),
+            ".",
+        ],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.req("REQ-MOMO-002")
+def test_ruff_format_clean():
+    proc = _ruff_format_check(ROOT)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@pytest.mark.req("REQ-MOMO-002")
+def test_ruff_format_check_fails_on_an_unformatted_source_file(tmp_path):
+    (tmp_path / "skills").mkdir()
+    (tmp_path / "skills" / "bad.py").write_text("x = {  'a':1 }\n")
+    (tmp_path / ".momotron" / "plans").mkdir(parents=True)
+    (tmp_path / ".momotron" / "plans" / "data.py").write_text("y = {  'b':2 }\n")
+    proc = _ruff_format_check(tmp_path)
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert "bad.py" in proc.stdout and "data.py" not in proc.stdout
