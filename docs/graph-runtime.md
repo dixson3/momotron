@@ -6,9 +6,9 @@ description: Graph runtime plan directories — issue-app plan EDN under .momotr
 # Graph runtime: plan directories and runs
 
 The **graph runtime** is the execution engine. The normal verbs route graph plans here, and
-`momotron graph …` exposes runtime operations directly. The installed PIM binding must advertise
-compatibility with `pim-plan-contract` v2 or v3 and meet the required capability versions. See
-[installed release](pim-backend.md#using-an-installed-pim-release-supported).
+`momotron graph …` exposes runtime operations directly. The installed PIM binding must support
+`pim-plan-contract` v3 and the required capability versions and binding features. See the
+[installation guide](pim-backend.md#using-an-installed-pim-release-supported).
 
 ## Plan selection
 
@@ -128,11 +128,10 @@ Momotron creates an EDN store with an inline log and never compresses it. `pim c
 the individual events, and a published run exports every command from genesis. `result.edn`
 records whether the export does (`graph.from_genesis`).
 
-**Gate.** `start` on an EDN backend, and every verb that opens an EDN run store, first require
-`backends.edn` as in the table. A binding without it is refused with
-`pim-capabilities-unsupported` before a store is created or opened; for a new run the message
-names `pim.store` `"ladybug"` as the alternative. A `pim-plan-contract` 2 binding still starts
-and opens Ladybug runs. `graph binding` reports the backends the binding supports under `stores`.
+**Gate.** Every verb that creates or opens an EDN run store first checks `backends.edn` as in the
+table. When the EDN backend is the only missing requirement, `pim-capabilities-unsupported`
+suggests `pim.store` set to `"ladybug"` for new runs. `graph binding` lists the supported
+backends under `stores`.
 
 **EDN store errors.** Three PIM errors describe the store, not the request. Momotron reports
 them under its own codes, for EDN runs only, from every verb.
@@ -143,7 +142,7 @@ them under its own codes, for EDN runs only, from every verb.
 | `store-defective` | PIM refuses to read the store file: a damaged line, a wrong digest, a broken chain (`wal_error`) | Momotron does not repair a store; `graph rerun` creates a new run |
 | `store-write-unknown` | PIM reported an I/O error from a call that writes | whether the command was written is unknown; run the verb again, which reads the store before it repeats anything |
 
-Only lock timeouts are retried. An EDN binding call gives PIM up to 10 seconds per attempt, capped by `MOMOTRON_STORE_BUSY_BUDGET_MS`. It retries only when another full wait fits in the remaining budget. With the default budget of 30 seconds, sustained lock contention typically returns after about 20 seconds. `PIM_EDN_LOCK_TIMEOUT_MS` does not shorten Momotron's binding calls. The error reports elapsed time for the whole call in `waited_ms` and the last PIM attempt's timing under `pim`.
+Only lock timeouts are retried. An EDN binding call gives PIM up to 10 seconds per attempt, capped by `MOMOTRON_STORE_BUSY_BUDGET_MS`. It retries only when another full wait fits in the remaining budget. With the default budget of 30 seconds, sustained lock contention typically returns after about 20 seconds. The error reports elapsed time for the whole call in `waited_ms` and the last PIM attempt's timing under `pim`. See [configuring EDN lock waits](pim-backend.md#lock-waits-on-edn-run-stores).
 
 A repeated verb is safe after `store-write-unknown`. A submission replays by its attempt ID, publish looks for its terminal result node before creating one, and a claim is found in the run before another is made.
 
@@ -187,13 +186,13 @@ Momotron discards the session before a write, subprocess, worker call, acpx prom
 
 ## Start
 
-1. **Capability gate.** Read `pim.capabilities()` and require compatibility with `pim-plan-contract` v2 or v3
-   and `graph_mount@1`, `invoke@2`, `run_outcomes@1`, `attempt_identity@1`, `guarded_close@2`,
-   `repeat_rounds@1`, `export_restore@1`, `offline_inspection@1` (a higher capability version
-   satisfies a lower requirement). Otherwise fail with `pim-capabilities-unsupported`, listing
-   each missing or too-old capability, the required and observed versions and the observed
-   `manifest_sha256`. A run on the EDN backend also requires `backends.edn` (see
-   [Run store backends](#run-store-backends)). Nothing is created.
+1. **Capability gate.** Require `pim-plan-contract` v3 and `graph_mount@1`, `invoke@2`,
+   `run_outcomes@1`, `attempt_identity@2`, `guarded_close@2`, `repeat_rounds@1`, `export_restore@1`
+   and `offline_inspection@1`. Higher capability versions satisfy lower requirements. Also check
+   the Python binding for `Pim.read_session`, `Pim.store_identity`, `graph_export`, `graph_import`,
+   `graph_fork` and the `lock_timeout_ms` constructor parameter. `pim-capabilities-unsupported`
+   identifies each missing capability or feature, alongside the manifest digest. EDN runs also
+   require `backends.edn`. The gate runs before store creation.
 2. **Validate.** `doc validate` must report an issue-app definition. Pim's diagnostics are
    returned (`pim-*` errors with `detail.pim.diagnostics`) and nothing is created otherwise. The
    revision is snapshotted in `revisions/`.
@@ -601,7 +600,7 @@ run and verifies it anywhere.
 | `momotron graph publish <plan> [--workspace DIR] [--terminal exception --reason TEXT] [--refuse-drift]` | record the terminal outcome, export the journal, verify, write `result.edn` last; reports `drift` |
 | `momotron graph verify <run-dir \| plan>` | offline: every artifact digest, the export, every evidence ref in the graph; `archive-invalid` names each missing or altered file |
 | `momotron graph inspect <run-dir \| plan>` | offline verification plus provenance: each epic's close → seal → hook run → accepted attempts → evidence file and digest; sessions and prompt references |
-| `momotron graph restore <run-dir \| plan> [--dest DIR]` | import the export into a fresh store of the archive's backend (`graph import --fork`, a new identity), answer the same provenance queries from it, stop the owner of a restored Ladybug store |
+| `momotron graph restore <run-dir \| plan> [--dest DIR]` | fork the export into a fresh store of the archive's backend, answer the same provenance queries, stop the owner of a restored Ladybug store |
 
 **Publish**, in order:
 1. Refused while a controller prompt is running (`controller-busy`). The publisher holds the
@@ -618,11 +617,9 @@ run and verifies it anywhere.
    the mutable lease file `controller.json` and the files the exclusion rules below leave out.
 4. A `momotron-result` node (planning namespace) records the outcome, the index digest and the
    closed and open owners, once.
-5. The full journal is exported to `graph.edn` through the installed `pim` CLI (the binding has
-   no export verb; the CLI must serve the binding's manifest, `pim-cli-mismatch` otherwise). The
-   head is recorded in `archive.json`. An interrupted publish exports again and must reach that
-   head (`head-moved` if anything was written since). The terminal head is the head the first
-   export captures. On an EDN run the export is PIM's EDN store archive.
+5. PIM's Python binding exports the full journal to `graph.edn`. Momotron records the head in
+   `archive.json`. An interrupted publish exports again and must reach the same terminal head
+   (`head-moved` if anything was written since). For an EDN run, the export is PIM's EDN store archive.
 6. The index, the export and the graph's evidence refs are verified (through
    `offline:graph.edn`), then `result.edn` is written atomically, last. The live store is kept.
 

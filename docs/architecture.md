@@ -81,11 +81,11 @@ Requirements: REQ-MOMO-019
 
 A new run keeps its store in one EDN file, `runs/<id>/store/store.edn`, with an inline log and no owner process. `start` and `rerun` take the backend from config `pim.store`, which is `edn` unless it names `ladybug`. Every other verb takes the backend from the store DSN in `run.json`, so a run keeps the backend it was created on and Ladybug runs keep working. Runs are not converted between backends.
 
-An EDN store has no owner to start, find or stop, and its file can be read without PIM. In exchange, every PIM call reads the whole file, and the measured cost of a step is recorded in the [graph runtime guide](graph-runtime.md#step-cost-by-store-backend). An EDN run requires a binding whose manifest reports `backends.edn` as writable with `runs` and `graph_export`, and is refused before a store is created or opened otherwise.
+An EDN store needs no owner process. Momotron reuses a PIM read session for queries within a verb, opening a fresh view after a write or an external wait. Ladybug keeps its owner and per-call reads. The graph capability gate checks the required Python binding features as well as the manifest before opening a run store. See [step cost by store backend](graph-runtime.md#step-cost-by-store-backend).
 
 Momotron never compresses a run store. Compression keeps the resulting graph and discards the individual events, their actors and the command boundaries. A published run exports every command from genesis, and `result.edn` records whether the export does.
 
-A lock timeout, a defective store file and a write of unknown outcome are reported as `store-busy`, `store-defective` and `store-write-unknown`. Only the lock timeout is retried, for at most 30 seconds per call. A submission is recorded as refused only when PIM refused it.
+Momotron takes store identity, journal export, restore and lock timeouts from the PIM binding. It reports a lock timeout, a defective file and an unknown write outcome as `store-busy`, `store-defective` and `store-write-unknown`. It retries a lock timeout within the configured budget. PIM's structured contract codes determine whether settlement records a final refusal or fails the attempt so the task can retry.
 
 **Amendment for version control.** The [published run directory](graph-runtime.md#layout) is the versioned record. The export, index and evidence travel together so a clone can verify and restore the run. The store, live lease, partial export, locks, temporaries and caches are machine-local. `momotron init` maintains the rules in `.momotron/.gitignore`, and the artifact index uses the same machine-local patterns. Staging and committing are operator actions.
 

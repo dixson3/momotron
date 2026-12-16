@@ -28,3 +28,5 @@ The [architecture decisions](architecture.md) define these IDs. The coverage tes
 | REQ-MOMO-017 | `test_graph_execute.py` |
 | REQ-MOMO-018 | `test_graph_lease.py` |
 | REQ-MOMO-019 | `test_graph_execute.py`, `test_graph_layout.py`, `test_graph_record.py` |
+
+For REQ-MOMO-019, the execution tests cover EDN session freshness, physical loads and attempt settlement. The layout tests cover the binding gate, lock errors and store identity. The record tests cover both backends' publication and restore with no `pim` executable on PATH and verify the tracked archives.
