@@ -9,8 +9,12 @@ import hashlib
 import json
 import os
 import platform
+import shlex
 import shutil
 import subprocess
+import sys
+import unicodedata
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -18,11 +22,16 @@ import pytest
 from momotron_lib import config as C
 from momotron_lib import graph_execute as X
 from momotron_lib import graph_layout as G
+from momotron_lib import graph_paths as paths
+from momotron_lib import graph_planning as P
 from momotron_lib import graph_record as R
+from momotron_lib import graph_rewrites as rewrites
+from momotron_lib import skill_root
 from momotron_lib.errors import MomoError
-from test_graph_execute import DOCS_MAY, EPIC_ADR, Worker
+from test_graph_execute import DOCS_MAY, EPIC_ADR, Worker, _format_policy
 from test_graph_execute import _x as _xcli
 from test_graph_layout import _owners, no_leaked_owners  # noqa: F401 - owner hygiene
+from test_graph_planning import AGENTS, RESEARCH_AGENTS, drive
 from test_graph_policy import policy
 
 pytestmark = [pytest.mark.pim, pytest.mark.req("REQ-MOMO-019")]
@@ -74,6 +83,335 @@ def _strip(trace: dict) -> list:
 
 
 BACKENDS = pytest.mark.parametrize("backend", ["edn", "ladybug"])
+
+
+def credential_worker(packet):
+    result: dict[str, Any] = LeakyWorker()(packet)
+    if packet.get("hook"):
+        result["outputs"]["evidence"] = ["synthetic credential: " + "ghp_" + "q" * 36]
+    return result
+
+
+@BACKENDS
+def test_publish_verifies_rewritten_hook_evidence_before_result(setup, workspace, tmp_path, backend):
+    pl = setup(backend=backend)
+    assert X.Controller(pl, workspace, credential_worker).run_loop()["result"] == "completed"
+    assert R.Recorder(pl, workspace).publish()["result"] == "ok"
+    for trace in (
+        R.verify(pl.run.path, offline_pim=pl.pim)["trace"],
+        R.inspect(pl.run.path, pl.pim)["provenance"],
+        R.restore(pl.run.path, tmp_path / "restore rewritten", pl.pim)["provenance"],
+    ):
+        evidence = [h["evidence"] for epic in trace["epics"] for h in epic["hooks"]]
+        assert evidence and all(e["ok"] and e["rewritten"] for e in evidence)
+
+
+@BACKENDS
+def test_publication_retry_preserves_original_digests_and_snapshot_copies(
+    setup, workspace, backend, monkeypatch
+):
+    pl = setup(backend=backend)
+    ctl = X.Controller(pl, workspace, credential_worker)
+    assert ctl.run_loop()["result"] == "completed"
+    run = pl.run.path
+    hook_files = {
+        f.relative_to(run).as_posix(): G.sha256_file(f) for f in run.glob("artifacts/hooks/**/evidence.json")
+    }
+    assert hook_files
+    recorder = R.Recorder(pl, workspace)
+
+    def fail(snapshot):
+        raise MomoError("evidence-ignored", "test failure after rewrites")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(recorder, "_index", fail)
+        with pytest.raises(MomoError, match="test failure after rewrites"):
+            recorder.publish()
+    assert (run / rewrites.STAGE).is_file()
+    assert not recorder.terminal_nodes()
+    snap = run / "artifacts/workspace/t1.txt"
+    assert snap.is_file()
+    post_rewrite = snap.read_bytes(), snap.stat().st_mtime_ns
+
+    # Re-finishing a succeeded hook after a refused publish reuses its original reference.
+    for sealed in ctl.pol.sealed_hooks("e1"):
+        invocation = ctl.pol.hook_invocation(sealed)
+        before = ctl.pl._h(ctl.pol.plan_ns).ref_list({"node": sealed["owner_id"]})
+        assert invocation is not None
+        ctl.pol.finish_hook(sealed, invocation)
+        assert ctl.pl._h(ctl.pol.plan_ns).ref_list({"node": sealed["owner_id"]}) == before
+
+    assert R.Recorder(pl).publish()["result"] == "ok"
+    index = json.loads((run / R.INDEX_REL).read_text())
+    result = R.read_edn((run / R.RESULT_FILE).read_text())
+    assert index["redactions"] == result["redactions"]
+    assert hook_files.items() <= {r["path"]: r["original_sha256"] for r in index["redactions"]}.items()
+    assert any(
+        e["path"] == "t1.txt" and e["copied"] == "artifacts/workspace/t1.txt" for e in index["workspace"]
+    )
+    assert (snap.read_bytes(), snap.stat().st_mtime_ns) == post_rewrite
+    assert not (run / rewrites.STAGE).exists()
+    assert not any(e["path"] == rewrites.STAGE for e in index["excluded"])
+
+
+def test_provenance_verifies_a_rewritten_research_artifact(setup, workspace):
+    pl = setup()
+    pl.research("What latency budget is realistic?")
+
+    def publish(packet):
+        reply = RESEARCH_AGENTS["research:publish"](packet)
+        reply["outputs"]["report"] += "\\nSynthetic credential: " + "ghp_" + "q" * 36
+        return reply
+
+    assert drive(pl, {**AGENTS, **RESEARCH_AGENTS, "research:publish": publish})["state"] == "validated"
+    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
+    assert R.Recorder(pl, workspace).publish()["result"] == "ok"
+    report = next(e for e in pl.provenance()["revisions"][0]["evidence"] if e["file"].endswith("/report.md"))
+    assert report["verified"] and report["rewritten"]
+
+
+@BACKENDS
+def test_publish_paths_from_copied_skill_and_acpx_logs(
+    pim_binding, tmp_path, fake_acpx, monkeypatch, backend
+):
+    import test_graph_execute as execute_tests
+    from conftest import SKILL
+
+    project = tmp_path / "portable-Élan project"
+    home = tmp_path / "portable-unique-home"
+    workspace = tmp_path / "portable-external-workspace"
+    skill = tmp_path / "portable-unique-skill-parent" / "momotron"
+    python = tmp_path / "portable-other-python"
+    python.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
+    python.chmod(0o755)
+    for folder in (project, home, workspace):
+        folder.mkdir()
+    shutil.copytree(SKILL, skill, ignore=shutil.ignore_patterns("__pycache__", ".lsp", ".clj-kondo"))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(paths, "skill_root", lambda: skill)
+    monkeypatch.setattr(G, "GRAPH_DIR", skill / "graph")
+    monkeypatch.setattr(execute_tests, "ENTRY", skill / "scripts/momotron.py")
+    pd = G.create_plan(project, "portable")
+    pd.plan_file.write_text(
+        '(pim {:format :pim/document :version 1 :role :definition :id "portable"}'
+        ' (namespace work {:app issue} (issue t1 {:title "Work"})))\n'
+    )
+    run = pd.run(G.start(pd, pim_binding, backend=backend)["run_id"])
+    with G.open_run_store(pim_binding, run) as store:
+        pl = P.Planner(run, pim_binding, store)
+        assert drive(pl, AGENTS)["state"] == "validated"
+        code, result = _cli(
+            tmp_path,
+            pl,
+            fake_acpx,
+            "execute",
+            "--wait",
+            "--workspace",
+            workspace,
+            env={"FAKE_GRAPH_ECHO_PATHS": "1", "MOMOTRON_PYTHON": str(python)},
+        )
+        assert code == 0 and result["result"] == "completed", result
+        acpx_log = next(run.path.glob("controller/*/acpx.log"))
+        assert str(project) in acpx_log.read_text()
+        worker_log = next(f for f in run.path.glob("attempts/*/worker.log") if f.is_file())
+        samples = [str(home), str(skill), str(workspace), str(python)]
+        if platform.system() == "Darwin":
+            samples.append(unicodedata.normalize("NFD", str(project).upper()))
+        samples.extend(
+            (json.dumps(str(project)).replace("/", r"\/"), urllib.parse.quote(str(project), safe=""))
+        )
+        with worker_log.open("a") as log:
+            log.write("\n" + "\n".join(samples) + "\n")
+        code, published = _cli(tmp_path, pl, fake_acpx, "publish")
+        assert code == 0 and published["absolute_paths"] == [], published
+        index = json.loads((run.path / R.INDEX_REL).read_text())
+        assert any(e["tokens"].get("workspace") for e in index["redactions"] if e["kind"] == "path")
+        assert any(e["tokens"].get("python") for e in index["redactions"] if e["kind"] == "path")
+        names = (project.name, home.name, skill.parent.name, workspace.name)
+        forbidden = set(names)
+        for name in names:
+            for form in ("NFC", "NFD"):
+                spelling = unicodedata.normalize(form, name)
+                forbidden.update(
+                    (spelling, json.dumps(spelling)[1:-1], urllib.parse.quote(spelling, safe=""))
+                )
+        for rel in {f["dsn"][5:] for f in index["files"]} | {
+            R.GRAPH_FILE,
+            R.INDEX_REL,
+            R.RESULT_FILE,
+            R.ARCHIVE_FILE,
+        }:
+            text = (run.path / rel).read_text(errors="ignore").casefold()
+            assert not any(name.casefold() in text for name in forbidden), rel
+
+        copied = tmp_path / "copied plan" / pd.name
+        shutil.copytree(pd.path, copied, ignore=shutil.ignore_patterns("store"))
+        moved = copied / "runs" / run.run_id
+        for verb, options in (
+            ("verify", ()),
+            ("inspect", ()),
+            ("restore", ("--dest", tmp_path / "restored")),
+        ):
+            code, record = _archive_cli(tmp_path, pl, verb, moved, *options)
+            assert code == 0 and record["result"] == "ok", record
+
+
+@BACKENDS
+def test_publish_reports_journal_evidence_and_sibling_paths(setup, workspace, tmp_path, monkeypatch, backend):
+    home = tmp_path / "other-home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    formatter = (
+        "from pathlib import Path; import sys; "
+        "path = Path(sys.argv[1]); assert not path.is_absolute(); "
+        "path.write_text(path.read_text() + 'formatted\\n')"
+    )
+    pol = _format_policy(tmp_path, command=[sys.executable, "-c", formatter], match=("t1.txt",))
+    pl = setup(pol=pol, backend=backend)
+    run, project = pl.run.path, pl.run.plan.path.parents[2]
+    sibling = project.with_name(project.name + "-sibling")
+    worker = Worker()
+
+    def leak(packet):
+        reply: dict[str, Any] = worker(packet)
+        if packet["owner"] == "t1":
+            artifact = Path(packet["workspace"]) / "t1.txt"
+            artifact.write_text(f"artifact contains {project}/src\n")
+            reply["summary"] = f"worked in {project}"
+            reply["outputs"]["artifacts"] = [str(artifact)]
+            Path(packet["result_path"]).with_name("worker.log").write_text(f"checked {sibling}/src\n")
+        return reply
+
+    assert X.Controller(pl, workspace, leak).run_loop()["result"] == "completed"
+    evidence = run / "evidence" / "note.txt"
+    evidence.parent.mkdir()
+    evidence.write_text(f"operator file {home}/report.txt\n")
+    out = R.Recorder(pl, workspace).publish()
+    index = json.loads((run / R.INDEX_REL).read_text())
+    result = R.read_edn((run / R.RESULT_FILE).read_text())
+    assert result["absolute_paths"] == out["absolute_paths"]
+    assert len([e for e in out["absolute_paths"] if e["path"] == R.GRAPH_FILE]) == 1
+    assert all(e["path"] != R.GRAPH_FILE for e in index["absolute_paths"])
+    assert {"path": "evidence/note.txt", "kind": "home", "count": 1} in index["absolute_paths"]
+    assert evidence.read_text() == f"operator file {home}/report.txt\n"
+    assert str(sibling) in next(run.glob("attempts/*/worker.log")).read_text()
+    archived = run / "artifacts/workspace/t1.txt"
+    assert archived.read_text() == "artifact contains {{momotron:project}}/src\nformatted\n"
+    assert index["drift"] == []
+    assert any(
+        r["path"] == "artifacts/workspace/t1.txt" and r["kind"] == "path" for r in result["redactions"]
+    )
+    assert any(row["path"] == "t1.txt" for row in index["workspace"])
+    assert str(workspace) not in (run / R.INDEX_REL).read_text()
+
+
+@BACKENDS
+def test_failed_exception_publish_can_dispatch_the_previously_claimed_packet(
+    setup, workspace, tmp_path, fake_acpx, monkeypatch, backend
+):
+    pl = setup(backend=backend)
+    run = pl.run.path
+    ctl = X.Controller(pl, workspace, None)
+    decision = ctl.controller_step()["decision"]
+    ctl.release("test-pause")
+    assert decision["action"] == "dispatch"
+    packet = Path(decision["packet"])
+    before = json.loads(packet.read_text())
+    assert before["workspace"] == str(workspace)
+    late_log = run / "sessions" / "late.log"
+    late_log.parent.mkdir(exist_ok=True)
+    earlier_workspace = tmp_path / "earlier workspace"
+    (late_log.parent / "earlier.json").write_text(json.dumps({"cwd": str(earlier_workspace)}))
+    recorder = R.Recorder(pl)
+
+    def interrupt(snapshot):
+        raise MomoError("store-busy", "simulated interruption after the rewrite pass")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(recorder, "_index", interrupt)
+        with pytest.raises(MomoError, match="simulated interruption"):
+            recorder.publish(terminal="exception", reason="test stop")
+    late_log.write_text(f"recorded {earlier_workspace}/t1.txt\n")
+    assert "{{momotron:workspace}}" in packet.read_text()
+    assert not recorder.terminal_nodes()
+    code, dispatched = _cli(
+        tmp_path, pl, fake_acpx, "dispatch", "--attempt", decision["attempt"], "--workspace", workspace
+    )
+    assert code == 0 and dispatched["result"] == "ok", dispatched
+    assert json.loads(packet.read_text()) == before
+    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
+    # The remaining log uses the persisted discovery even when publishing without a workspace.
+    assert R.Recorder(pl).publish()["result"] == "ok"
+    assert late_log.read_text() == "recorded {{momotron:workspace}}/t1.txt\n"
+
+
+@BACKENDS
+def test_exception_archive_rewrites_tool_traceback(setup, workspace, tmp_path, monkeypatch, backend):
+    from momotron_lib import graph_tools as tools
+
+    tool_root = tmp_path / "faulty tools"
+    shutil.copytree(tools.REGISTRY_DIR, tool_root)
+    registry = tools.load_registry(tool_root)
+    script = tool_root / registry["md-link-check"]["script"]
+    script.write_text('raise RuntimeError("test traceback")\n')
+    pin = tools.pin_tools
+    monkeypatch.setattr(tools, "pin_tools", lambda inputs: pin(inputs, tool_root))
+    pl = setup(backend=backend)
+    original = pl._disp
+
+    def dispatch(*args, **kwargs):
+        dispatcher = original(*args, **kwargs)
+        dispatcher.registry_root = tool_root
+        return dispatcher
+
+    monkeypatch.setattr(pl, "_disp", dispatch)
+    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] != "completed"
+    home = tmp_path / "traceback-home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    failed = [f for f in pl.run.path.glob("attempts/*/stderr-*.txt") if "test traceback" in f.read_text()]
+    assert failed
+    assert (
+        R.Recorder(pl, workspace).publish(terminal="exception", reason="test tool failure")["outcome"]
+        == "exception"
+    )
+    for stderr in failed:
+        for f in (stderr, stderr.with_name("attempt.json")):
+            assert "{{momotron:run}}/inputs/tools/" in f.read_text()
+            assert str(pl.run.path) not in f.read_text()
+
+
+def test_publish_path_matching_ignores_underspecified_bases(tmp_path):
+    bases = {}
+    for name, value in (("python", "python3"), ("workspace", "/"), ("workspace", "/tmp")):
+        paths.add_base(bases, name, value)
+    assert bases == {}
+    base = tmp_path / "data set"
+    base.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(base, target_is_directory=True)
+    paths.add_base(bases, "workspace", alias)
+    match = paths.PathMatcher(bases)
+    examples = [str(base), str(alias), str(base) + "-sibling", "python3 /tmp"]
+    output, counts = match.replace("\n".join(examples))
+    assert output.splitlines() == ["{{momotron:workspace}}", "{{momotron:workspace}}", *examples[2:]]
+    assert counts == {"workspace": 2}
+    (tmp_path / "report.txt").write_text("/Users/another/docs /home/any-user/results /root/bin")
+    assert match.scan(tmp_path, ["report.txt"]) == [
+        {"path": "report.txt", "kind": "home-pattern", "count": 3}
+    ]
+
+
+def test_policy_source_is_portable_in_the_export(setup, workspace, tmp_path, monkeypatch):
+    home = tmp_path / "policy-export-home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    pl = setup()
+    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
+    assert R.Recorder(pl, workspace).publish()["outcome"] == "completed"
+    graph = (pl.run.path / R.GRAPH_FILE).read_text()
+    assert "{{momotron:project}}/.momotron/policy.json" in graph
+    assert all(name not in graph for name in (pl.run.plan.path.parents[2].name, home.name, str(skill_root())))
 
 
 @BACKENDS

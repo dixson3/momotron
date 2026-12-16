@@ -57,6 +57,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, skill_root
+from . import graph_paths as paths
 from . import ledger as L
 from . import pim_backend as PB
 from .errors import MomoError
@@ -541,7 +542,8 @@ class PlanDir:
     """One plan directory (see the module docstring for the layout)."""
 
     def __init__(self, path: Path):
-        self.path = Path(path).resolve()
+        self.given_path = Path(path).absolute()
+        self.path = self.given_path.resolve()
         self.name = self.path.name
 
     @property
@@ -965,7 +967,6 @@ def _tool_versions(pim: Any, caps: dict) -> dict:
                 k: caps[k]
                 for k in ("contract", "manifest_sha256", "source_revision", "source_dirty", "pim_version")
             },
-            "binding_file": getattr(pim, "__file__", None),
             "library_sha256": ident.get("library_sha256"),
             "owner_sha256": (ident.get("owner") or {}).get("sha256"),
         },
@@ -982,7 +983,9 @@ def _files(d: Path) -> dict[str, str]:
     }
 
 
-def _pin_processes(plan_nodes: list[dict], inputs: Path, cfg, process_dirs: dict | None) -> dict:
+def _pin_processes(
+    plan_nodes: list[dict], inputs: Path, cfg, process_dirs: dict | None, bases: dict[str, Path]
+) -> dict:
     """Copy and validate every process the plan invokes (``:process`` on a task) into
     ``inputs/processes/<pid>/``; roles and scripts travel with their process directory."""
     out: dict[str, dict] = {}
@@ -1001,7 +1004,7 @@ def _pin_processes(plan_nodes: list[dict], inputs: Path, cfg, process_dirs: dict
         files = _files(dest)
         out[pid] = {
             "dir": f"processes/{pid}",
-            "source": str(src),
+            "source": paths.record_path(src.resolve(), bases),
             "digest": info["semantic_sha256"],
             "namespace": info.get("namespace"),
             "files": files,
@@ -1060,6 +1063,7 @@ def start(
     run_dir = plan._allocate_run_dir()
     run_id = run_dir.name
     store_dir = run_dir / STORE_DIRNAME
+    bases = paths.run_bases(plan.path, run_dir)
     try:
         inputs = run_dir / "inputs"
         inputs.mkdir()
@@ -1071,6 +1075,9 @@ def start(
             gdir.mkdir(exist_ok=True)
             name = f"{i:02d}-{Path(g['source']).name}"
             shutil.copyfile(g["source"], gdir / name)
+            g["source"] = paths.record_path(g["source"], bases)
+            if g["repository"]:
+                g["repository"] = paths.record_path(Path(g["repository"]).resolve(), bases)
             g["file"] = f"guidance/{name}"
         rel_plan = f"file:runs/{run_id}/inputs/{PLAN_FILE}"
         with open_store(pim, plan, store_dir, create=True, backend=b.name, run_dir=run_dir) as store:
@@ -1078,14 +1085,14 @@ def start(
             ns = mounted["namespace"]
             h = ns_handle(pim, store, plan, ns)
             plan_nodes = [n for n in h.node_list()["nodes"] if n.get("kind") == "task"]
-            processes = _pin_processes(plan_nodes, inputs, cfg, process_dirs)
+            processes = _pin_processes(plan_nodes, inputs, cfg, process_dirs, bases)
             clash = sorted(set(processes) & set(BUNDLED_PROCESSES))
             if clash:
                 raise MomoError("process-id-reserved", f"process ids {clash} are reserved for planning")
             bundled = [{"props": {"process": pid}} for pid in BUNDLED_PROCESSES]
             processes.update(
                 _pin_processes(
-                    bundled, inputs, None, {p: GRAPH_DIR / "processes" / p for p in BUNDLED_PROCESSES}
+                    bundled, inputs, None, {p: GRAPH_DIR / "processes" / p for p in BUNDLED_PROCESSES}, bases
                 )
             )
             shutil.copyfile(GRAPH_DIR / PLANNING_FILE, inputs / PLANNING_FILE)

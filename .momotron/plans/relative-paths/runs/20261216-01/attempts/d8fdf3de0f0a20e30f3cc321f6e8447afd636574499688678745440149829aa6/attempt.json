@@ -1,0 +1,60 @@
+{
+ "attempt": "d8fdf3de0f0a20e30f3cc321f6e8447afd636574499688678745440149829aa6",
+ "element": "plan-validation#round/review",
+ "kind": "complete",
+ "occurrence": "81939b7bed8b1a0dffec61d511492ccff22f2273ebbc1206d8f69041717066ae",
+ "reason": null,
+ "result_sha256": "959d81eb506b899914ec16946a06ecc8d3f5525397d715c1cce811e6c3a00a5d",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "records",
+     "text": "Turning tokens back in memory does not reach a real worker. AcpxWorker writes prompt.md telling the session to read attempts/<a>/packet.json from disk (graph_execute.py:287); after a publish that failed after the pass, that file holds {{momotron:workspace}} and a token result_path. Test (4) of issue publish uses a worker double and will not see it. Have the acpx worker wrapper write the packet back in absolute form before prompting (the next publish rewrites and records it again), and assert in test (4) that the packet on disk holds no token when the worker is prompted."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "records",
+     "text": "A retried publish re-evaluates snapshot copies. _snapshot_workspace (graph_record.py:284-293) accepts an existing copy only if its sha256 equals the digest in pending.json; a copy the pass rewrote no longer does. Without --workspace, or when the workspace file changed, the retry records copied: null although the rewritten copy stays indexed; with --workspace it copies the original bytes back and rewrites them again, so a resumed publish does change a file. Treat a copy whose staged or indexed original_sha256 equals the pending digest as already copied, and cover it in the retry test."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "records",
+     "text": "The merge rule for staged records is not stated. verify keeps one original_sha256 per path (graph_record.py:559). If a later publish attempt rewrites a file again (a base learned later, or a credential pattern matching after a path was replaced), its own record carries the digest of the already rewritten text, and the journal ref still names the first digest. State that for a path present in the staging file the staged original_sha256 is kept and counts are added per kind; otherwise evidence referenced by digest can fail with archive-invalid after a retry."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "records",
+     "text": "The staging file collides with plan archive-index. Named as a temporary (.<name>.<random>.tmp) it falls under that plan's cache rule, which lists each excluded file in the index key excluded. Once issue publish lands nearly every publish rewrites packets, so the staging file exists when the index is built: archive-index test (1), a clean run publishes with excluded empty, would fail, and the index would name a file removed after result.edn. Exclude it by top-level name (EXCLUDE_TOP, graph_record.py:61), which is not reported, and keep a name matching the .*.tmp ignore rule."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "inputs",
+     "text": "The test for stored absolute sources passes without exercising the comparison if it only runs a controller step. Controller.prepare calls Policy.resolve only when no resolution exists for the latest revision (graph_execute.py:742-744), so a planted resolution for the current revision is never compared with a new one. The comparison runs in graph policy-resolve (verbs_graph.py:241, graph_policy.py:300-301). Have the test plant the absolute form, call policy-resolve (or Policy.resolve) and assert the resolution node count is unchanged and no hook is invoked; keep the controller step as a second assertion."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "plan",
+     "text": "The directory names the tests search for are not unique for the skill root. skill_root() is derived from the module location only (momotron_lib/__init__.py:7-15); in the repository it is skills/momotron. The leaf momotron occurs in every token ({{momotron:run}}), in the manifest key tools.momotron and in packet schemas, and the parent leaf skills is an ordinary word. The inputs test and publish test (1) can therefore only pass when the skill is run from a copy installed in a uniquely named scratch directory (as tests/test_installation.py does) or when they search for the absolute path. Say which."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "publish",
+     "text": "Bases read from the run's own files are lost on a retry. Workspace and interpreter paths are taken from attempt packets, controller packets and session receipts before the pass rewrites them; _redact walks attempts/ first (graph_record.py:262-268). After a pass interrupted part-way, or a retry without --workspace, those files already hold tokens, so later files (controller/<id>/acpx.log, sessions/prompts.jsonl) keep a workspace or interpreter path outside the project, replaced only when it lies under the home directory. Write the discovered bases to the staging file before the first rewrite and read them back on a retry."
+    }
+   ],
+   "verdict": "accept"
+  },
+  "status": "succeeded",
+  "summary": "Revision 3 is executable as written: dependencies are acyclic and complete (inputs, records, publish, docs), the defects it cites in graph_record.py, graph_policy.py and graph_execute.py are present in the code, and the issues cover the acceptance of #22. Seven nonblocking refinements are left as notes for the executor."
+ }
+}

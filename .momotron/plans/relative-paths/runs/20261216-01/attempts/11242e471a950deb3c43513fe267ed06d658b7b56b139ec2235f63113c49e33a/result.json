@@ -1,0 +1,16 @@
+{
+ "status": "succeeded",
+ "summary": "Publish stages each rewrite before replacing the file, preserves the first digest and merges counts on retry, reuses a rewritten snapshot at its declared digest, and removes staging after the result. Pre-result verification reads the index. Verify, inspect, restore, and research provenance attest the original digest only when the rewritten file matches its indexed digest. Hook and research writers reuse the existing evidence reference. Exact staged protocol preimages preserve pending result digests and supply the original workspace and result path to a worker after a refused publish. The acpx worker restores the disk packet before prompting. Controller prompts write a fresh absolute packet on each launch.\n\nGraph record and requirement coverage passed (20 tests), including both backends for hook evidence and retry, the existing credential test, and a rewritten research report. Controller, research/experiment, and policy client smoke tests passed (3 tests). Changed-file Ruff format check and repository Ruff lint passed. No acceptance deviations.",
+ "outputs": {
+  "summary": "Publish stages each rewrite before replacing the file, preserves the first digest and merges counts on retry, reuses a rewritten snapshot at its declared digest, and removes staging after the result. Pre-result verification reads the index. Verify, inspect, restore, and research provenance attest the original digest only when the rewritten file matches its indexed digest. Hook and research writers reuse the existing evidence reference. Exact staged protocol preimages preserve pending result digests and supply the original workspace and result path to a worker after a refused publish. The acpx worker restores the disk packet before prompting. Controller prompts write a fresh absolute packet on each launch.\n\nGraph record and requirement coverage passed (20 tests), including both backends for hook evidence and retry, the existing credential test, and a rewritten research report. Controller, research/experiment, and policy client smoke tests passed (3 tests). Changed-file Ruff format check and repository Ruff lint passed. No acceptance deviations.",
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_planning.py",
+   "skills/momotron/scripts/momotron_lib/graph_policy.py",
+   "skills/momotron/scripts/momotron_lib/graph_record.py",
+   "skills/momotron/scripts/momotron_lib/graph_rewrites.py",
+   "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+   "tests/test_graph_record.py"
+  ]
+ }
+}

@@ -63,6 +63,7 @@ from typing import Any
 from . import graph_layout as G
 from . import graph_planning as P
 from . import graph_policy as Y
+from . import graph_rewrites as rewrites
 from . import graph_tools as T
 from . import ledger as L
 from . import pim_backend as PB
@@ -287,6 +288,10 @@ class AcpxWorker:
     def __call__(self, packet: dict) -> dict:
         self.sessions.ensure(WORKER)
         adir = Path(packet["result_path"]).parent
+        pf = adir / "packet.json"
+        packet = rewrites.live_packet(self.sessions.run.path, pf) or packet
+        if _read(pf) != packet:
+            T._write_json(pf, packet)
         prompt = adir / "prompt.md"
         prompt.write_text(
             "You are the worker session of a Momotron graph run.\n"
@@ -298,9 +303,12 @@ class AcpxWorker:
         p = self.sessions.prompt(WORKER, prompt, self.timeout, parent=f"dispatch:{packet['attempt']}")
         (adir / "worker.log").write_text((p.stdout or "") + (p.stderr or ""), encoding="utf-8")
         try:
-            return json.loads(Path(packet["result_path"]).read_text(encoding="utf-8"))
+            reply = rewrites.live_json(self.sessions.run.path, Path(packet["result_path"]))
+            if reply is not None:
+                return reply
         except (OSError, ValueError):
-            return {"status": "failed", "summary": f"the worker wrote no result (acpx exit {p.returncode})"}
+            pass
+        return {"status": "failed", "summary": f"the worker wrote no result (acpx exit {p.returncode})"}
 
 
 # --------------------------------------------------------------------------- driver
@@ -340,7 +348,9 @@ class Driver:
             if running:  # claimed before a crash: settle or re-drive the same attempt
                 o = running[0]
                 attempt = o["attempts"][-1]["attempt"]
-                pending = _read(self.pl.run.path / "attempts" / attempt / "pending.json")
+                pending = rewrites.live_json(
+                    self.pl.run.path, self.pl.run.path / "attempts" / attempt / "pending.json"
+                )
                 if pending is not None:
                     _send(self.pl, pending, owner=self.owner)
                 else:
@@ -474,7 +484,9 @@ def format_artifacts(pl: P.Planner, ws: Path, rels: list[str]) -> list[dict]:
     return records
 
 
-def _outcome(pl: P.Planner, packet: dict, reply: Any, *, formatting: bool = False) -> T.Outcome:
+def _outcome(
+    pl: P.Planner, packet: dict, reply: Any, *, formatting: bool = False, legacy_artifacts: bool = False
+) -> T.Outcome:
     """Validate a worker reply; declared artifacts must exist inside the workspace and are
     recorded with their sha256 in the result (part of its digest). With ``formatting`` (the
     first acceptance of an attempt) the configured formatters run before the digests are taken,
@@ -483,15 +495,28 @@ def _outcome(pl: P.Planner, packet: dict, reply: Any, *, formatting: bool = Fals
     oc = d.agent_outcome(packet, reply)
     if oc.kind == "complete" and isinstance((oc.outputs or {}).get("artifacts"), list):
         ws = Path(packet["workspace"]).resolve()
+
+        def missing_artifacts(names: list[str]) -> list[str]:
+            return [
+                name
+                for name in names
+                if not (ws / name).resolve().is_relative_to(ws) or not (ws / name).is_file()
+            ]
+
         rels = [str(rel) for rel in (oc.outputs or {})["artifacts"]]
-        missing = [
-            rel for rel in rels if not (ws / rel).resolve().is_relative_to(ws) or not (ws / rel).is_file()
-        ]
+        missing = missing_artifacts(rels)
+        if not missing and not legacy_artifacts:
+            rels = [
+                (ws / rel).resolve().relative_to(ws).as_posix()
+                if Path(rel).is_absolute() or ".." in Path(rel).parts
+                else rel
+                for rel in rels
+            ]
         ran = format_artifacts(pl, ws, rels) if formatting and not missing else []
         failed = [r for r in ran if r["exit"]]
         fmt = {"format": ran} if ran else {}
-        if not failed:  # a formatter may have removed a file
-            missing = [rel for rel in rels if not (ws / rel).is_file()] if ran else missing
+        if ran and not failed:  # a formatter may have removed a file
+            missing = missing_artifacts(rels)
         if missing or failed:
             ev = oc.evidence
             if failed:
@@ -506,6 +531,7 @@ def _outcome(pl: P.Planner, packet: dict, reply: Any, *, formatting: bool = Fals
             oc.evidence = {**ev, **fmt, "kind": "fail", "reason": oc.reason, "result_sha256": oc.digest}
         else:
             digests = {rel: T.sha256_file((ws / rel).resolve()) for rel in rels}
+            oc.outputs = {**(oc.outputs or {}), "artifacts": rels}
             oc.result = {**(oc.result or {}), "artifacts": digests}
             oc.evidence = {**oc.evidence, **fmt, "artifacts": digests, "result_sha256": oc.digest}
     return oc
@@ -520,25 +546,27 @@ def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | No
     attempt = _require_attempt(attempt)
     adir = pl.run.path / "attempts" / attempt
     pf = adir / "packet.json"
-    if not pf.is_file():
+    packet = rewrites.live_packet(pl.run.path, pf)
+    if packet is None:
         raise MomoError("unknown-attempt", f"no packet for attempt {attempt}", attempt=attempt)
-    packet = json.loads(pf.read_text(encoding="utf-8"))
     pr = T.ProcRun(packet["pid"], packet["process_run"], packet["namespace"])
     d = pl._disp(packet.get("actor") or WORKER)
     occ = d.occurrence(pr, packet["occurrence"])
     ids = [a["attempt"] for a in occ.get("attempts") or []]
     if attempt not in ids:
         raise MomoError("unknown-attempt", f"{occ['element']} has no attempt {attempt}", attempt=attempt)
-    pending = _read(adir / "pending.json")
-    # formatters run once, when a reply can still be accepted: not for a replay of an accepted
-    # attempt and not for a reply to a superseded one
-    oc = _outcome(pl, packet, reply, formatting=not pending and ids[-1] == attempt)
+    pending = rewrites.live_json(pl.run.path, adir / "pending.json")
+    artifacts = ((pending or {}).get("result") or {}).get("artifacts") or {}
+    # Older pending results included the original name in their digest.
+    legacy = any(Path(name).is_absolute() or ".." in Path(name).parts for name in artifacts)
+    # Formatters run only on the first reply to the current attempt.
+    oc = _outcome(pl, packet, reply, formatting=not pending and ids[-1] == attempt, legacy_artifacts=legacy)
     if pending and pending["result_sha256"] != oc.digest:
         accepted = _read(adir / "attempt.json") or {}
         if pending.get("kind") == "fail" and any(r.get("exit") for r in accepted.get("format") or []):
-            # the attempt failed on its formatter: the same reply replays that recorded failure
-            if _read(adir / "result.json") == reply:
-                oc = T.Outcome("fail", reason=accepted["reason"])
+            # The same reply replays its recorded formatter failure.
+            if rewrites.live_json(pl.run.path, adir / "result.json") == reply:
+                oc = T.Outcome("fail", reason=pending["reason"])
                 oc.evidence = accepted
     if pending and pending["result_sha256"] != oc.digest:
         # never overwrite the persisted result: let pim refuse (or replay) the different one
@@ -595,7 +623,7 @@ def submit(
 ) -> dict:
     """Persist the attempt id and result digest, then submit to pim, then record the ack."""
     adir = pl.run.path / "attempts" / attempt
-    pending = _read(adir / "pending.json")
+    pending = rewrites.live_json(pl.run.path, adir / "pending.json")
     if pending is None:
         pending = _pending(
             {
@@ -928,15 +956,16 @@ class Controller:
                 ack = pf.parent / "ack.json"
                 if ack.is_file():
                     continue
-                pending = json.loads(pf.read_text(encoding="utf-8"))
-                out.append(self._settle_pending(pending, ack))
+                pending = rewrites.live_json(self.run.path, pf)
+                if pending is not None:
+                    out.append(self._settle_pending(pending, ack))
         return out
 
     def _settle_pending(self, pending: dict, ack: Path) -> dict:
         terminal = {"stale_attempt", "unknown_attempt", "result_conflict", "not_running"}
         rejected_payload = {"result_digest_mismatch", "output_contract_violation"}
         recovery = ack.with_name("refusal.json")
-        refusal = _read(recovery)
+        refusal = rewrites.live_json(self.run.path, recovery)
         if refusal is None:
             try:
                 return _send(self.pl, pending)
@@ -1051,7 +1080,7 @@ class Controller:
         attempt = _require_attempt(attempt)
         self.acquire()
         adir = self.run.path / "attempts" / attempt
-        packet = _read(adir / "packet.json")
+        packet = rewrites.live_packet(self.run.path, adir / "packet.json")
         if packet is None or packet.get("kind") != "agent":
             raise MomoError("unknown-attempt", f"no agent packet for attempt {attempt}", attempt=attempt)
         # Verbs from one prompt share a token. Exclude duplicate workers for this attempt,
@@ -1065,11 +1094,11 @@ class Controller:
 
     def _dispatch_packet(self, attempt: str, adir: Path, packet: dict) -> dict:
         self.beat("dispatch", attempt=attempt, owner=packet.get("owner"))
-        pending = _read(adir / "pending.json")
+        pending = rewrites.live_json(self.run.path, adir / "pending.json")
         if pending is not None:
             with self._lease_guard():
                 return {"result": "ok", "settled": True, **_send(self.pl, pending, owner=packet.get("owner"))}
-        reply = _read(adir / "result.json") if (adir / "result.json").is_file() else None
+        reply = rewrites.live_json(self.run.path, adir / "result.json")
         if reply is None:
             alias = packet.get("owner")
             if not isinstance(alias, str):

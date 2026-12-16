@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from . import graph_layout as G
+from . import graph_rewrites as rewrites
 from . import graph_tools as T
 from . import ledger as L
 from . import pim_backend as PB
@@ -501,9 +502,9 @@ class Planner:
         """Record the foreground's result for an agent packet. A validation result for a digest
         that is no longer the latest revision is refused (``stale-subject``)."""
         f = self.run.path / "attempts" / attempt / "packet.json"
-        if not f.is_file():
+        handed = rewrites.live_packet(self.run.path, f)
+        if handed is None:
             raise MomoError("unknown-attempt", f"no packet was handed out for attempt {attempt}")
-        handed = json.loads(f.read_text(encoding="utf-8"))
         pid = handed.get("pid")
         if pid not in (VALIDATION, RESEARCH, EXPERIMENT):
             raise MomoError("unknown-attempt", f"attempt {attempt} is not a planning step")
@@ -930,7 +931,7 @@ class Planner:
             f = adir / name
             if not f.exists():
                 L.atomic_write(f, data)
-            digest = T.sha256_file(f)
+            digest = rewrites.evidence_digest(self.run.path, f)
             rel = f.relative_to(self.run.plan.path).as_posix()
             target = f"file:{rel}#sha256={digest}"
             if target not in have:
@@ -949,8 +950,8 @@ class Planner:
         return entries
 
     def provenance(self) -> dict:
-        """Each plan revision with its research/experiment runs and artifact references; every
-        referenced file is re-hashed (``verified``)."""
+        """Each plan revision with its research/experiment runs and verified artifact references."""
+        indexed = rewrites.indexed_rewrites(self.run.path)
         out = []
         ph = self._h(self.pns)
         for rev in self.revisions():
@@ -962,6 +963,8 @@ class Planner:
                     continue
                 rel, digest = target[5:].split("#sha256=", 1)
                 f = self.run.plan.resolve(f"file:{rel}")
+                actual = T.sha256_file(f) if f.is_file() else None
+                changed = actual != digest and indexed.get(f) == (digest, actual)
                 hook, _, run = (r.get("role") or "").partition(":")
                 if ":" in run:  # hook carried a name: "research:name:<run>"
                     name, run = run.rsplit(":", 1)
@@ -972,7 +975,8 @@ class Planner:
                         "run": run,
                         "file": rel,
                         "sha256": digest,
-                        "verified": f.is_file() and T.sha256_file(f) == digest,
+                        "verified": actual == digest or changed,
+                        **({"rewritten": True} if changed else {}),
                     }
                 )
             runs = [

@@ -1,0 +1,119 @@
+{
+ "reviews": [
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "records",
+     "text": "Evidence writers re-hash after a rewrite. Policy._publish (graph_policy.py:716-734) and the research publisher (graph_planning.py:925-931) hash the existing file and add a ref when that target is new. Controller._finish (graph_execute.py:1178-1180) calls finish_hook on every step for a succeeded hook of an unclosed owner. After a failed `publish --terminal exception` that rewrote evidence.json, the next step adds a second ref for the same role with the rewritten digest. The acceptance lists packet readers only. Fix: these two writers compare against the staged original digest before ref-add, and a test covers it."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "records",
+     "text": "The worker reads packet.json from disk, not through the helper: the prompt names the file (graph_execute.py:287). An agent attempt claimed before a failed publish (Deferred, lines 400-410) and dispatched afterwards hands the worker a packet whose workspace and result_path are tokens. pending.json and result.json are also re-read and compared by digest (lines 459-461, 955-957), so a re-dispatch of a rewritten attempt resubmits altered outputs. Fix: dispatch writes the packet back in absolute form before prompting, and publish test (4) uses an attempt claimed before the failed publish, not only a new one."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "records",
+     "text": "The workspace and python tokens cannot always be turned back. accept_reply and _outcome (graph_execute.py:420-423, 440-461) receive no workspace, so a workspace outside the project has no current base there; several workspaces or interpreters share one token. A publish killed mid-pass also loses these bases on retry, because they are read from packets the first pass already rewrote (order: attempts, controller, sessions, artifacts); later files then get the home token or keep the path unreported. Fix: write the token-to-path map into the staging file before the first rewrite; the retry and the readers use it."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "publish",
+     "text": "The boundary rule is not defined. On POSIX only `/` and NUL cannot continue a path component, yet a packet value ends at a quote and a log line at a space, and test (1) puts a space inside the project name. If the report scan applies the same rule, an occurrence the pass declines is also not reported. Fix: state the terminator set in the acceptance and make the report scan a plain prefix match. Test (2) needs the project outside the scratch home, otherwise the home token rewrites the sibling path that must stay intact."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "publish",
+     "text": "Bases need a validity rule. The interpreter base is `MOMOTRON_PYTHON or sys.executable` (graph_execute.py:1312); a bare command name such as python3 taken as a base would replace that word in every log. A workspace of `/` or a one-component directory has the same effect. Fix: accept only absolute bases of at least two components (the rule the inputs issue already states for the home directory) and unit-test a relative interpreter value."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "publish",
+     "text": "The description names Unicode normal form and letter case as spellings, but the acceptance matches only the resolved, as-given, JSON-escaped and percent-encoded forms, and the scan uses the same bases. Test (1) searches both normal forms case-insensitively, yet nothing in it produces such a spelling: APFS preserves the created form and the fake acpx echoes its prompt. A variant spelling of a path outside the home pattern is then neither rewritten nor reported. Fix: compare after normalisation and case folding on macOS, or add a worker double that writes the variant and assert it is reported."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "publish",
+     "text": "Three published files are outside the pass and the scan: artifacts/index.json (skipped by _redact, graph_record.py:266, and by _index, line 299), result.edn and archive.json (EXCLUDE_TOP, line 60). The index copies worker-declared artifact names into `workspace[].path`, and _outcome accepts an absolute name inside the workspace as the key (graph_execute.py:425-430: `ws / abs` is `abs`). Test (1) searches indexed files and graph.edn only. Fix: test (1) also searches these three files, and absolute artifact names are stored relative to the workspace or refused."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "inputs",
+     "text": "The comparison that decides whether a new resolution node is written covers gates as well as decisions (`keys`, graph_policy.py:296), and policy gates carry the same source (line 266). The acceptance sentence about equality after reduction to token form names decisions only, so a test policy without gates passes while a run with a policy gate gets a new node. Fix: reduce the source in gates too and give the planted-store test a policy gate."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "records",
+     "text": "_snapshot_workspace (graph_record.py:284-293) treats a snapshot copy whose digest differs from the declared one as absent. On a retried publish with --workspace it copies the original over the rewritten file before the pass rewrites it again; without --workspace it records `copied: null` for a file that exists. Path rewriting makes this routine for any artifact that names a project path. Fix: accept a copy whose recorded original_sha256 equals the declared digest."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "plan",
+     "text": "Test setup the acceptance assumes but does not state. The skill root under test is `<checkout>/skills/momotron`; neither name is unique and both occur in every manifest, and GRAPH_DIR (graph_layout.py:91) and ENTRY (graph_execute.py:1271) are bound at import, so the unique-name tests need a copied skill tree run as a subprocess. The checkout and interpreter sit under the developer's real home while HOME is a scratch directory, so the general home pattern reports any real-home path (a standard-library frame in a traceback, the acpx path); test (1)'s empty list holds only if the doubles write none."
+    }
+   ],
+   "role": "red-team",
+   "verdict": "accept"
+  },
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "records",
+     "text": "Turning tokens back in memory does not reach a real worker. AcpxWorker writes prompt.md telling the session to read attempts/<a>/packet.json from disk (graph_execute.py:287); after a publish that failed after the pass, that file holds {{momotron:workspace}} and a token result_path. Test (4) of issue publish uses a worker double and will not see it. Have the acpx worker wrapper write the packet back in absolute form before prompting (the next publish rewrites and records it again), and assert in test (4) that the packet on disk holds no token when the worker is prompted."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "records",
+     "text": "A retried publish re-evaluates snapshot copies. _snapshot_workspace (graph_record.py:284-293) accepts an existing copy only if its sha256 equals the digest in pending.json; a copy the pass rewrote no longer does. Without --workspace, or when the workspace file changed, the retry records copied: null although the rewritten copy stays indexed; with --workspace it copies the original bytes back and rewrites them again, so a resumed publish does change a file. Treat a copy whose staged or indexed original_sha256 equals the pending digest as already copied, and cover it in the retry test."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "records",
+     "text": "The merge rule for staged records is not stated. verify keeps one original_sha256 per path (graph_record.py:559). If a later publish attempt rewrites a file again (a base learned later, or a credential pattern matching after a path was replaced), its own record carries the digest of the already rewritten text, and the journal ref still names the first digest. State that for a path present in the staging file the staged original_sha256 is kept and counts are added per kind; otherwise evidence referenced by digest can fail with archive-invalid after a retry."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "records",
+     "text": "The staging file collides with plan archive-index. Named as a temporary (.<name>.<random>.tmp) it falls under that plan's cache rule, which lists each excluded file in the index key excluded. Once issue publish lands nearly every publish rewrites packets, so the staging file exists when the index is built: archive-index test (1), a clean run publishes with excluded empty, would fail, and the index would name a file removed after result.edn. Exclude it by top-level name (EXCLUDE_TOP, graph_record.py:61), which is not reported, and keep a name matching the .*.tmp ignore rule."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "inputs",
+     "text": "The test for stored absolute sources passes without exercising the comparison if it only runs a controller step. Controller.prepare calls Policy.resolve only when no resolution exists for the latest revision (graph_execute.py:742-744), so a planted resolution for the current revision is never compared with a new one. The comparison runs in graph policy-resolve (verbs_graph.py:241, graph_policy.py:300-301). Have the test plant the absolute form, call policy-resolve (or Policy.resolve) and assert the resolution node count is unchanged and no hook is invoked; keep the controller step as a second assertion."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "plan",
+     "text": "The directory names the tests search for are not unique for the skill root. skill_root() is derived from the module location only (momotron_lib/__init__.py:7-15); in the repository it is skills/momotron. The leaf momotron occurs in every token ({{momotron:run}}), in the manifest key tools.momotron and in packet schemas, and the parent leaf skills is an ordinary word. The inputs test and publish test (1) can therefore only pass when the skill is run from a copy installed in a uniquely named scratch directory (as tests/test_installation.py does) or when they search for the absolute path. Say which."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "publish",
+     "text": "Bases read from the run's own files are lost on a retry. Workspace and interpreter paths are taken from attempt packets, controller packets and session receipts before the pass rewrites them; _redact walks attempts/ first (graph_record.py:262-268). After a pass interrupted part-way, or a retry without --workspace, those files already hold tokens, so later files (controller/<id>/acpx.log, sessions/prompts.jsonl) keep a workspace or interpreter path outside the project, replaced only when it lies under the home directory. Write the discovered bases to the staging file before the first rewrite and read them back on a retry."
+    }
+   ],
+   "role": "review",
+   "verdict": "accept"
+  }
+ ],
+ "round": "ff2816c0af75419af9dd22ead9791a9e477197b061855e6c41be7e6739dc7d99"
+}

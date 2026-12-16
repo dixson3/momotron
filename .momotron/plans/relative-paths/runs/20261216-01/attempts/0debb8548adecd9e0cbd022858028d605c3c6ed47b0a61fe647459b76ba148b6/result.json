@@ -1,0 +1,11 @@
+{
+ "status": "succeeded",
+ "summary": "Document graph path tokens, publish-time rewrites and their boundary rule, temporary records, remaining-path reports, and verification against both original and indexed digests. Record the architecture decision to preserve live handover paths and rewrite the published files. The guide states the limits for pinned inputs, the journal, session hosts, and the legacy bundle engine.\n\nRequirement coverage passed (1 test), Ruff lint passed, and the link checker found no problems in 58 links across 14 files. Ruff formatting passed for all 12 changed Python files. The repository-wide format check found four unchanged files from the base branch. They were left untouched under the requested formatting scope. The full regression runs after controller settlement per the execution protocol.",
+ "outputs": {
+  "summary": "Document graph path tokens, publish-time rewrites and their boundary rule, temporary records, remaining-path reports, and verification against both original and indexed digests. Record the architecture decision to preserve live handover paths and rewrite the published files. The guide states the limits for pinned inputs, the journal, session hosts, and the legacy bundle engine.\n\nRequirement coverage passed (1 test), Ruff lint passed, and the link checker found no problems in 58 links across 14 files. Ruff formatting passed for all 12 changed Python files. The repository-wide format check found four unchanged files from the base branch. They were left untouched under the requested formatting scope. The full regression runs after controller settlement per the execution protocol.",
+  "artifacts": [
+   "docs/architecture.md",
+   "docs/graph-runtime.md"
+  ]
+ }
+}

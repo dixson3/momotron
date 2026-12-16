@@ -164,6 +164,8 @@ if words[:1] == ["prompt"]:
         print("no such session", file=sys.stderr)
         sys.exit(4)
     text = open(str(opt("-f"))).read()
+    if os.environ.get("FAKE_GRAPH_ECHO_PATHS"):
+        print(text, end="")
     m = re.search(r"controller packet at: (.+)$", text, re.M)
     if m:
         record_prompt(db, name, role="controller", packet=m.group(1).strip())

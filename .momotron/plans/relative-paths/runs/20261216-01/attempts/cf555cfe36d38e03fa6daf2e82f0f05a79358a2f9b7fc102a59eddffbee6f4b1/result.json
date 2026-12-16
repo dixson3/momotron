@@ -1,0 +1,16 @@
+{
+ "status": "succeeded",
+ "summary": "The credential pass now also replaces known path bases using component boundaries and records counts by token. It discovers workspace and interpreter bases from the run before rewriting, persists discovery for retries, matches resolved and as-given spellings and encoding variants, and reports remaining paths from indexed files and separately from the graph export. The index and accepted artifact names use workspace-relative paths. Historical records were not edited.\n\nThe selected graph record, credential, tracked archive, and coverage checks passed (13 tests). The new integration cases ran on both EDN and Ladybug. The fixture used a uniquely named copied skill parent and supplied a different controller interpreter from the publisher. A resumed run dispatched its earlier claimed packet through acpx. Changed-file Ruff format and repository Ruff lint passed. No acceptance deviations.",
+ "outputs": {
+  "summary": "The credential pass now also replaces known path bases using component boundaries and records counts by token. It discovers workspace and interpreter bases from the run before rewriting, persists discovery for retries, matches resolved and as-given spellings and encoding variants, and reports remaining paths from indexed files and separately from the graph export. The index and accepted artifact names use workspace-relative paths. Historical records were not edited.\n\nThe selected graph record, credential, tracked archive, and coverage checks passed (13 tests). The new integration cases ran on both EDN and Ladybug. The fixture used a uniquely named copied skill parent and supplied a different controller interpreter from the publisher. A resumed run dispatched its earlier claimed packet through acpx. Changed-file Ruff format and repository Ruff lint passed. No acceptance deviations.",
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "skills/momotron/scripts/momotron_lib/graph_paths.py",
+   "skills/momotron/scripts/momotron_lib/graph_policy.py",
+   "skills/momotron/scripts/momotron_lib/graph_record.py",
+   "tests/fixtures/fake_acpx_graph.py",
+   "tests/test_graph_record.py"
+  ]
+ }
+}

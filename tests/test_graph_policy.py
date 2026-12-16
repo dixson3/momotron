@@ -8,7 +8,9 @@ import json
 from pathlib import Path
 
 import pytest
+from momotron_lib import graph_execute as X
 from momotron_lib import graph_layout as G
+from momotron_lib import graph_paths as paths
 from momotron_lib import graph_planning as P
 from momotron_lib import graph_policy as Y
 from momotron_lib.errors import MomoError
@@ -84,6 +86,26 @@ def setup(pim_binding, tmp_path):
     yield make
     for cm in made:
         cm.__exit__(None, None, None)
+
+
+def test_resolve_reuses_legacy_absolute_policy_sources_in_decisions_and_gates(setup, workspace, monkeypatch):
+    guidance = policy(rule("docs", "docs-sync", "should"))
+    guidance["gates"] = [{"id": "gate", "select": {"alias": "t1"}}]
+    pl, pol = setup(plan_text(), guidance)
+    assert drive(pl, AGENTS)["state"] == "validated"
+    policy_file = pl.run.plan.path.parents[2] / Y.POLICY_FILE
+    with monkeypatch.context() as old:
+        old.setattr(paths, "record_path", lambda name, bases: str(name))
+        legacy = pol.resolve()["resolution"]
+    assert legacy["decisions"][0]["source"]["source"] == str(policy_file)
+    assert legacy["gates"][0]["source"]["source"] == str(policy_file)
+    assert pol.resolve()["resolution"]["id"] == legacy["id"]
+    assert len(pol.resolutions()) == 1
+
+    ctl = X.Controller(pl, workspace, None)
+    ctl.controller_step()
+    assert len(pol.resolutions()) == 1
+    assert not [a for a in ctl.attempts() if a.get("hook") in Y.HOOKS]
 
 
 def compare(entries: dict):

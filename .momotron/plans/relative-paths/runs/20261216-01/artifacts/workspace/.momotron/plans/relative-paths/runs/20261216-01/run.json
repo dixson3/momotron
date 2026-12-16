@@ -1,0 +1,32 @@
+{
+ "created_at": "2026-12-16T01:11:58+00:00",
+ "inputs_manifest_sha256": "bb48b1f96d7cb5279300a0fd8214d6be94669191f582a459c4c386a989804d09",
+ "pim": {
+  "contract": {
+   "compatible": [
+    3
+   ],
+   "name": "pim-plan-contract",
+   "version": 3
+  },
+  "manifest_sha256": "1feb00f6b30eba6d6e1f6a8c46eb770daf1303de5210b37e673cccfd23093df5",
+  "source_revision": "b1ad0f6c893a0f6be811757b40f570160a0735ff"
+ },
+ "plan": {
+  "digest": "618ba0eaa365f19c2ff7475d27107b22dc11142f2502dc37665105cca0288f15",
+  "inputs": "file:runs/20261216-01/inputs/plan.edn",
+  "mount": "plan",
+  "mount_sha256": "1405ef3fe8f9ed6480890d7752378b05020ebcbb414518a05cc4bdd66589491a",
+  "namespace": "work",
+  "revision": "file:revisions/618ba0eaa365f19c2ff7475d27107b22dc11142f2502dc37665105cca0288f15.edn",
+  "source_sha256": "9c8de9d4974091d638cc3bc4368a6e366b5988b4ed5c71a43745eaae7d926caa"
+ },
+ "plan_name": "relative-paths",
+ "rerun_of": null,
+ "run_id": "20261216-01",
+ "schema": "momotron-graph-run/1",
+ "store": {
+  "dsn": "edn:runs/20261216-01/store/store.edn",
+  "store_uuid": "dd8e8dd0-8b0e-4568-8c8f-4311470819e5"
+ }
+}

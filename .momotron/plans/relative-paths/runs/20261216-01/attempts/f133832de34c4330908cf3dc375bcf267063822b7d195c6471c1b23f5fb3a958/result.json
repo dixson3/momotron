@@ -1,0 +1,57 @@
+{
+ "outputs": {
+  "findings": [
+   {
+    "disposition": "open",
+    "severity": "blocking",
+    "subject": "report",
+    "text": "The acceptance requires the absolute_paths list written into the index to include an entry for graph.edn. Publish writes the index (graph_record.py:370), stores its sha256 in the terminal node (:377) and only then exports the journal to graph.edn (:395, :478); a resumed publish refuses a changed index (:360-361). graph.edn cannot be scanned before the index is sealed, and adding its entry afterwards invalidates index_sha256. Minimum fix: the index key covers indexed files only, and the graph.edn entry is returned by publish and recorded in result.edn (written last); or specify that the scan reads a pre-terminal export and how that interacts with archive.json."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "record",
+    "text": "The test forbids the project root in every file under attempts/ of a fake-acpx-worker run, but AcpxWorker writes attempts/<attempt>/prompt.md (graph_execute.py:284-291) naming absolute packet and result paths, and after this issue the absolute handover file. Record form for prompt.md is assigned to issue sessions, which depends on record. Move the attempt prompt.md clause into record, or exclude prompt.md from record's test until sessions."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "sessions",
+    "text": "The argv clause names only the entry script. Each verb's argv also holds the interpreter (graph_execute.py:1312, MOMOTRON_PYTHON or sys.executable; `uv run python -c 'import sys; print(sys.executable)'` in the checkout prints a path under the home directory), the plan directory and --project (:1316) and --workspace (:1317). The same issue's test forbids the project root and the home directory under controller/. State the record form of each, in particular the interpreter, which lies outside all four named bases."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "sessions",
+    "text": "Two criteria are jointly undefined for one case: a stored resolution with an earlier-form absolute source is equal when it 'names the same file', and moving the project between controller steps leaves the resolution unchanged. For a run that holds an absolute source and is then moved, the absolute path no longer names the file. Say whether that case creates a new resolution node (graph_policy.py:300-301 compares decisions and gates including source)."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "record",
+    "text": "The description's list of persisted-packet readers omits accept_reply and _outcome (graph_execute.py:451, :420-423), which re-read packet.json and use its workspace for the artifact containment check, and Planner.submit (graph_planning.py:500-503). The acceptance wording (readers resolve a persisted packet through the helper) covers them; naming them avoids relying on the outside-workspace artifact test to find them."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "plan",
+    "text": "attempts/<attempt>/worker.log (graph_execute.py:293) and controller/<id>/acpx.log are indexed and hold acpx output. With a real agent that output can be expected to quote the absolute handover path the prompt names, so issue #22's acceptance (no absolute path in any indexed file) is shown only for the fake worker, and real runs will report entries for these logs. State that these logs fall under the free-text exclusion, and have the docs issue say so."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "plan",
+    "text": "The dependency on plans archive-index and archive-tracking exists only as prose. Two criteria need their code: 'the ignore rules momotron init manages' (config.py:220-223 today writes a fixed .gitignore only when the file is missing) and 'the suite's check of committed archives'. Adding handover/ also changes archive-tracking's managed block, so its tests and this repository's .momotron/.gitignore need updating here. Add both to the record acceptance, with a first check that the managed block exists."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "plan",
+    "text": "The bundle runtime also persists packet.json with absolute bundle, working_dir, result_path and artifact_dir (pim_backend.py:1189-1194, :1272). It is not part of a graph run or the artifact index, so it appears to be outside this plan, but the out-of-scope list does not say so. State it."
+   }
+  ],
+  "verdict": "revise"
+ },
+ "status": "succeeded",
+ "summary": "Revision 1 is acyclic and covers issue #22, but the report issue asks for a graph.edn entry inside an index whose digest is sealed before graph.edn is exported. Seven nonblocking notes cover scope assignment between issues, unspecified argv forms and scope statements."
+}

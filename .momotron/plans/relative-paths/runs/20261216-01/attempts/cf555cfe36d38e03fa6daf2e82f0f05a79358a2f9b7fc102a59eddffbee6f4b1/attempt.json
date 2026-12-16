@@ -1,0 +1,34 @@
+{
+ "artifacts": {
+  "skills/momotron/scripts/momotron_lib/graph_execute.py": "721bd08052868ee4257eaacccb43fe1f7db31da4131b1169ef0d25637ba838f8",
+  "skills/momotron/scripts/momotron_lib/graph_layout.py": "fb5d8d6502a70c728b7f6d1fef3df2b42741b1e5c31e96348cc38fbbae425f7e",
+  "skills/momotron/scripts/momotron_lib/graph_paths.py": "813a277894305c05b7c2e737f9f8bbe580c1434c68207aca5278281a10b5fb1b",
+  "skills/momotron/scripts/momotron_lib/graph_policy.py": "5a09b379d368221059bab896a1621a6da74ec3f870e81b673414b1d324a252d4",
+  "skills/momotron/scripts/momotron_lib/graph_record.py": "8ae6c91596e4128feac3ad15d97c4797647bcc69f28663555fbaf7e148d1f92c",
+  "tests/fixtures/fake_acpx_graph.py": "b2c1b79094e0f8729289ff0e35de0299bf9edb73253ef3d5811a31dd722c31da",
+  "tests/test_graph_record.py": "a7b60edcc48ac2937bcf70615e1da5187a5452dc94542289137eafe3c2534fb0"
+ },
+ "attempt": "cf555cfe36d38e03fa6daf2e82f0f05a79358a2f9b7fc102a59eddffbee6f4b1",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "occurrence": "aea43414cd0ba1b0a702781626230d9be3f8a86bbf0d938c35ebc7aba1ef1efb",
+ "reason": null,
+ "result_sha256": "d4fd6e134b40fbb89d667dc75421554df01a7b8de613702aae3aec46d1df1050",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/graph_layout.py",
+    "skills/momotron/scripts/momotron_lib/graph_paths.py",
+    "skills/momotron/scripts/momotron_lib/graph_policy.py",
+    "skills/momotron/scripts/momotron_lib/graph_record.py",
+    "tests/fixtures/fake_acpx_graph.py",
+    "tests/test_graph_record.py"
+   ],
+   "summary": "The credential pass now also replaces known path bases using component boundaries and records counts by token. It discovers workspace and interpreter bases from the run before rewriting, persists discovery for retries, matches resolved and as-given spellings and encoding variants, and reports remaining paths from indexed files and separately from the graph export. The index and accepted artifact names use workspace-relative paths. Historical records were not edited.\n\nThe selected graph record, credential, tracked archive, and coverage checks passed (13 tests). The new integration cases ran on both EDN and Ladybug. The fixture used a uniquely named copied skill parent and supplied a different controller interpreter from the publisher. A resumed run dispatched its earlier claimed packet through acpx. Changed-file Ruff format and repository Ruff lint passed. No acceptance deviations."
+  },
+  "status": "succeeded",
+  "summary": "The credential pass now also replaces known path bases using component boundaries and records counts by token. It discovers workspace and interpreter bases from the run before rewriting, persists discovery for retries, matches resolved and as-given spellings and encoding variants, and reports remaining paths from indexed files and separately from the graph export. The index and accepted artifact names use workspace-relative paths. Historical records were not edited.\n\nThe selected graph record, credential, tracked archive, and coverage checks passed (13 tests). The new integration cases ran on both EDN and Ladybug. The fixture used a uniquely named copied skill parent and supplied a different controller interpreter from the publisher. A resumed run dispatched its earlier claimed packet through acpx. Changed-file Ruff format and repository Ruff lint passed. No acceptance deviations."
+ }
+}
