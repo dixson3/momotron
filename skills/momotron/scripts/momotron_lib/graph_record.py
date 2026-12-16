@@ -55,6 +55,7 @@ from . import graph_paths as paths
 from . import graph_planning as P
 from . import graph_policy as Y
 from . import graph_rewrites as rewrites
+from . import graph_secrets as secrets
 from . import graph_tools as T
 from . import ledger as L
 from . import pim_backend as PB
@@ -199,23 +200,6 @@ def git_ignore_sources(run_dir: Path, keys: list[str]) -> dict[str, dict]:
     return out
 
 
-SECRETS = (
-    ("github-token", re.compile(r"\b(?:ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]{20,}")),
-    ("openai-key", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")),
-    ("anthropic-key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}")),
-    ("aws-access-key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    ("slack-token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}")),
-    (
-        "private-key",
-        re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
-    ),
-    (
-        "assigned-secret",
-        re.compile(r"(?i)\b(?:api[_-]?key|access[_-]?token|secret|password)\b\s*[:=]\s*[\"']?[^\s\"']{8,}"),
-    ),
-)
-
-
 def _crash(point: str) -> None:
     if os.environ.get(CRASH_ENV) == point:
         os._exit(71)
@@ -326,12 +310,8 @@ def _transfer(pim: Any, op: str, path: Path, backend: str, store_dir: Path, plan
 
 
 def _redact_text(text: str) -> tuple[str, dict[str, int]]:
-    found = {}
-    for kind, rx in SECRETS:
-        text, count = rx.subn(f"[REDACTED:{kind}]", text)
-        if count:
-            found[kind] = count
-    return text, found
+    cleaned, findings = secrets.scan_text(text, replace_suspected=True)
+    return cleaned, {row["kind"]: row["count"] for row in findings}
 
 
 # ------------------------------------------------------------------------ publish
@@ -559,6 +539,7 @@ class Recorder:
     def publish(
         self, *, terminal: str | None = None, reason: str | None = None, refuse_drift: bool = False
     ) -> dict:
+        secrets.refuse_input("publish", reason=reason)
         busy = X.active_prompt(self.run)
         if busy:
             raise MomoError("controller-busy", f"controller prompt {busy['prompt_id']} is still running")

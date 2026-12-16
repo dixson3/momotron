@@ -58,6 +58,7 @@ from . import graph_layout as G
 from . import graph_paths as paths
 from . import graph_planning as P
 from . import graph_rewrites as rewrites
+from . import graph_secrets as secrets
 from . import graph_tools as T
 from . import ledger as L
 from .errors import MomoError
@@ -256,7 +257,7 @@ class Policy:
         """Resolve guidance and plan selections for the latest plan revision; persist the
         decisions (and raise an intervention for each conflict with a ``must`` rule)."""
         doc, source = self.load(path)
-        snap = self.snapshot(doc, source)
+        secrets.refuse_input("policy-resolve", policy=doc, source=source)
         rev = self.pl.latest()
         nodes = [n for n in self._plan_nodes(rev["digest"]) if n["kind"] in ("epic", "task")]
         decisions: list[dict] = []
@@ -342,6 +343,8 @@ class Policy:
                 "a plan-selected hook needs a policy rule with its params (add a rule, e.g. strength may)",
                 problems=missing,
             )
+        secrets.refuse_input("policy-resolve", decisions=decisions, gates=gates, conflicts=conflicts)
+        snap = self.snapshot(doc, source)
         prior = self.resolutions()
         n = (prior[-1]["n"] + 1) if prior else 1
         record = {

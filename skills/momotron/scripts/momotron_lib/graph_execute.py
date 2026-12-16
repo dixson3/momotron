@@ -64,6 +64,7 @@ from . import graph_layout as G
 from . import graph_planning as P
 from . import graph_policy as Y
 from . import graph_rewrites as rewrites
+from . import graph_secrets as secrets
 from . import graph_tools as T
 from . import ledger as L
 from . import pim_backend as PB
@@ -528,13 +529,13 @@ def _outcome(
             else:
                 reason = f"artifacts missing or outside the workspace: {missing}"
             oc = T.Outcome("fail", reason=reason)
-            oc.evidence = {**ev, **fmt, "kind": "fail", "reason": oc.reason, "result_sha256": oc.digest}
+            oc.evidence = {**ev, **fmt, "kind": "fail", "reason": oc.reason}
         else:
             digests = {rel: T.sha256_file((ws / rel).resolve()) for rel in rels}
             oc.outputs = {**(oc.outputs or {}), "artifacts": rels}
             oc.result = {**(oc.result or {}), "artifacts": digests}
-            oc.evidence = {**oc.evidence, **fmt, "artifacts": digests, "result_sha256": oc.digest}
-    return oc
+            oc.evidence = {**oc.evidence, **fmt, "artifacts": digests}
+    return T.scan_outcome(oc)
 
 
 @PB.read_scope()
@@ -563,9 +564,12 @@ def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | No
     oc = _outcome(pl, packet, reply, formatting=not pending and ids[-1] == attempt, legacy_artifacts=legacy)
     if pending and pending["result_sha256"] != oc.digest:
         accepted = _read(adir / "attempt.json") or {}
+        if accepted.get("redactions") and accepted.get("submitted") == oc.evidence["submitted"]:
+            # Redacting a key or artifact name may change validation on re-reading result.json.
+            return _send(pl, pending, owner=owner)
         if pending.get("kind") == "fail" and any(r.get("exit") for r in accepted.get("format") or []):
             # The same reply replays its recorded formatter failure.
-            if rewrites.live_json(pl.run.path, adir / "result.json") == reply:
+            if rewrites.live_json(pl.run.path, adir / "result.json") == oc.evidence["submitted"]:
                 oc = T.Outcome("fail", reason=pending["reason"])
                 oc.evidence = accepted
     if pending and pending["result_sha256"] != oc.digest:
@@ -578,8 +582,7 @@ def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | No
             attempt=attempt,
         )
     if not pending:
-        L.atomic_write(adir / "result.json", (json.dumps(reply, indent=1) + "\n").encode())
-        T._write_json(adir / "attempt.json", oc.evidence)
+        T.persist_agent(adir, oc)
     return submit(pl, pr, packet["occurrence"], attempt, oc, d.claimant, owner, packet["element"])
 
 
@@ -678,7 +681,12 @@ def _send(pl: P.Planner, pending: dict, *, owner: str | None = None, persist_ack
             T._write_json(adir / "ack.json", {**rec, "acked_at": _now()})
         elif rec["replayed"]:
             T._write_json(adir / "ack.json", {**prior, "replays": int(prior.get("replays", 0)) + 1})
-    return {"attempt": pending["attempt"], **rec, "result_sha256": pending["result_sha256"]}
+    return {
+        "attempt": pending["attempt"],
+        **rec,
+        "result_sha256": pending["result_sha256"],
+        **(secrets.report(pl.run.path, pending["attempt"]) if persist_ack else {}),
+    }
 
 
 def _read(f: Path) -> dict | None:
@@ -1008,7 +1016,7 @@ class Controller:
             blocked = self.prepare()
             if blocked:
                 self.release("blocked")
-                return {**blocked, "settled": settled}
+                return {**blocked, "settled": settled, **secrets.report(self.run.path)}
             for _ in range(max_steps):
                 act = self.step()
                 self.log.append(act)
@@ -1039,6 +1047,7 @@ class Controller:
             "interventions": ivs,
             "settled": settled or [],
             "steps": len(self.log),
+            **secrets.report(self.run.path),
         }
 
     # -- verb entry points (the controller agent's bounded steps) -------------------------
@@ -1055,13 +1064,18 @@ class Controller:
         blocked = self.prepare()
         if blocked:
             self.release("blocked-human")
-            return {**blocked, "settled": settled}
+            return {**blocked, "settled": settled, **secrets.report(self.run.path)}
         for _ in range(max_steps):
             try:
                 act = self.step()
             except Deferred as d:
                 self.beat("decided", **{k: v for k, v in d.decision.items() if k != "packet"})
-                return {"result": "work-ready", "decision": d.decision, "settled": settled}
+                return {
+                    "result": "work-ready",
+                    "decision": d.decision,
+                    "settled": settled,
+                    **secrets.report(self.run.path),
+                }
             self.log.append(act)
             if act["kind"] != "progress":
                 break
@@ -1526,6 +1540,8 @@ def launch_controller(
         "action": "waited",
         "receipt": receipt,
         "observe": view,
+        "redactions": view["redactions"],
+        **({"redaction_warning": view["redaction_warning"]} if "redaction_warning" in view else {}),
         **(
             {"reason": view["reason"], "rejected_gates": view["rejected_gates"]}
             if "rejected_gates" in view
@@ -1651,6 +1667,7 @@ def observe(pl: P.Planner, now: float | None = None) -> dict:
             "age_seconds": None if beat is None else round(now - beat, 1),
             "restarts": ctl.get("restarts", 0),
         },
+        **secrets.report(run.path),
         "mount": c.pol.exec_mount().get("name"),
         "graph": {
             a: {

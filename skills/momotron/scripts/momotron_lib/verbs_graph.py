@@ -217,6 +217,7 @@ def _planning(args, pd, pim) -> dict:
     """The foreground planning loop on a run's store (the latest run unless --run)."""
     from . import graph_layout as G
     from . import graph_planning as P
+    from . import graph_secrets as secrets
 
     caps = G.require_capabilities(pim)
     run = pd.run(args.run)
@@ -224,12 +225,15 @@ def _planning(args, pd, pim) -> dict:
         pl = P.Planner(run, pim, store)
         a = args.action
         if a == "plan-next":
-            out = pl.next()
+            out = {**pl.next(), **secrets.report(run.path)}
         elif a == "plan-submit":
             if not args.attempt:
                 raise MomoError("usage", "plan-submit needs --attempt")
             path = args.result or (run.path / "attempts" / args.attempt / "result.json")
-            out = pl.submit(args.attempt, _read_json(path, "result"))
+            out = {
+                **pl.submit(args.attempt, _read_json(path, "result")),
+                **secrets.report(run.path, args.attempt),
+            }
         elif a == "plan-revise":
             disp = _read_json(args.dispositions, "dispositions") if args.dispositions else {}
             out = pl.revise(disp, Path(args.source) if args.source else None)

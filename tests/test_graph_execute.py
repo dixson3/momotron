@@ -280,6 +280,60 @@ def test_a_duplicate_worker_reply_is_one_accepted_result(setup, workspace):
     assert ei.value.code == "unknown-attempt"
 
 
+def test_reply_scan_redacts_invalid_keys_and_survives_interrupted_acceptance(
+    setup, workspace, tmp_path, fake_acpx, monkeypatch
+):
+    from momotron_lib import graph_record as R
+
+    pl = setup(backend="edn", pol=policy(DOCS_MAY))
+    ctl = X.Controller(pl, workspace, None)
+    token = "ghp_" + "q" * 36
+    marker = "[REDACTED:github-token]"
+    suspected = "password = " + "example-only"
+    decision = ctl.controller_step()["decision"]
+    packet = json.loads(Path(decision["packet"]).read_bytes())
+    bad: dict[str, Any] = Worker()(packet)
+    bad["outputs"][token] = "undeclared"
+    failed = X.accept_reply(pl, decision["attempt"], bad)
+    assert failed["kind"] == "fail" and failed["redactions"]
+    assert marker in (Path(decision["packet"]).parent / "pending.json").read_text()
+
+    decision = ctl.controller_step()["decision"]
+    packet = json.loads(Path(decision["packet"]).read_bytes())
+    good: dict[str, Any] = Worker()(packet)
+    good["summary"] = token
+    good["outputs"]["summary"] = f"{token} {suspected}"
+    good["extra"] = {token: token}
+
+    def interrupted(*_args, **_kwargs):
+        raise RuntimeError("interrupted before pending")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(X, "submit", interrupted)
+        with pytest.raises(RuntimeError, match="interrupted before pending"):
+            X.accept_reply(pl, decision["attempt"], good)
+    attempt_dir = Path(decision["packet"]).parent
+    assert not (attempt_dir / "pending.json").exists()
+    code, reply = _x(tmp_path, pl, fake_acpx, "worker-reply", "--attempt", decision["attempt"])
+    assert code == 0 and reply["kind"] == "complete", reply
+    assert "rotate" in reply["redaction_warning"]
+    assert {row["class"] for row in reply["redactions"]} == {"token", "suspected"}
+    assert X.accept_reply(pl, decision["attempt"], good)["replayed"]
+    assert decision["attempt"] in {row["attempt"] for row in X.observe(pl)["redactions"]}
+    ctl.worker = Worker()
+    assert ctl.run_loop()["result"] == "completed"
+    one_result_per_attempt(ctl)
+    assert R.Recorder(pl, workspace).publish()["result"] == "ok"
+    assert suspected in (pl.run.store_dir / G.EDN_STORE_FILE).read_text()
+    for file in (
+        pl.run.store_dir / G.EDN_STORE_FILE,
+        *(attempt_dir / name for name in ("pending.json", "result.json", "attempt.json")),
+        pl.run.path / R.GRAPH_FILE,
+    ):
+        text = file.read_text()
+        assert token not in text and marker in text, file.name
+
+
 # ------------------------------------------------------------ formatting before the digest
 
 FORMATTER = """

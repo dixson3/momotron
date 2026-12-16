@@ -254,6 +254,37 @@ def test_a_malformed_tool_output_fails_the_attempt(started, monkeypatch):
     assert not any(r["element"].endswith("/record") for r in d.actionable(pr))
 
 
+def test_tool_scan_cleans_stdout_stderr_and_store(started, monkeypatch):
+    run, make = started
+    d = make()
+    pr = d.start_process("adr-tools")
+    token = "ghp_" + "q" * 36
+    marker = "[REDACTED:github-token]"
+    invoke = T.Dispatcher._invoke
+
+    def with_token(self, call, argv):
+        rec = invoke(self, call, argv)
+        rec["parsed"]["problems"] = [token]
+        rec["stdout"] = json.dumps(rec["parsed"])
+        rec["stderr"] = token
+        return rec
+
+    monkeypatch.setattr(T.Dispatcher, "_invoke", with_token)
+    out = d.dispatch_tool(pr, _row(d, pr, "check"))
+    assert out["outcome"] == "complete"
+    adir = d.attempt_dir(out["attempt"])
+    for path in (
+        adir / "attempt.json",
+        adir / "stdout-1.txt",
+        adir / "stderr-1.txt",
+        run.store_dir / G.EDN_STORE_FILE,
+    ):
+        text = path.read_text()
+        assert token not in text and marker in text, path.name
+    findings = json.loads((adir / "attempt.json").read_text())["redactions"]
+    assert {row["location"] for row in findings} >= {"stdout-1.txt", "stderr-1.txt", "/outputs/problems/0"}
+
+
 def test_output_limits_are_enforced_and_recorded(tmp_path, pim_binding, workspace):
     run = _start(tmp_path, pim_binding, limits="{:max_output_bytes 10 :timeout 999}")
     with G.open_store(pim_binding, run.plan, run.store_dir) as store:
