@@ -113,6 +113,11 @@ def _args(p):
     )
     p.add_argument("--reason", help="publish: why the run ends (with --terminal exception)")
     p.add_argument(
+        "--allow-secrets",
+        action="store_true",
+        help="publish: record despite credential findings (operator decision)",
+    )
+    p.add_argument(
         "--refuse-drift",
         action="store_true",
         help="publish: fail when a declared artifact changed in the workspace since it was accepted",
@@ -286,7 +291,10 @@ def _execution(args, pd, run, pl) -> dict:
 
         ws = Path(args.workspace) if args.workspace else None
         return R.Recorder(pl, ws).publish(
-            terminal=args.terminal, reason=args.reason, refuse_drift=args.refuse_drift
+            terminal=args.terminal,
+            reason=args.reason,
+            refuse_drift=args.refuse_drift,
+            allow_secrets=args.allow_secrets,
         )
     if a == "worker-reply":
         if not args.attempt:

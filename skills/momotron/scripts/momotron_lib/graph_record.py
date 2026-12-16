@@ -362,23 +362,25 @@ class Recorder:
                         paths.add_base(stage.bases, "python", argv[0])
         return paths.PathMatcher(stage.bases)
 
-    def _redact(self, stage: rewrites.RewriteStage, matcher: paths.PathMatcher) -> list[dict]:
+    def _redact(
+        self, stage: rewrites.RewriteStage, matcher: paths.PathMatcher, kept: list[str]
+    ) -> list[dict]:
         run = self.run.path
-        for d in EVIDENCE_DIRS:
-            for f in sorted((run / d).rglob("*")):
-                if not f.is_file() or f == run / INDEX_REL:
-                    continue
-                try:
-                    original = f.read_bytes()
-                    text = original.decode()
-                except (UnicodeDecodeError, OSError):
-                    continue
-                text, counts = _redact_text(text)
-                text, tokens = matcher.replace(text)
-                if tokens:
-                    counts["path"] = sum(tokens.values())
-                if counts:
-                    stage.replace(f, original, text.encode(), counts, tokens)
+        for key in kept:
+            if key.split("/", 1)[0] not in EVIDENCE_DIRS:
+                continue
+            f = run / key
+            try:
+                original = f.read_bytes()
+                text = original.decode()
+            except (UnicodeDecodeError, OSError):
+                continue
+            text, counts = _redact_text(text)
+            text, tokens = matcher.replace(text)
+            if tokens:
+                counts["path"] = sum(tokens.values())
+            if counts:
+                stage.replace(f, original, text.encode(), counts, tokens)
         return stage.records()
 
     def _snapshot_name(self, value: str, pending: Path) -> str | None:
@@ -466,16 +468,15 @@ class Recorder:
         idx = X._read(self.run.path / INDEX_REL) or {}
         return idx.get("drift")
 
-    def _index(self, snapshot: list[dict]) -> tuple[list[dict], dict, list[dict]]:
-        """The files the published record lists, the exclusion rules applied and the files left
-        out, each with its rule. Checked in this order: ``cache`` (never a named file),
+    def _index_paths(self, snapshot: list[dict]) -> tuple[list[str], dict, list[dict]]:
+        """Select the files publish indexes, using the current cache, pin and Git exclusions. Checked in this order: ``cache`` (never a named file),
         ``unpinned-input`` (under inputs/ and not pinned), ``git-ignored``. A record file Git
         ignores is not dropped: the publish is refused (``evidence-ignored``), since a clone
         would lack a file the record depends on."""
         run = self.run.path
         pinned = pinned_inputs(run)
         named = pinned | {e["copied"] for e in snapshot if e.get("copied")}
-        kept, excluded = [], []
+        paths_kept, excluded = [], []
         for f in sorted(run.rglob("*")):
             rel = f.relative_to(run)
             key = rel.as_posix()
@@ -486,9 +487,9 @@ class Recorder:
             elif rel.parts[0] == "inputs" and not is_record_file(key, pinned):
                 excluded.append({"path": key, "rule": "unpinned-input"})
             else:
-                kept.append(key)
+                paths_kept.append(key)
         # files publish writes later are record files too: an ignore rule for them is refused
-        case, ignored = git_ignored(run, sorted({*kept, *RECORD_TOP}))
+        case, ignored = git_ignored(run, sorted({*paths_kept, *RECORD_TOP}))
         refused = sorted(k for k in ignored if is_record_file(k, pinned))
         if refused:
             why = git_ignore_sources(run, refused)
@@ -501,13 +502,59 @@ class Recorder:
                 remedies=["change the ignore rule", "git add -f <file>"],
             )
         excluded += [{"path": k, "rule": "git-ignored"} for k in sorted(ignored)]
-        files = [
-            {"dsn": f"file:{k}", "sha256": _sha(run / k), "bytes": (run / k).stat().st_size}
-            for k in kept
-            if k not in ignored
-        ]
         rules = ["cache", "unpinned-input", *(["git-ignored"] if case == "consulted" else [])]
-        return files, {"rules": rules, "git": case}, sorted(excluded, key=lambda e: e["path"])
+        return (
+            [key for key in paths_kept if key not in ignored],
+            {"rules": rules, "git": case},
+            sorted(excluded, key=lambda e: e["path"]),
+        )
+
+    def _index(self, kept: list[str]) -> list[dict]:
+        run = self.run.path
+        return [
+            {"dsn": f"file:{key}", "sha256": _sha(run / key), "bytes": (run / key).stat().st_size}
+            for key in kept
+        ]
+
+    def _secret_findings(self) -> list[dict]:
+        """Scan the journal and indexed files that publication cannot rewrite."""
+        kept, _, _ = self._index_paths([])
+        findings = []
+        with tempfile.TemporaryDirectory(prefix="momotron-secret-scan-", dir=self.run.path.parent) as td:
+            export = Path(td) / GRAPH_FILE
+            _transfer(self.pl.pim, "export", export, self.run.backend, self.run.store_dir, self.run.plan.name)
+            _, journal = secrets.scan_text(export.read_text(encoding="utf-8"))
+            findings.extend({"path": GRAPH_FILE, **row} for row in journal)
+        for key in kept:
+            name, in_name = secrets.scan_text(key, replace_suspected=True)
+            findings.extend({"path": name, **row} for row in in_name)
+            data = (self.run.path / key).read_bytes()
+            if key.split("/", 1)[0] in EVIDENCE_DIRS:
+                try:
+                    data.decode("utf-8")
+                except UnicodeDecodeError:
+                    pass  # binary evidence is excluded from the legacy rewrite
+                else:
+                    continue
+            _, in_content = secrets.scan_text(data.decode("utf-8", "surrogateescape"))
+            findings.extend({"path": name, **row} for row in in_content)
+        return findings
+
+    def _check_secrets(self, allow_secrets: bool) -> list[dict]:
+        findings = self._secret_findings()
+        if not allow_secrets and any(row["class"] == secrets.TOKEN for row in findings):
+            choice = (
+                "publish with --allow-secrets and share only a copy produced by graph sanitize"
+                if self.run.backend == "edn"
+                else "publish with --allow-secrets and keep the archive private (Ladybug, dixson3/pim#119)"
+            )
+            raise MomoError(
+                "secret-in-record",
+                f"credential patterns matched in the run record. Start again with graph rerun, or {choice}.",
+                findings=findings,
+                remedies=["graph rerun", choice],
+            )
+        return findings
 
     def _sessions(self) -> dict:
         out: dict[str, Any] = {}
@@ -537,7 +584,12 @@ class Recorder:
 
     @PB.read_scope()
     def publish(
-        self, *, terminal: str | None = None, reason: str | None = None, refuse_drift: bool = False
+        self,
+        *,
+        terminal: str | None = None,
+        reason: str | None = None,
+        refuse_drift: bool = False,
+        allow_secrets: bool = False,
     ) -> dict:
         secrets.refuse_input("publish", reason=reason)
         busy = X.active_prompt(self.run)
@@ -556,6 +608,7 @@ class Recorder:
                 "drift": self._stored_drift(),
                 **verified,
                 "absolute_paths": (verified["result_doc"] or {}).get("absolute_paths", []),
+                "findings": (verified["result_doc"] or {}).get("findings", []),
             }
         ctl = X.Controller(self.pl, self.workspace or self.run.path, None, owner="momotron-publish")
         ctl.acquire()  # no controller verb can claim while the run is being recorded
@@ -594,15 +647,18 @@ class Recorder:
                 if not idx.is_file() or _sha(idx) != rec["index_sha256"]:
                     raise MomoError("index-changed", "the artifact index changed since the terminal record")
             else:
+                findings = self._check_secrets(allow_secrets)
                 stage.save()  # keep discovered bases through an interruption or a later publish
                 snapshot = self._snapshot_workspace()  # copies first, so they are redacted too
-                redactions = self._redact(stage, matcher)
-                files, exclusion, excluded = self._index(snapshot)
+                kept, exclusion, excluded = self._index_paths(snapshot)
+                redactions = self._redact(stage, matcher, kept)
+                files = self._index(kept)
                 index = {
                     "schema": "momotron-artifact-index/1",
                     "run_id": self.run.run_id,
                     "files": files,
                     "redactions": redactions,
+                    "findings": findings,
                     "absolute_paths": matcher.scan(self.run.path, (e["dsn"][5:] for e in files)),
                     "workspace": snapshot,
                     "exclusion": exclusion,
@@ -670,6 +726,7 @@ class Recorder:
                 "index": {"dsn": f"file:{INDEX_REL}", "sha256": _sha(self.run.path / INDEX_REL)},
                 "artifacts": [{"dsn": f["dsn"], "sha256": f["sha256"]} for f in index["files"]],
                 "redactions": index["redactions"],
+                "findings": index.get("findings", []),
                 "absolute_paths": absolute,
                 "sessions": self._sessions(),
                 "terminal_node": rec.get("id"),
@@ -686,6 +743,7 @@ class Recorder:
                 "head": export["head"],
                 "settled": settled,
                 "redactions": len(index["redactions"]),
+                "findings": result["findings"],
                 "absolute_paths": absolute,
                 "artifacts": len(result["artifacts"]),
                 # an index written before the exclusion rules existed has neither key

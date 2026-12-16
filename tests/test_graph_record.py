@@ -88,7 +88,8 @@ BACKENDS = pytest.mark.parametrize("backend", ["edn", "ladybug"])
 def credential_worker(packet):
     result: dict[str, Any] = LeakyWorker()(packet)
     if packet.get("hook"):
-        result["outputs"]["evidence"] = ["synthetic credential: " + "ghp_" + "q" * 36]
+        # Suspected credentials survive ingress so this evidence is rewritten at publish.
+        result["outputs"]["evidence"] = ["password = example-only"]
     return result
 
 
@@ -915,7 +916,59 @@ def test_a_resumed_publish_keeps_the_stored_index(setup, workspace, tmp_path, fa
     code, out = _cli(tmp_path, pl, fake_acpx, "publish", "--workspace", workspace)
     assert code == 0 and out["outcome"] == "completed", out
     assert (run / R.INDEX_REL).read_bytes() == stored
-    assert out["excluded"] == {} and R.verify(run, offline_pim=pl.pim)["problems"] == []
+    assert out["excluded"] == {} and out["findings"] == []
+    assert R.verify(run, offline_pim=pl.pim)["problems"] == []
+
+
+@BACKENDS
+def test_publish_secret_findings_survive_an_interrupted_allowed_publication(
+    setup, workspace, tmp_path, fake_acpx, monkeypatch, backend
+):
+    from momotron_lib import graph_secrets as secrets
+
+    pl = setup(backend=backend)
+    token = "ghp_" + "q" * 36
+
+    def worker(packet):
+        result = Worker()(packet)
+        return {**result, "summary": token} if not packet.get("hook") else result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(secrets, "scan_value", lambda value: (value, []))
+        assert X.Controller(pl, workspace, worker).run_loop()["result"] == "completed"
+    run = pl.run.path
+    for name in ("evidence/proof.txt", "custom/proof.txt", "inputs/local.txt", ".DS_Store"):
+        file = run / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(token)
+    args = ("--workspace", workspace)
+    code, refused = _cli(tmp_path, pl, fake_acpx, "publish", *args)
+    assert code != 0 and refused["error"]["code"] == "secret-in-record", refused
+    findings = refused["error"]["detail"]["findings"]
+    assert {row["path"] for row in findings if row["class"] == "token"} == {
+        R.GRAPH_FILE,
+        "evidence/proof.txt",
+        "custom/proof.txt",
+    }
+    assert token not in json.dumps(refused)
+    assert ("graph sanitize" in json.dumps(refused)) == (backend == "edn")
+    assert all(not (run / name).exists() for name in (R.GRAPH_FILE, R.INDEX_REL, "artifacts/workspace"))
+    assert not pl._nodes(R.RESULT_LABEL) and not list(run.parent.glob("momotron-secret-scan-*"))
+
+    code, _ = _cli(
+        tmp_path, pl, fake_acpx, "publish", *args, "--allow-secrets", env={R.CRASH_ENV: "after-terminal"}
+    )
+    assert code == 71 and _index_doc(pl)["findings"] == findings
+    index = (run / R.INDEX_REL).read_bytes()
+    code, out = _cli(tmp_path, pl, fake_acpx, "publish", *args)
+    assert code == 0 and out["outcome"] == "completed" and out["findings"] == findings, out
+    assert (run / R.INDEX_REL).read_bytes() == index
+    assert R.read_edn((run / R.RESULT_FILE).read_text())["findings"] == findings
+    assert (run / "evidence/proof.txt").read_text() == token
+    assert (run / "custom/proof.txt").read_text() == token
+    assert (run / ".DS_Store").read_text() == token
+    assert not list(run.parent.glob("momotron-secret-scan-*"))
+    assert R.verify(run, offline_pim=pl.pim)["problems"] == []
 
 
 ROOT = Path(__file__).resolve().parents[1]
