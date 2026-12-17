@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import SKILL
+from conftest import ROOT, SKILL
 
 pytestmark = pytest.mark.req("REQ-MOMO-012")
 
@@ -123,3 +123,20 @@ def test_worker_failure_runs_later_checks(tmp_path, monkeypatch, pim_binding, ru
     assert {"edn: publish", "edn: verify", "edn: inspect", "edn: restore"} <= checks.keys()
     assert checks["no pim-owner remains"]["ok"]
     assert not list(tmp_path.glob("momotron-selftest-*"))
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (("--continue-from", "HEAD"), "needs --checkout"),
+        (
+            ("--continue-from", "refs/tags/no-such-selftest-revision", "--checkout", str(ROOT)),
+            "does not resolve",
+        ),
+    ],
+)
+def test_continuation_usage_error(tmp_path, run_cli, args, message):
+    code, report = run_cli("selftest", "--project", tmp_path, *args)
+    assert code == 2
+    assert report["error"]["code"] == "usage"
+    assert message in report["error"]["message"]

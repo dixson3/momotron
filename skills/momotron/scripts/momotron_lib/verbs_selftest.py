@@ -10,6 +10,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from collections.abc import Callable
@@ -32,6 +33,43 @@ def _args(parser) -> None:
     common(parser)
     parser.add_argument("--backend", choices=("edn", "ladybug", "all"), default="all")
     parser.add_argument("--keep", action="store_true", help="keep the scratch project and its evidence")
+    parser.add_argument(
+        "--continue-from", metavar="REV", help="continue a run started by an earlier revision"
+    )
+    parser.add_argument("--checkout", metavar="DIR", type=Path, help="checkout containing that revision")
+
+
+def _revision(checkout: Path, revision: str, env: dict[str, str], cwd: Path) -> str:
+    try:
+        proc = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(checkout),
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                f"{revision}^{{commit}}",
+            ],
+            cwd=cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise MomoError("usage", f"cannot resolve {revision!r} in {checkout}: {e}") from None
+    if proc.returncode:
+        raise MomoError("usage", f"revision {revision!r} does not resolve to a commit in {checkout}")
+    return proc.stdout.strip()
+
+
+def _run_store(project: Path, run_id: str) -> dict:
+    path = project / ".momotron" / "plans" / PLAN / "runs" / run_id / "run.json"
+    try:
+        return json.loads(path.read_text())["store"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
 
 
 def _site(values: dict) -> Path | None:
@@ -115,6 +153,7 @@ class Selftest:
         self.checks: list[dict[str, Any]] = []
         self.source_revision = None
         self.backend_seconds: dict[str, float] = {}
+        self.continuation: dict | None = None
         self.user_cfg = Path(env["XDG_CONFIG_HOME"]) / "momotron" / "config.json"
         self.user_cfg.parent.mkdir()
         self.user_cfg.write_text(json.dumps({"schema_version": 1, "pim": self.pim_config()}))
@@ -126,9 +165,9 @@ class Selftest:
         self.checks.append({"name": name, "ok": ok, "detail": detail})
         return ok
 
-    def invoke(self, project: Path, *args: str | Path) -> tuple[int, dict]:
+    def invoke(self, project: Path, *args: str | Path, entry: list[str] | None = None) -> tuple[int, dict]:
         with subprocess.Popen(
-            [*self.argv, *map(str, args), "--project", str(project)],
+            [*(entry or self.argv), *map(str, args), "--project", str(project)],
             cwd=project,
             env=self.env,
             text=True,
@@ -161,8 +200,9 @@ class Selftest:
         *args: str | Path,
         expected: int = 0,
         accept: Callable[[dict], bool] | None = None,
+        entry: list[str] | None = None,
     ) -> tuple[bool, dict]:
-        code, out = self.invoke(project, *args)
+        code, out = self.invoke(project, *args, entry=entry)
         ok = code == expected and (accept is None or accept(out))
         self.check(label, ok, {"exit": code, **out})
         return ok, out
@@ -203,7 +243,7 @@ class Selftest:
             _, out = self.invoke(project, "graph", "plan-next", PLAN)
         return self.check(f"{project.name}: planning", out.get("state") == "validated", out)
 
-    def run_and_check_archive(self, project: Path, workspace: Path, backend: str) -> None:
+    def run_and_verify(self, project: Path, workspace: Path, *, fresh: bool) -> None:
         label = project.name
         self.step(
             f"{label}: run",
@@ -224,11 +264,15 @@ class Selftest:
             workspace,
             accept=lambda d: d.get("outcome") == "completed",
         )
-        for key in ("absolute_paths", "findings"):
-            self.check(f"{label}: {key}", pub.get(key) == [], pub.get(key, "missing"))
+        if fresh:
+            for key in ("absolute_paths", "findings"):
+                self.check(f"{label}: {key}", pub.get(key) == [], pub.get(key, "missing"))
         self.step(
             f"{label}: verify", project, "graph", "verify", PLAN, accept=lambda d: d.get("problems") == []
         )
+
+    def inspect_and_restore(self, project: Path, backend: str) -> None:
+        label = project.name
         self.step(
             f"{label}: inspect",
             project,
@@ -270,31 +314,126 @@ class Selftest:
         )
         run_id = out.get("run_id")
         if ok and self.plan(project, out):
-            self.run_and_check_archive(project, workspace, backend)
+            self.run_and_verify(project, workspace, fresh=True)
+            self.inspect_and_restore(project, backend)
         if run_id:
-            run = project / ".momotron" / "plans" / PLAN / "runs" / run_id
-            try:
-                dsn = json.loads((run / "run.json").read_text())["store"]["dsn"]
-            except (OSError, ValueError, KeyError, TypeError):
-                dsn = None
+            dsn = _run_store(project, run_id).get("dsn")
             suffix = "/store.edn" if backend == "edn" else ""
             self.check(f"{backend}: store DSN", dsn == f"{backend}:runs/{run_id}/store{suffix}", dsn)
         if backend == "edn":
             owners = _owners(project) + _owners(self.base / "restored-edn")
             self.check("edn: no pim-owner", not owners, owners)
 
+    def continue_run(self, checkout: Path, revision: str) -> None:
+        checkout_archive = self.base / "earlier.tar"
+        earlier, project, workspace = (
+            self.base / name for name in ("earlier", "continued", "workspace-continued")
+        )
+        for path in (earlier, project, workspace):
+            path.mkdir()
+        self.continuation = {
+            "revision": revision,
+            "archive_checks_skipped": ["absolute_paths", "findings"],
+            "reason": "The earlier revision wrote the pinned inputs.",
+        }
+        try:
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(checkout),
+                    "archive",
+                    "--format=tar",
+                    "-o",
+                    str(checkout_archive),
+                    revision,
+                    "skills/momotron",
+                ],
+                cwd=self.base,
+                env=self.env,
+                capture_output=True,
+                text=True,
+                timeout=TIMEOUT,
+                check=True,
+            )
+            with tarfile.open(checkout_archive) as archive:
+                archive.extractall(earlier, filter="data")
+        except (OSError, subprocess.SubprocessError, tarfile.TarError) as e:
+            self.check("continued: git archive", False, str(e))
+            return
+        script = earlier / "skills" / "momotron" / "scripts" / "momotron.py"
+        if not self.check("continued: git archive", script.is_file(), str(script)):
+            return
+        old = [sys.executable, str(script)]
+        for verb, extra in (("init", ()), ("new", (PLAN,)), ("graph", ("start", PLAN))):
+            ok, out = self.step(
+                f"continued: earlier {'start' if verb == 'graph' else verb}", project, verb, *extra, entry=old
+            )
+            if not ok:
+                return
+        run_id = out["run_id"]
+        store = _run_store(project, run_id)
+        dsn = store.get("dsn", "")
+        backend = dsn.partition(":")[0]
+        self.continuation.update(backend=backend, dsn=dsn, run_id=run_id)
+        if not self.check(
+            "continued: original store",
+            backend in {"edn", "ladybug"} and bool(store.get("store_uuid")),
+            store,
+        ):
+            return
+        # A different current default must still reopen the old store.
+        changed = "ladybug" if backend == "edn" else "edn"
+        config = {"schema_version": 1, "pim": {**self.pim_config(), "store": changed}}
+        (project / ".momotron" / "config.json").write_text(json.dumps(config))
+        ok, _ = self.step(
+            "continued: resume",
+            project,
+            "resume",
+            PLAN,
+            accept=lambda d: (
+                d.get("run_id") == run_id
+                and all(
+                    (d.get("store") or {}).get(key) == value
+                    for key, value in {
+                        "backend": backend,
+                        "dsn": dsn,
+                        "store_uuid": store["store_uuid"],
+                    }.items()
+                )
+            ),
+        )
+        if ok:
+            _, packet = self.invoke(project, "graph", "plan-next", PLAN)
+            if self.plan(project, packet):
+                self.run_and_verify(project, workspace, fresh=False)
+        after = _run_store(project, run_id)
+        self.check("continued: store retained", after == store, after)
+
 
 @command("selftest", "exercise the installed skill or CLI with the selected PIM binding", _args)
 def cmd_selftest(args):
     started = time.monotonic()
-    site = _site(load_config(args).values)
+    if args.continue_from is not None and args.checkout is None:
+        raise MomoError("usage", "--continue-from needs --checkout DIR")
+    checkout = args.checkout.resolve() if args.checkout else None
     base = Path(tempfile.mkdtemp(prefix="momotron-selftest-")).resolve()
     try:
-        test = Selftest(base, _sandbox_env(base), site)
+        env = _sandbox_env(base)
+        revision = (
+            _revision(checkout, args.continue_from, env, base)
+            if checkout and args.continue_from is not None
+            else None
+        )
+        test = Selftest(base, env, _site(load_config(args).values))
         for backend in ("edn", "ladybug") if args.backend == "all" else (args.backend,):
             start = time.monotonic()
             test.fresh(backend)
             test.backend_seconds[backend] = round(time.monotonic() - start, 3)
+        if revision and checkout and any(c["ok"] for c in test.checks if c["name"].endswith(": binding")):
+            start = time.monotonic()
+            test.continue_run(checkout, revision)
+            test.backend_seconds["continued"] = round(time.monotonic() - start, 3)
         owners = _owners(base)
         test.check("no pim-owner remains", not owners, owners)
         used = (base / "pim-cli-used").exists()
@@ -307,6 +446,7 @@ def cmd_selftest(args):
             "seconds": round(time.monotonic() - started, 3),
             "backend_seconds": test.backend_seconds,
             "checks": test.checks,
+            **({"continuation": test.continuation} if test.continuation else {}),
             **({"scratch": str(base)} if args.keep else {}),
         }
     finally:

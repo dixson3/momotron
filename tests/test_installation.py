@@ -14,6 +14,7 @@ from conftest import ROOT, SKILL, Momo, record_evidence
 
 pytestmark = [pytest.mark.slow]
 SKILLS_CLI = "skills@1.8.1"
+PREVIOUS_RELEASE = "c0cbd98"
 # npm >= 12 `npx` no longer resolves a versioned package spec as the binary name; name both.
 NPX = ["npx", "-y", f"--package={SKILLS_CLI}", "skills"]
 
@@ -22,7 +23,8 @@ def clean_env(home, xdg):
     env = {
         k: v
         for k, v in os.environ.items()
-        if k not in ("VIRTUAL_ENV", "PYTHONPATH") and not k.startswith("MOMOTRON_")
+        if k not in ("VIRTUAL_ENV", "PYTHONPATH", "CLAUDE_CONFIG_DIR", "AGENTS_HOME")
+        and not k.startswith("MOMOTRON_")
     }
     npm_cache = (
         subprocess.run(
@@ -43,7 +45,7 @@ def clean_env(home, xdg):
         DISABLE_TELEMETRY="1",
         npm_config_cache=npm_cache,
         UV_CACHE_DIR=uv_cache,
-        UV_PYTHON=sys.executable,
+        UV_PYTHON=str(Path(sys.executable).resolve()),
         UV_PYTHON_INSTALL_DIR=str(home / ".local/share/uv/python"),
         UV_TOOL_DIR=str(home / ".local/share/uv/tools"),
         UV_TOOL_BIN_DIR=str(home / ".local/bin"),
@@ -262,3 +264,79 @@ def test_built_wheel_runs_controller(tmp_path, pim_binding):
     report = json.loads(proc.stdout)
     assert Path(report["skill_root"]).is_relative_to(home)
     assert any(check["name"] == "edn: run" and check["ok"] for check in report["checks"])
+
+
+@pytest.mark.req("REQ-MOMO-012")
+def test_global_installs_run_selftest_and_continue(tmp_path, request):
+    from momotron_lib.verbs_selftest import _owners
+
+    if not shutil.which("npx"):
+        pytest.skip("npx (Node.js) is required for the scratch-home global skill install")
+    pim_binding = request.getfixturevalue("pim_binding")
+    base_has_release = (
+        subprocess.run(
+            ["git", "rev-parse", "--verify", f"{PREVIOUS_RELEASE}^{{commit}}"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        ).returncode
+        == 0
+    )
+    home, env = _scratch_tool_env(tmp_path, pim_binding)
+    skill = home / ".claude/skills/momotron/scripts/momotron.py"
+    cli = home / ".local/bin/momotron"
+    reports = {}
+    try:
+        for cmd in (
+            [
+                *NPX,
+                "add",
+                str(ROOT),
+                "--skill",
+                "momotron",
+                "--agent",
+                "claude-code",
+                "--copy",
+                "-y",
+                "--global",
+            ],
+            ["uv", "tool", "install", "--from", str(ROOT), "momotron"],
+        ):
+            proc = subprocess.run(cmd, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
+            assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert skill.is_file() and cli.is_file()
+        previous = ["--continue-from", PREVIOUS_RELEASE, "--checkout", str(ROOT)] if base_has_release else []
+        for name, cmd in (
+            ("skill", ["uv", "run", "--no-project", "--quiet", str(skill), "selftest"]),
+            ("wheel", [str(cli), "selftest", *previous]),
+        ):
+            proc = subprocess.run(cmd, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=600)
+            assert proc.returncode == 0, proc.stdout + proc.stderr
+            report = json.loads(proc.stdout)
+            assert report["result"] == "ok" and all(c["ok"] for c in report["checks"])
+            assert Path(report["skill_root"]).is_relative_to(home)
+            assert {"edn", "ladybug"} <= report["backend_seconds"].keys()
+            assert report["source_revision"] == pim_binding.capabilities()["build"]["source_revision"]
+            reports[name] = report
+        if base_has_release:
+            continuation = reports["wheel"]["continuation"]
+            assert continuation["revision"].startswith(PREVIOUS_RELEASE)
+            assert continuation["backend"] == "edn"
+            assert continuation["archive_checks_skipped"] == ["absolute_paths", "findings"]
+            checks = {c["name"] for c in reports["wheel"]["checks"]}
+            assert {
+                "continued: resume",
+                "continued: run",
+                "continued: publish",
+                "continued: verify",
+                "continued: store retained",
+            } <= checks
+    finally:
+        assert _owners(tmp_path.resolve()) == []
+        assert not list(tmp_path.glob("momotron-selftest-*"))
+    (tmp_path / "selftest-reports.json").write_text(json.dumps(reports, indent=2))
+    if not base_has_release:
+        pytest.skip(
+            f"scratch-home installs passed; continuation needs {PREVIOUS_RELEASE} in the checkout history"
+        )
