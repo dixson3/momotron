@@ -100,6 +100,9 @@ wheels = [
 name = "momotron"
 version = "0.1.0"
 source = { editable = "." }
+dependencies = [
+    { name = "pydantic" },
+]
 
 [package.optional-dependencies]
 pim = [
@@ -109,19 +112,20 @@ pim = [
 [package.dev-dependencies]
 dev = [
     { name = "playwright" },
-    { name = "pydantic" },
     { name = "pytest" },
     { name = "ruff" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pydantic", marker = "extra == 'pim'", specifier = ">=2,<3" }]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2,<3" },
+    { name = "pydantic", marker = "extra == 'pim'", specifier = ">=2,<3" },
+]
 provides-extras = ["pim"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "playwright", specifier = ">=1.45" },
-    { name = "pydantic", specifier = ">=2,<3" },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.6" },
 ]

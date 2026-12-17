@@ -46,7 +46,7 @@ def cmd_version(args):
 
 def _register_all() -> None:
     # Import verb modules for their @command side effects.
-    from . import commands, verbs_bundle, verbs_graph, verbs_pim, verbs_plan, verbs_run  # noqa: F401
+    from . import commands, verbs_bundle, verbs_graph, verbs_pim, verbs_plan, verbs_run, verbs_selftest  # noqa: F401
 
 
 def build_parser() -> argparse.ArgumentParser:

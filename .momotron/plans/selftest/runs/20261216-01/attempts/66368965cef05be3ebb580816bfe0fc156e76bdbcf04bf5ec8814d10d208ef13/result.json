@@ -1,0 +1,51 @@
+{
+ "outputs": {
+  "findings": [
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "docs",
+    "text": "The criterion that `uv run -q --no-project skills/momotron/tools/scripts/md_link_check.py --root docs` exits 0 fails on the base checkout (70fefd1): the command exits 1 with two problems, both links in docs/validation/current-state.md line 5 that write `#1` as `%231`. md_link_check.py line 34 does not percent-decode a target. tests/test_handoff.py decodes and requires those links, so the document cannot be changed to suit the checker. Unless an earlier plan has already fixed this, the issue must make the checker decode link targets, with a test in tests/test_graph_tools.py. Add that to the acceptance."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "install",
+    "text": "The slow test requires each self-test report to give a skill root or package location under the scratch HOME, but the result defined in issue verb holds only result, checks, the Momotron version, the binding's source revision and the elapsed time. Add the skill root (what cmd_version returns, cli.py line 43) to the selftest result in issue verb, or state that the slow test reads it from `momotron version` of the same entry point."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "install",
+    "text": "The description lists the environment release-verify.py builds but omits UV_TOOL_DIR and UV_TOOL_BIN_DIR, which the script sets under the scratch HOME (lines 117-118); clean_env in tests/test_installation.py sets neither. uv takes its tool and executable directories from XDG_DATA_HOME and XDG_BIN_HOME before HOME, so on a machine that sets them the test would replace the developer's installed momotron and break the criterion that no file is left outside the temporary directories. Require both variables. That criterion also contradicts keeping the real uv and npm caches; add the verb issue's exception for tool caches."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "install",
+    "text": "With the real uv cache kept, `uv tool install --from <checkout> momotron` can install an earlier build of the checkout: uv's default cache key for a local directory source is pyproject.toml, setup.py, setup.cfg and the presence of a src directory, and this package's code is under skills/momotron/scripts. The existing parity test passes --no-cache to uvx (tests/test_installation.py lines 140 and 152). Make the slow test build the current tree, for example with `[tool.uv] cache-keys` covering skills/momotron in pyproject.toml, which keeps the README command unchanged and also corrects it for users."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "verb",
+    "text": "Isolation resolves the caller's site from pim.site, pim.checkout and the two environment variables. pim_backend.binding also accepts an importable `pim` module (pim_backend.py line 186) and prefers it to pim.checkout (line 194). State what selftest does when the caller's binding is an importable module: take the site from the loaded module's directory, or fail the binding check with a named reason. As written, selftest in that case has no site to write, or tests the checkout's binding while the caller's other commands use the importable one."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "install",
+    "text": "`--continue-from` says the earlier tree starts a run and the current code resumes, executes, publishes and verifies it. A run cannot execute before its plan is validated. release-verify.py ran only init, new and graph start with the earlier tree and answered the planning loop with the new code; state which code answers the planning loop here. The two usage refusals (--checkout missing, REV not resolving) are named only beside the slow test. They need no install and can be tested in the verb's test module."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "plan",
+    "text": "The plan drops issue #21's acceptance item that the self-test fails when the pim CLI and binding differ, on the ground that plan pim-surface removes Momotron's use of the pim executable. Only the publish-key check ties this plan to its predecessors, and it covers relative-paths and secret-scan, not pim-surface. At this base graph_record.py line 163 still resolves `pim` on PATH and README.md line 7 tells users to keep the CLI and binding on one build. Add a test that fails while Momotron code still resolves a pim executable, and have issue docs record the replaced acceptance item in the handoff guide."
+   }
+  ],
+  "verdict": "accept"
+ },
+ "status": "succeeded",
+ "summary": "Revision 2 is acyclic and complete (verb -> install -> docs), its cited code claims hold at 70fefd1, and its issues cover issue #21. No blocking finding; seven notes for the executor, the main one being that the docs link-check criterion exits 1 on the base checkout for a cause outside this plan."
+}

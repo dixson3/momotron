@@ -8,6 +8,8 @@ Use uv-managed Python 3.12 or newer and install the native PIM binding separatel
 
 Install the skill from a checkout with `npx --yes --package=skills@1.8.1 skills add /path/to/momotron --skill momotron --agent claude-code --copy -y`. Add `--global` for user scope. Use the installed skill's `scripts/momotron.py` with `uv run`, or install a standalone CLI with `uv tool install --from /path/to/momotron momotron`.
 
+Run `momotron selftest` to check the installed CLI and PIM binding on both backends.
+
 ## Quick start
 
 ```bash
@@ -43,6 +45,8 @@ After publish, commit the run directory under `.momotron/plans/<plan>/runs/` wit
 ## Development
 
 Use `uv sync` and `uv run pytest`. PIM-backed tests require an installed binding. See the [graph runtime guide](docs/graph-runtime.md) for CLI details and the [architecture decisions](docs/architecture.md) for the runtime contract.
+
+Run `momotron selftest` and the [slow install test](docs/handoff.md#release-check) for release verification.
 
 ## License
 

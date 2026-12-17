@@ -1,0 +1,48 @@
+{
+ "attempt": "31468b16b64eacd5b4da4c92fac31086d5f2e8b07284a383968eac032c2c7fb6",
+ "element": "plan-validation#round/review",
+ "kind": "complete",
+ "occurrence": "158c1db9a7921b34e40bbfbd941c06a24e25769b1c5c5d95e79a9cfd43e677d0",
+ "reason": null,
+ "result_sha256": "c59a3cd2005dd0d0ff23491b0b501be35e1411da4f592ebec71fcf0e53042d9b",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "install",
+     "text": "The acceptance requires selftest to pass from the uv-tool-installed CLI, but `momotron run` cannot complete from a wheel. graph_execute.py:1271 sets ENTRY to <parent of momotron_lib>/momotron.py and controller_packet (line 1313) puts it in every controller verb argv; pyproject.toml:34-41 ships no momotron.py. Reproduce: `uv build --wheel`, then `uv run --no-project --with <wheel> python -c 'from momotron_lib import graph_execute as X; print(X.ENTRY, X.ENTRY.is_file())'` prints site-packages/momotron.py and False. No earlier plan changes this. Minimum fix: add to `verb` an acceptance item that controller verb argv is runnable when no entry script exists (for example `python -m momotron_lib.cli`), with a test from a built wheel, and define 'same entry script' for the console script."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verb",
+     "text": "skills/momotron/selftest/ is not shipped in the wheel as the plan assumes. pyproject.toml:34-41 lists the `only-include` directories one by one and lines 43-49 map each to momotron_lib/_skill/. Add the new directory to both and extend test_source_and_wheel_ship_only_graph_runtime to assert the shipped worker file. The CLI install also needs pydantic for the binding (`dependencies = []`; release-verify.py used `uv tool install --with 'pydantic>=2,<3'`), which the install step does not state."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verb",
+     "text": "The binding test and the criterion describe different failures. With pim.site at an empty directory, `graph binding` exits 2 with error pim-unavailable and no `problems` list (verbs_graph.py:151 loads the binding before binding_report; reproduced with the checkout's entry script). `supported: false` with problems arises only for a loadable binding that fails the capability gate, which no listed test covers. State that an error envelope from graph binding also fails the binding check, with the error as detail, and add a stubbed-binding test for the unsupported case. MOMOTRON_PIM_SITE overrides config pim.site (pim_backend.py:98), so the test must clear it."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "install",
+     "text": "--continue-from leaves two cases undefined. (1) A run started by an earlier revision records absolute paths in inputs/manifest.json (binding_file, processes.<pid>.source; see the edn-run-stores archive), so after relative-paths its publish can report absolute_paths, for example when the binding lies under HOME. Say that the 'no absolute paths and no findings' check applies to fresh runs only. (2) The backend of a new run is chosen by config pim.store, which exists from commit 7234246; an older REV such as 108364d can start only Ladybug runs. Say whether the EDN continue run is then skipped or failed."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "plan",
+     "text": "Documentation work is split so that an earlier criterion can fail. `verb` requires the run time to be recorded in the guide and `install` requires the full suite to pass, while docs/requirements-matrix.md is updated only in `docs`. tests/test_coverage.py asserts `rows == dict(modules)`, so it fails as soon as a new test module carries a req marker without a matrix row. Update the matrix in the issue that adds the tests, or state that new tests go into modules the matrix already maps."
+    }
+   ],
+   "verdict": "revise"
+  },
+  "status": "succeeded",
+  "summary": "Dependencies are acyclic and the three issues cover issue #21, but the install issue's acceptance cannot be met as written: momotron run from a wheel install gives the controller verbs that name an entry script the wheel does not ship. Four nonblocking notes for the executor."
+ }
+}

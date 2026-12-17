@@ -1,0 +1,23 @@
+{
+ "status": "succeeded",
+ "summary": "Added the installed selftest verb for EDN and Ladybug and a shared Python entry point for wheel controllers. Moved the deterministic acpx worker into the skill and packaged it in the wheel. Made pydantic a required wheel dependency and updated the uv cache keys so local installs reflect skill source changes. The report names the installed skill root, binding revision, per-backend timings and check results. Every fresh run checks for empty absolute_paths and findings, verifies and inspects its archive, restores a fork, checks its store DSN and checks for pim-owner before cleanup. The scratch PATH rejects the pim CLI as a regression check. An importable binding is isolated by using its loaded package location. Caller workspaces, environment overrides and agent configuration are not used by subprocesses. Commands have per-step timeouts and the temporary tree and its owners are cleaned up in finally.\n\nVerified all 29 checkout checks with PIM b1ad0f6 (EDN 8.537 seconds and Ladybug 30.894 seconds); the focused selftest, installation and coverage tests passed (12 tests), including a built wheel installed with uv into a scratch HOME and a complete controller run from it. Binding diagnostics and coverage passed again after adding backend-specific problems (14 passed, 43 deselected). Ruff format and check passed. All six predecessor plans are ancestors, including relative-paths, pim-surface and secret-scan. Global skill and checkout-source CLI install parity and the historical continuation are assigned to install. No deviation from verb acceptance.",
+ "outputs": {
+  "summary": "Added the installed selftest verb for EDN and Ladybug and a shared Python entry point for wheel controllers. Moved the deterministic acpx worker into the skill and packaged it in the wheel. Made pydantic a required wheel dependency and updated the uv cache keys so local installs reflect skill source changes. The report names the installed skill root, binding revision, per-backend timings and check results. Every fresh run checks for empty absolute_paths and findings, verifies and inspects its archive, restores a fork, checks its store DSN and checks for pim-owner before cleanup. The scratch PATH rejects the pim CLI as a regression check. An importable binding is isolated by using its loaded package location. Caller workspaces, environment overrides and agent configuration are not used by subprocesses. Commands have per-step timeouts and the temporary tree and its owners are cleaned up in finally.\n\nVerified all 29 checkout checks with PIM b1ad0f6 (EDN 8.537 seconds and Ladybug 30.894 seconds); the focused selftest, installation and coverage tests passed (12 tests), including a built wheel installed with uv into a scratch HOME and a complete controller run from it. Binding diagnostics and coverage passed again after adding backend-specific problems (14 passed, 43 deselected). Ruff format and check passed. All six predecessor plans are ancestors, including relative-paths, pim-surface and secret-scan. Global skill and checkout-source CLI install parity and the historical continuation are assigned to install. No deviation from verb acceptance.",
+  "artifacts": [
+   ".momotron/plans/selftest/runs/20261216-01/run.json",
+   "docs/requirements-matrix.md",
+   "pyproject.toml",
+   "skills/momotron/scripts/momotron_lib/__init__.py",
+   "skills/momotron/scripts/momotron_lib/__main__.py",
+   "skills/momotron/scripts/momotron_lib/cli.py",
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "skills/momotron/scripts/momotron_lib/verbs_selftest.py",
+   "skills/momotron/selftest/fake_acpx_graph.py",
+   "tests/conftest.py",
+   "tests/test_installation.py",
+   "tests/test_selftest.py",
+   "uv.lock"
+  ]
+ }
+}

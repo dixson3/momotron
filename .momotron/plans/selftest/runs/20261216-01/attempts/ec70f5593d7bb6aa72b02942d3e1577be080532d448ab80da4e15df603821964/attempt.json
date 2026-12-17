@@ -1,0 +1,30 @@
+{
+ "artifacts": {
+  "README.md": "329ef3d6d8e1012ff20248294a6b6ac70cbdef0bcd79e8fbc57c6f7434b08c89",
+  "docs/graph-runtime.md": "48161b58742ac4c1385409ed6c53af01ec3e2f55768a21d4fc68ade530a4699e",
+  "docs/handoff.md": "8507cf07fee7955b117acca9eac7d08b870575a1c15d0cb38adb8c8f3c775763",
+  "docs/pim-backend.md": "6ad31e0975ad302ceb1f08d036e6e3b87dba0fe6df62819c4863550182c0317a",
+  "skills/momotron/SKILL.md": "a91955294debe8e2521551128c4cdcf43462eaca0e03262f0d41432c1cc5407d"
+ },
+ "attempt": "ec70f5593d7bb6aa72b02942d3e1577be080532d448ab80da4e15df603821964",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "occurrence": "f6025cfc0e9a6251578beee7333488ac557ada2192a3b65307f756f593817285",
+ "reason": null,
+ "result_sha256": "ee0bca42895ffe9d55345f8c3378a4552e0036e8a563e7f7856420f18a803dc9",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "docs/graph-runtime.md",
+    "docs/handoff.md",
+    "docs/pim-backend.md",
+    "README.md",
+    "skills/momotron/SKILL.md"
+   ],
+   "summary": "Documented momotron selftest and the pinned scratch-home install test as the release check. The handoff names their POSIX, uv, PIM, npx, Git history and network or cache requirements. It records the checkout measurements of about 9 seconds for EDN and 31 seconds for Ladybug, links the retained historical release-verify.py, and explains that the binding capability check and pim shim supersede the earlier CLI and binding digest comparison. Added the command to the PIM upgrade guide, both README sections and the skill instructions. The runtime verb table documents the options, receipt fields and continuation flow.\n\nHandoff and requirements coverage tests passed (5). Ruff format, lint and git diff --check passed. The docs link verifier reported ok=true for 14 files and 69 links. The percent-escaped links noted by review already passed on the integrated base, so no checker change was needed. No acceptance deviation."
+  },
+  "status": "succeeded",
+  "summary": "Documented momotron selftest and the pinned scratch-home install test as the release check. The handoff names their POSIX, uv, PIM, npx, Git history and network or cache requirements. It records the checkout measurements of about 9 seconds for EDN and 31 seconds for Ladybug, links the retained historical release-verify.py, and explains that the binding capability check and pim shim supersede the earlier CLI and binding digest comparison. Added the command to the PIM upgrade guide, both README sections and the skill instructions. The runtime verb table documents the options, receipt fields and continuation flow.\n\nHandoff and requirements coverage tests passed (5). Ruff format, lint and git diff --check passed. The docs link verifier reported ok=true for 14 files and 69 links. The percent-escaped links noted by review already passed on the integrated base, so no checker change was needed. No acceptance deviation."
+ }
+}
