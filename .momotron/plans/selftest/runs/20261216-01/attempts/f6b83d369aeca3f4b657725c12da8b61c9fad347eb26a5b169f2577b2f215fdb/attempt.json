@@ -1,0 +1,66 @@
+{
+ "attempt": "f6b83d369aeca3f4b657725c12da8b61c9fad347eb26a5b169f2577b2f215fdb",
+ "element": "plan-validation#round/red-team",
+ "kind": "complete",
+ "occurrence": "bfeac7fcec99eef5104aa9f28e10df7e460c0ed9cc2c5444665240a91da53b77",
+ "reason": null,
+ "result_sha256": "b8bc39059a72441ee23fb69a8984a0e3fc25e06fa334e88fe2bfae651224e33e",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "plan",
+     "text": "The order after six other plans is stated only in prose; nothing in the plan checks it. At the worktree base 70fefd1, `grep -c 'absolute_paths\\|secret-in-record' skills/momotron/scripts/momotron_lib/graph_record.py` prints 0, and publish and restore still need the pim executable. Issue verb's test 'selftest --backend edn passes and reports every check' cannot pass on that base. Before starting, the executor should confirm the base contains relative-paths, secret-scan and pim-surface, and stop if it does not."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verb",
+     "text": "The wheel form of the controller argv is left open, and the obvious choice fails: `PYTHONPATH=skills/momotron/scripts python -m momotron_lib.cli graph binding` exits with \"invalid choice: 'graph' (choose from 'version')\", because cli.py runs as __main__ while the verb modules register into a second copy of momotron_lib.cli. Use a __main__.py or `-c 'from momotron_lib.cli import main'`. An argv element naming a file in site-packages outside _skill is under none of relative-paths' bases unless below the home directory, so it is neither rewritten nor reported and the absolute_paths check passes with the path still published."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verb",
+     "text": "The result fields listed for the verb (result, checks, version, binding source revision, elapsed time) omit the skill root or package location that issue install's test requires both runs to report under the scratch HOME. Add that field to the verb's result in issue verb, so the install test does not depend on an unstated change."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verb",
+     "text": "The verb both stops any pim-owner it started and checks that none remains at the end; the order is not stated. If cleanup runs first the check cannot fail, and an owner leaked by publish, verify, inspect or restore on Ladybug is hidden. release-verify.py ran this check before the kill in its finally block (lines 208 and 211). State that the check precedes cleanup."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verb",
+     "text": "No step has a time limit and cleanup is described only for normal completion. A hung subprocess (an owner that does not start, a store lock, a fake controller waiting) blocks the verb and the slow test without a report. Give each subprocess a timeout that fails its check, and remove the directory and stop owners in a finally block that also covers an interrupt. The slow test runs four full runs per entry point pair plus the continued run, with no stated bound."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verb",
+     "text": "The test 'a worker made to fail' names no mechanism. Isolation removes only MOMOTRON_ variables, so FAKE_GRAPH_FAIL, FAKE_GRAPH_HOOK_UPDATE, FAKE_CONTROLLER_PAUSE and FAKE_CONTROLLER_CRASH from the caller's environment reach the worker and can fail or hang a self-test, as can PYTHONPATH and VIRTUAL_ENV, which release-verify.py dropped. The fake also raises KeyError unless FAKE_ACPX_LOG is set (fake_acpx_graph.py line 30). Name the knob the test uses, clear the other FAKE_ variables and set the log path inside the temporary directory."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verb",
+     "text": "'A scratch user configuration that holds only that site' conflicts with selecting the backend without replacing the binding: config.py line 182 replaces the whole pim key per layer, so pim.store must be written in the same layer as pim.site (the scratch user file, or the project file with both). A binding that loads as an importable pim has no site (pim_backend.py lines 183-189); say whether selftest then passes the binding file's directory or reports the binding check failed."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "install",
+     "text": "The continued run needs a checkout whose history holds REV and an interpreter with pydantic for the old tree's entry script; neither is stated. A shallow clone or source archive makes the slow test fail, not skip. The constant c0cbd98 defaults to the EDN backend (graph_layout.py line 99 at that revision), so the test never continues a Ladybug run, which release-verify.py did from 108364d. Skip with a reason when REV is absent, and consider a second constant or an option that covers Ladybug."
+    }
+   ],
+   "verdict": "accept"
+  },
+  "status": "succeeded",
+  "summary": "Revision 2 is executable as written once its six prerequisite plans are merged; the cited code claims (ENTRY path, missing pydantic dependency, whole-key config layering) hold at 70fefd1. Eight nonblocking notes cover the unchecked prerequisite, the wheel argv form, a vacuous owner check, missing timeouts and unstated test mechanisms."
+ }
+}

@@ -1,0 +1,165 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "bd51cef64c0dc62eb830ad4198fc77489b59981d27880696971041f25e522336",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "Controller verb argv resolves from both entry points: the skill's entry script and a wheel install; a test builds the wheel, installs it into a scratch environment and completes momotron run with the fake worker from it. pyproject.toml declares pydantic as a dependency, and the README install command, unchanged, yields a CLI whose graph binding loads the binding. momotron selftest [--backend edn|ladybug|all] [--keep] runs, in a new temporary directory, a fresh project through init, new, plan start, the planning loop answered with accepting results, run with a fake worker, graph publish, graph verify, graph inspect and graph restore, once per selected backend (default all). Every step is a subprocess of the entry point that received the selftest command, so an installed skill or CLI tests itself. The fake acpx ships as one file under skills/momotron/selftest/, is added to the wheel's include and source lists, and the suite's fixture uses that file; the installed-file assertions in tests/test_installation.py cover it for the skill install and the wheel. Isolation: selftest first resolves the caller's binding site (configuration pim.site or pim.checkout, or MOMOTRON_PIM_SITE or MOMOTRON_PIM_CHECKOUT), then runs every subprocess with a scratch user configuration that holds only that site, with every MOMOTRON_ variable removed, and with a shim directory holding acpx first on PATH. The caller's process overrides, acpx agent and store setting therefore do not apply. The backend of each run is selected without replacing the binding selection, and a test with a user-level pim.site and --backend ladybug shows the run uses that site. The verb changes nothing outside the temporary directory apart from tool caches, removes the directory unless --keep is given, and stops any pim-owner it started for the scratch path. Its JSON result has result ok or failed, a list of checks each with name, ok and detail, the Momotron version, the binding's source revision and the elapsed time. Checks: graph binding reports supported for each selected backend; the run completes; publish outcome is completed; the publish result contains the keys absolute_paths and findings and both are empty (a missing key fails the check, so the check cannot pass before plans relative-paths and secret-scan are merged); verify reports no problems; inspect reports the epic closed; restore succeeds; the run.json store DSN matches the backend; an EDN run started no pim-owner; no pim-owner for the scratch path remains at the end. A failed check does not stop later independent checks, and any failure makes the result failed and the exit status non-zero. When the binding cannot be loaded the binding check fails with the error code graph binding returned; when it loads but is unsupported the check fails with the listed problems; in both cases the runs are skipped. Tests, in a test module that docs/requirements-matrix.md maps in this issue: from the checkout, selftest --backend edn passes and reports every check; with pim.site naming an empty directory it exits non-zero with the binding check naming pim-unavailable; with a stub binding whose manifest lacks a required capability it exits non-zero with the problems listed; a worker made to fail produces result failed with the run check named.",
+  "alias": "verb",
+  "description": "Verbs are registered with @command in cli.py and return a dict that becomes a JSON envelope; a result other than ok maps to a non-zero exit status. The wheel ships six named subdirectories of skills/momotron (pyproject.toml only-include and sources), not the whole tree and not scripts/momotron.py. graph_execute.py sets ENTRY to momotron.py beside momotron_lib and puts it in every controller verb's argv, so from a wheel install momotron run fails at the controller's first step (cannot open site-packages/momotron.py); this is a defect today and the self-test cannot pass from the installed CLI until it is fixed. The project does not declare pydantic, which the PIM binding imports, so the install command in README.md yields a CLI whose graph binding fails with pim-unavailable. Configuration layers replace whole top-level keys, so a project configuration holding only pim.store hides a user-level pim.site. The suite's review doubles are in-process test code; the self-test needs only to answer each planning packet with an accepting result through plan-next and plan-submit, as release-verify.py does.",
+  "title": "Add momotron selftest and make run work from a wheel install"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "9d387e3ba07de3f7b93681da0edafe074d21b6a9e562ab44ac59c462a5c661c3",
+ "owner": "verb",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r2-red-team-1",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "plan",
+   "text": "The order after six other plans is stated only in prose; nothing in the plan checks it. At the worktree base 70fefd1, `grep -c 'absolute_paths\\|secret-in-record' skills/momotron/scripts/momotron_lib/graph_record.py` prints 0, and publish and restore still need the pim executable. Issue verb's test 'selftest --backend edn passes and reports every check' cannot pass on that base. Before starting, the executor should confirm the base contains relative-paths, secret-scan and pim-surface, and stop if it does not."
+  },
+  {
+   "id": "g1-r2-red-team-2",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "verb",
+   "text": "The wheel form of the controller argv is left open, and the obvious choice fails: `PYTHONPATH=skills/momotron/scripts python -m momotron_lib.cli graph binding` exits with \"invalid choice: 'graph' (choose from 'version')\", because cli.py runs as __main__ while the verb modules register into a second copy of momotron_lib.cli. Use a __main__.py or `-c 'from momotron_lib.cli import main'`. An argv element naming a file in site-packages outside _skill is under none of relative-paths' bases unless below the home directory, so it is neither rewritten nor reported and the absolute_paths check passes with the path still published."
+  },
+  {
+   "id": "g1-r2-red-team-3",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "verb",
+   "text": "The result fields listed for the verb (result, checks, version, binding source revision, elapsed time) omit the skill root or package location that issue install's test requires both runs to report under the scratch HOME. Add that field to the verb's result in issue verb, so the install test does not depend on an unstated change."
+  },
+  {
+   "id": "g1-r2-red-team-4",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "verb",
+   "text": "The verb both stops any pim-owner it started and checks that none remains at the end; the order is not stated. If cleanup runs first the check cannot fail, and an owner leaked by publish, verify, inspect or restore on Ladybug is hidden. release-verify.py ran this check before the kill in its finally block (lines 208 and 211). State that the check precedes cleanup."
+  },
+  {
+   "id": "g1-r2-red-team-5",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "verb",
+   "text": "No step has a time limit and cleanup is described only for normal completion. A hung subprocess (an owner that does not start, a store lock, a fake controller waiting) blocks the verb and the slow test without a report. Give each subprocess a timeout that fails its check, and remove the directory and stop owners in a finally block that also covers an interrupt. The slow test runs four full runs per entry point pair plus the continued run, with no stated bound."
+  },
+  {
+   "id": "g1-r2-red-team-6",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "verb",
+   "text": "The test 'a worker made to fail' names no mechanism. Isolation removes only MOMOTRON_ variables, so FAKE_GRAPH_FAIL, FAKE_GRAPH_HOOK_UPDATE, FAKE_CONTROLLER_PAUSE and FAKE_CONTROLLER_CRASH from the caller's environment reach the worker and can fail or hang a self-test, as can PYTHONPATH and VIRTUAL_ENV, which release-verify.py dropped. The fake also raises KeyError unless FAKE_ACPX_LOG is set (fake_acpx_graph.py line 30). Name the knob the test uses, clear the other FAKE_ variables and set the log path inside the temporary directory."
+  },
+  {
+   "id": "g1-r2-red-team-7",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "verb",
+   "text": "'A scratch user configuration that holds only that site' conflicts with selecting the backend without replacing the binding: config.py line 182 replaces the whole pim key per layer, so pim.store must be written in the same layer as pim.site (the scratch user file, or the project file with both). A binding that loads as an importable pim has no site (pim_backend.py lines 183-189); say whether selftest then passes the binding file's directory or reports the binding check failed."
+  },
+  {
+   "id": "g1-r2-red-team-8",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "install",
+   "text": "The continued run needs a checkout whose history holds REV and an interpreter with pydantic for the old tree's entry script; neither is stated. A shallow clone or source archive makes the slow test fail, not skip. The constant c0cbd98 defaults to the EDN backend (graph_layout.py line 99 at that revision), so the test never continues a Ladybug run, which release-verify.py did from 108364d. Skip with a reason when REV is absent, and consider a second constant or an option that covers Ladybug."
+  },
+  {
+   "id": "g1-r2-review-1",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "docs",
+   "text": "The criterion that `uv run -q --no-project skills/momotron/tools/scripts/md_link_check.py --root docs` exits 0 fails on the base checkout (70fefd1): the command exits 1 with two problems, both links in docs/validation/current-state.md line 5 that write `#1` as `%231`. md_link_check.py line 34 does not percent-decode a target. tests/test_handoff.py decodes and requires those links, so the document cannot be changed to suit the checker. Unless an earlier plan has already fixed this, the issue must make the checker decode link targets, with a test in tests/test_graph_tools.py. Add that to the acceptance."
+  },
+  {
+   "id": "g1-r2-review-2",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "install",
+   "text": "The slow test requires each self-test report to give a skill root or package location under the scratch HOME, but the result defined in issue verb holds only result, checks, the Momotron version, the binding's source revision and the elapsed time. Add the skill root (what cmd_version returns, cli.py line 43) to the selftest result in issue verb, or state that the slow test reads it from `momotron version` of the same entry point."
+  },
+  {
+   "id": "g1-r2-review-3",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "install",
+   "text": "The description lists the environment release-verify.py builds but omits UV_TOOL_DIR and UV_TOOL_BIN_DIR, which the script sets under the scratch HOME (lines 117-118); clean_env in tests/test_installation.py sets neither. uv takes its tool and executable directories from XDG_DATA_HOME and XDG_BIN_HOME before HOME, so on a machine that sets them the test would replace the developer's installed momotron and break the criterion that no file is left outside the temporary directories. Require both variables. That criterion also contradicts keeping the real uv and npm caches; add the verb issue's exception for tool caches."
+  },
+  {
+   "id": "g1-r2-review-4",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "install",
+   "text": "With the real uv cache kept, `uv tool install --from <checkout> momotron` can install an earlier build of the checkout: uv's default cache key for a local directory source is pyproject.toml, setup.py, setup.cfg and the presence of a src directory, and this package's code is under skills/momotron/scripts. The existing parity test passes --no-cache to uvx (tests/test_installation.py lines 140 and 152). Make the slow test build the current tree, for example with `[tool.uv] cache-keys` covering skills/momotron in pyproject.toml, which keeps the README command unchanged and also corrects it for users."
+  },
+  {
+   "id": "g1-r2-review-5",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "verb",
+   "text": "Isolation resolves the caller's site from pim.site, pim.checkout and the two environment variables. pim_backend.binding also accepts an importable `pim` module (pim_backend.py line 186) and prefers it to pim.checkout (line 194). State what selftest does when the caller's binding is an importable module: take the site from the loaded module's directory, or fail the binding check with a named reason. As written, selftest in that case has no site to write, or tests the checkout's binding while the caller's other commands use the importable one."
+  },
+  {
+   "id": "g1-r2-review-6",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "install",
+   "text": "`--continue-from` says the earlier tree starts a run and the current code resumes, executes, publishes and verifies it. A run cannot execute before its plan is validated. release-verify.py ran only init, new and graph start with the earlier tree and answered the planning loop with the new code; state which code answers the planning loop here. The two usage refusals (--checkout missing, REV not resolving) are named only beside the slow test. They need no install and can be tested in the verb's test module."
+  },
+  {
+   "id": "g1-r2-review-7",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "plan",
+   "text": "The plan drops issue #21's acceptance item that the self-test fails when the pim CLI and binding differ, on the ground that plan pim-surface removes Momotron's use of the pim executable. Only the publish-key check ties this plan to its predecessors, and it covers relative-paths and secret-scan, not pim-surface. At this base graph_record.py line 163 still resolves `pim` on PATH and README.md line 7 tells users to keep the CLI and binding on one build. Add a test that fails while Momotron code still resolves a pim executable, and have issue docs record the replaced acceptance item in the handoff guide."
+  }
+ ],
+ "process_run": "059434d5f098bb0662b27c62eec0a61e7114c0697bacfa45bb7c34d7e5e17b70",
+ "result_path": "/Users/james.dixson/workspace/dixson3/momotron-wt/selftest/.momotron/plans/selftest/runs/20261216-01/attempts/bd51cef64c0dc62eb830ad4198fc77489b59981d27880696971041f25e522336/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261216-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "/Users/james.dixson/workspace/dixson3/momotron-wt/selftest"
+}

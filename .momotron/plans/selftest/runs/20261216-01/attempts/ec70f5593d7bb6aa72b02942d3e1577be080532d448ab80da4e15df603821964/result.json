@@ -1,0 +1,14 @@
+{
+ "status": "succeeded",
+ "summary": "Documented momotron selftest and the pinned scratch-home install test as the release check. The handoff names their POSIX, uv, PIM, npx, Git history and network or cache requirements. It records the checkout measurements of about 9 seconds for EDN and 31 seconds for Ladybug, links the retained historical release-verify.py, and explains that the binding capability check and pim shim supersede the earlier CLI and binding digest comparison. Added the command to the PIM upgrade guide, both README sections and the skill instructions. The runtime verb table documents the options, receipt fields and continuation flow.\n\nHandoff and requirements coverage tests passed (5). Ruff format, lint and git diff --check passed. The docs link verifier reported ok=true for 14 files and 69 links. The percent-escaped links noted by review already passed on the integrated base, so no checker change was needed. No acceptance deviation.",
+ "outputs": {
+  "summary": "Documented momotron selftest and the pinned scratch-home install test as the release check. The handoff names their POSIX, uv, PIM, npx, Git history and network or cache requirements. It records the checkout measurements of about 9 seconds for EDN and 31 seconds for Ladybug, links the retained historical release-verify.py, and explains that the binding capability check and pim shim supersede the earlier CLI and binding digest comparison. Added the command to the PIM upgrade guide, both README sections and the skill instructions. The runtime verb table documents the options, receipt fields and continuation flow.\n\nHandoff and requirements coverage tests passed (5). Ruff format, lint and git diff --check passed. The docs link verifier reported ok=true for 14 files and 69 links. The percent-escaped links noted by review already passed on the integrated base, so no checker change was needed. No acceptance deviation.",
+  "artifacts": [
+   "docs/graph-runtime.md",
+   "docs/handoff.md",
+   "docs/pim-backend.md",
+   "README.md",
+   "skills/momotron/SKILL.md"
+  ]
+ }
+}

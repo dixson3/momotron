@@ -1,0 +1,101 @@
+{
+ "reviews": [
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "install",
+     "text": "`momotron run` cannot complete from a wheel install, so selftest from the installed CLI cannot pass. graph_execute.py:1271 sets ENTRY = <parent of momotron_lib>/momotron.py and controller_packet (line 1313) puts it in every controller verb; the wheel has no momotron.py (pyproject.toml:34-41; `unzip -l` of a wheel built from 70fefd1 lists none). Reproduced: `uv tool install` under a scratch HOME, init, new, plan start, accepting doubles, `run` with the fake worker exits 12 in-progress; the controller's first `step` exits 2, \"can't open file .../site-packages/momotron.py\". The same sequence from scripts/momotron.py completes. Minimum fix: add to `verb` an acceptance item that controller verb argv resolves in a wheel install (for example `python -m momotron_lib.cli`), with a test."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verb",
+     "text": "Selecting a backend discards the caller's binding. The only backend selector is config `pim.store`, and config.py:182 replaces whole top-level keys, so a scratch project config `{\"pim\": {\"store\": \"ladybug\"}}` hides a user-level `pim.site`. Reproduced: user config with pim.site plus that project config; `momotron config` reports pim = {\"store\": \"ladybug\"}, source project. The default-suite tests (EDN only) would not show it. State that the verb writes the caller's resolved pim.site or pim.checkout into the scratch project's `pim` object, and test Ladybug with a binding named only in user config."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "install",
+     "text": "The documented CLI install does not load the binding. README.md:9 gives `uv tool install --from /path/to/momotron momotron`; installed that way under a scratch HOME, `momotron graph binding` exits 2 with pim-unavailable, \"No module named 'pydantic'\". release-verify.py added `--with pydantic>=2,<3`. The acceptance does not fix the command, so the slow test can pass with an extra flag while the README command stays broken. Require the test to use the exact documented command and have `docs` correct README."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verb",
+     "text": "The description says the wheel ships skills/momotron/. It ships six named subdirectories (pyproject.toml:34-41 only-include, 43-49 sources). A new skills/momotron/selftest/ is absent from the wheel until both lists gain it, and the acceptance names only the skill-install file list. Add the pyproject change and a wheel-content assertion beside the one in test_source_and_wheel_ship_only_graph_runtime."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verb",
+     "text": "The binding-failure test covers a missing binding, not an unsupported one. With pim.site naming an empty directory, `graph binding` exits 2 with error pim-unavailable and no `supported` or `problems` keys (reproduced). The path that replaces issue #21's acceptance (fail when CLI and binding differ), `supported: false` with problems, has no test. Add one with a stub binding that fails the capability gate, and state how an error envelope from `graph binding` is reported."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verb",
+     "text": "\"Uses the caller's configuration for the binding\" leaves the rest of the caller's state undefined. User-level process overrides, acpx.agent and pim.store also apply to the scratch run. MOMOTRON_PIM_SITE and MOMOTRON_PIM_CHECKOUT select the binding (pim_backend.py:93-98) and must be inherited, while MOMOTRON_EXEC_CRASH and the shipped worker's knobs (FAKE_GRAPH_FAIL, FAKE_CONTROLLER_CRASH, FAKE_CONTROLLER_PAUSE; fake_acpx_graph.py:72-73, 195) change the outcome. release-verify.py dropped every MOMOTRON_ variable. State which variables and config keys the subprocesses inherit."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "install",
+     "text": "--continue-from adds a run per selected backend and assumes REV can start each. 108364d, the revision release-verify.py used, has no pim.store option (`git show 108364d:skills/momotron/schemas/config.schema.json | grep -c '\"store\"'` prints 0), so with the default `all` its EDN run cannot be started. The same holds when REV's capability gate refuses the caller's binding. State the outcome for a backend REV cannot start: a named failed check or a named skipped check."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verb",
+     "text": "The checks \"no absolute paths and no findings\" read publish keys that plans relative-paths (`absolute_paths`) and secret-scan (`findings`) are to add; neither exists in this checkout, and the order \"implemented last\" is stated only in prose. A check written as an empty-or-absent test passes without those plans. Require each key to be present and empty, so the self-test fails when run on code that lacks them."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verb",
+     "text": "\"The doubles ship under skills/momotron/selftest/ and the tests use them from there\" is unbounded. The suite's review doubles are in-process functions over a Planner with test-specific logic (tests/test_graph_planning.py:41-111: reviewer, red_team, accepting, AGENTS, drive), used by three other test files. The self-test needs only a loop that writes an accept result to packet.result_path through plan-next and plan-submit. Limit the move to the worker file and that loop."
+    }
+   ],
+   "role": "red-team",
+   "verdict": "revise"
+  },
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "install",
+     "text": "The acceptance requires selftest to pass from the uv-tool-installed CLI, but `momotron run` cannot complete from a wheel. graph_execute.py:1271 sets ENTRY to <parent of momotron_lib>/momotron.py and controller_packet (line 1313) puts it in every controller verb argv; pyproject.toml:34-41 ships no momotron.py. Reproduce: `uv build --wheel`, then `uv run --no-project --with <wheel> python -c 'from momotron_lib import graph_execute as X; print(X.ENTRY, X.ENTRY.is_file())'` prints site-packages/momotron.py and False. No earlier plan changes this. Minimum fix: add to `verb` an acceptance item that controller verb argv is runnable when no entry script exists (for example `python -m momotron_lib.cli`), with a test from a built wheel, and define 'same entry script' for the console script."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verb",
+     "text": "skills/momotron/selftest/ is not shipped in the wheel as the plan assumes. pyproject.toml:34-41 lists the `only-include` directories one by one and lines 43-49 map each to momotron_lib/_skill/. Add the new directory to both and extend test_source_and_wheel_ship_only_graph_runtime to assert the shipped worker file. The CLI install also needs pydantic for the binding (`dependencies = []`; release-verify.py used `uv tool install --with 'pydantic>=2,<3'`), which the install step does not state."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verb",
+     "text": "The binding test and the criterion describe different failures. With pim.site at an empty directory, `graph binding` exits 2 with error pim-unavailable and no `problems` list (verbs_graph.py:151 loads the binding before binding_report; reproduced with the checkout's entry script). `supported: false` with problems arises only for a loadable binding that fails the capability gate, which no listed test covers. State that an error envelope from graph binding also fails the binding check, with the error as detail, and add a stubbed-binding test for the unsupported case. MOMOTRON_PIM_SITE overrides config pim.site (pim_backend.py:98), so the test must clear it."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "install",
+     "text": "--continue-from leaves two cases undefined. (1) A run started by an earlier revision records absolute paths in inputs/manifest.json (binding_file, processes.<pid>.source; see the edn-run-stores archive), so after relative-paths its publish can report absolute_paths, for example when the binding lies under HOME. Say that the 'no absolute paths and no findings' check applies to fresh runs only. (2) The backend of a new run is chosen by config pim.store, which exists from commit 7234246; an older REV such as 108364d can start only Ladybug runs. Say whether the EDN continue run is then skipped or failed."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "plan",
+     "text": "Documentation work is split so that an earlier criterion can fail. `verb` requires the run time to be recorded in the guide and `install` requires the full suite to pass, while docs/requirements-matrix.md is updated only in `docs`. tests/test_coverage.py asserts `rows == dict(modules)`, so it fails as soon as a new test module carries a req marker without a matrix row. Update the matrix in the issue that adds the tests, or state that new tests go into modules the matrix already maps."
+    }
+   ],
+   "role": "review",
+   "verdict": "revise"
+  }
+ ],
+ "round": "5534eb6ea4ebbe2c29769437223089fc99dfb8e652c751206d0ba3436b81aeb3"
+}
