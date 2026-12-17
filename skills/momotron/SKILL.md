@@ -10,6 +10,7 @@ Run the CLI shipped with this skill. Resolve it relative to this file, never the
 MOMO="uv run <this-skill-dir>/scripts/momotron.py"
 $MOMO version
 $MOMO graph binding
+$MOMO selftest
 ```
 
 The CLI returns JSON envelopes. Use `result` and exit status to determine the next action. Graph execution requires PIM revision `b1ad0f6` or later with `pim-plan-contract` v3 and the capabilities and binding features listed by `graph binding`. Report `pim-capabilities-unsupported` with the reported version, capability differences and missing features.

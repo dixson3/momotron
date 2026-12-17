@@ -30,7 +30,7 @@ Set `MOMOTRON_STORE_BUSY_BUDGET_MS` to change Momotron's EDN lock wait budget. M
 
 ## Upgrading PIM
 
-After updating `pim.site`, run `momotron graph binding` to confirm that Momotron selected the new binding before continuing existing runs.
+After changing the binding, run `momotron selftest` before continuing existing runs. Its report names the binding's source revision and shows the results for fresh EDN and Ladybug stores. See the [release check](handoff.md#release-check).
 
 A PIM release that changes the Ladybug store schema version refuses Ladybug stores created by earlier releases. Run `momotron graph rebuild <plan>` for each Ladybug run to be continued. See [stores after a PIM upgrade](graph-runtime.md#stores-after-a-pim-upgrade). EDN run stores have no native graph to rebuild.
 

@@ -200,9 +200,12 @@ Momotron discards the session before a write, subprocess, worker call, acpx prom
 | `momotron graph rerun <plan> [--run ID] [--revision source\|current\|DIGEST]` | explicit rerun: a fresh run id and store |
 | `momotron graph rebuild <plan> [--run ID]` | Ladybug runs only: rebuild the run store's native graph from its journal, after a PIM store schema change |
 | `momotron graph show <plan>` | revisions and runs, offline |
-| `momotron graph binding` | the binding in use, its contract, manifest digest, source revision, whether it is supported and which run store backends it supports (`stores`) |
+| `momotron graph binding` | the binding in use, its contract, manifest digest, source revision, supported backends (`stores`) and any backend-specific compatibility problems (`store_problems`) |
+| `momotron selftest [--backend edn\|ladybug\|all] [--keep] [--continue-from REV --checkout DIR]` | exercise the installed entry point with the selected binding, using both backends by default. Report `ok` or `failed`, individual checks, Momotron version, installed skill root, binding revision and elapsed times. |
 
 `<plan>` is a plan name or a plan directory path.
+
+The self-test runs in a temporary directory with a fake controller and worker. Use `--keep` to retain its files and include the scratch path in the report. With `--continue-from REV --checkout DIR`, the earlier revision creates one additional run on its original default backend. The current release resumes the run, validates the plan, executes it, publishes the run record and verifies the archive. See the [release check](handoff.md#release-check).
 
 ## Start
 
