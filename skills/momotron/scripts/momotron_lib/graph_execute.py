@@ -359,7 +359,7 @@ class Driver:
                     self._step(pr, row, attempt, p, extra, agent_actor)
                 steps += 1
                 continue
-            acts = d.actionable(pr)
+            acts = show["actionable"]
             if not acts:
                 break
             self._step(pr, acts[0], None, p, extra, agent_actor)
