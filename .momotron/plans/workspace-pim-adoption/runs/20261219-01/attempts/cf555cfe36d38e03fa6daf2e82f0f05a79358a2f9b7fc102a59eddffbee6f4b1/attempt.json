@@ -1,0 +1,55 @@
+{
+ "artifacts": {
+  "docs/pim-backend.md": "2f03c95a90f5ec69534fdf5b14e36ba20102fa6f44ed31e4b512cf35ed9d89a9",
+  "docs/requirements-matrix.md": "888a1062d9ac249a5dfdecba74c7b69fe33dfd9ad205486ddb49e0329cc6f0de",
+  "skills/momotron/scripts/momotron_lib/pim_backend.py": "6c30b1c57f84efc9db71a30be82383d6ae7f9e12eb27c0adcdf47f9549ab4e40",
+  "skills/momotron/scripts/momotron_lib/verbs_pim.py": "f07a4ce4e2950a92f0e26949fd162ee470c1292214cad923478e8c9b839226a9",
+  "tests/test_pim_replay_formats.py": "5774e0c2f38ca2a28e2e43c49427da48b70ebd74c155960bd98b0bdde4e0722f",
+  "tests/test_pim_shared_workspace.py": "b6af52ab374151df2dd9558a17acdf161c424291dcdaded1eb87898f6dd795e6"
+ },
+ "attempt": "cf555cfe36d38e03fa6daf2e82f0f05a79358a2f9b7fc102a59eddffbee6f4b1",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "skills/momotron/scripts/momotron_lib/pim_backend.py",
+    "skills/momotron/scripts/momotron_lib/verbs_pim.py",
+    "tests/test_pim_shared_workspace.py",
+    "tests/test_pim_replay_formats.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "aea43414cd0ba1b0a702781626230d9be3f8a86bbf0d938c35ebc7aba1ef1efb",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "6779fe2f912373d8400ee249bca89c3008bf727e1cc8730bef731b97083528c1",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/scripts/momotron_lib/pim_backend.py",
+    "skills/momotron/scripts/momotron_lib/verbs_pim.py",
+    "docs/pim-backend.md",
+    "docs/requirements-matrix.md",
+    "tests/test_pim_shared_workspace.py",
+    "tests/test_pim_replay_formats.py"
+   ],
+   "summary": "Implemented the opt-in momotron-pim-workspace/2 format (--shared-store) with one native EDN store, mounted plan and process namespaces, persistent owner IDs, a stable process hook and owner generation. The shared Momotron writer lock serializes frontier checks, takeover, authoritative assignee/status rechecks, and Pim.invoke. Native binding lookup reconstructs invocation provenance, validates the bound definition and namespace, and detects orphans. Identical definitions reuse their mount; distinct definitions in a shared namespace retain distinct mount identities. Version 1 separate documents and frozen workspaces remain supported; version 2 freeze is explicitly unsupported. Evidence against the sibling native binding: test_pim_shared_workspace.py checks concurrent starts, a lost native invocation acknowledgement followed by restart and end-to-end completion, distinct step owners, same-namespace mounts, deliberate orphan detection, legacy invocation-property rejection, stale claimant after takeover, CLI opt-in and store identity. The worker's focused run passed nine #36 tests plus the legacy freeze regression (10 passed on ext4). The parent subsequently verified test_independent_processes_racing_shared_child_creation in test_pim_replay_formats.py, 35 backend/shared/cross-format tests and 61 targeted tests. These persisted-store tests verify exactly one child and binding for a logical invocation, zero unintended orphan or abandoned runs, and distinct child IDs for different owners. Ruff formatting and git diff --check passed. The integrated implementation is present at a2cb15d."
+  },
+  "status": "succeeded",
+  "summary": "Implemented and verified #36. Version 2 workspaces atomically ensure one native PIM child per plan-task owner and preserve legacy workspace execution and freeze support."
+ }
+}

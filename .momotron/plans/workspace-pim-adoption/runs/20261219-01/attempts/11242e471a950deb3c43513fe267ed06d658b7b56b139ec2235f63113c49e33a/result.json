@@ -1,0 +1,12 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/pim_backend.py",
+   "tests/test_pim_submit_contract.py",
+   "docs/pim-backend.md"
+  ],
+  "summary": "Controller-owned .settlements storage uses stable verified PIM attempt IDs and advisory locks. Ownership and native attempt existence are checked before creating lock or receipt files. Receipts bind normalized worker input, full run/occurrence/attempt IDs, claimant, exact native settlement and original checks. Linked or malformed authoritative files fail closed with MomoError; worker-editable attempt files cannot supply settlement authority. V1 final settlement and takeover reassignment synchronize on a stable plan-node step lock, with acceptance checks outside that lock. Shared stores use the shared-frontier adapter. Tests cover lost acknowledgement after success, retry and exhaustion; identical acknowledgements and unchanged native frontier; rejection of stale expected frontier; simultaneous identical/conflicting results including identical failure reasons; pre-commit interruption and replay; takeover; wrong claimant/native identity; superseded attempts and legacy attempts; linked or malformed storage; forged attempt handoffs; and deterministic competing takeover before settlement or during checks in document and frozen modes. Native binding required: TMPDIR=/var/tmp/momo-303436.fgoxYR0m MOMOTRON_PIM_REQUIRE=1 uv run pytest -q tests/test_pim_submit_contract.py tests/test_pim_replay_formats.py tests/test_pim_coordination.py \u2014 94 passed in 32.30s. Ruff check, format check and git diff --check passed. No commit or graph submission performed."
+ },
+ "status": "succeeded",
+ "summary": "Implemented and hardened #34 process occurrence submission recovery, including v1 settlement/takeover fencing and native replay for document, frozen Ladybug, and shared EDN workspaces."
+}

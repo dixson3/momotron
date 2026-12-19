@@ -1,0 +1,18 @@
+{
+ "attempt": "20230f482be07a6fbae7d73b87010e083bc924a7fcff2b8267961f6e3dc763e2",
+ "element": "plan-validation#round/red-team",
+ "kind": "complete",
+ "occurrence": "fad01522a6cdf85dbf937df31ec8c94c054ecf384d9e8123abba36bc6715e850",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "65ceb83d0a7ebf8188795867f1ec23cde9546373191868f5d6d1d0bc74f1fc4b",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [],
+   "verdict": "accept"
+  },
+  "status": "succeeded",
+  "summary": "Revision 2 resolves all four prior blocking findings. No remaining blocking faults identified."
+ }
+}

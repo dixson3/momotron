@@ -1,0 +1,15 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/pim_backend.py",
+   "skills/momotron/scripts/momotron_lib/verbs_pim.py",
+   "docs/pim-backend.md",
+   "docs/requirements-matrix.md",
+   "tests/test_pim_shared_workspace.py",
+   "tests/test_pim_replay_formats.py"
+  ],
+  "summary": "Implemented the opt-in momotron-pim-workspace/2 format (--shared-store) with one native EDN store, mounted plan and process namespaces, persistent owner IDs, a stable process hook and owner generation. The shared Momotron writer lock serializes frontier checks, takeover, authoritative assignee/status rechecks, and Pim.invoke. Native binding lookup reconstructs invocation provenance, validates the bound definition and namespace, and detects orphans. Identical definitions reuse their mount; distinct definitions in a shared namespace retain distinct mount identities. Version 1 separate documents and frozen workspaces remain supported; version 2 freeze is explicitly unsupported. Evidence against the sibling native binding: test_pim_shared_workspace.py checks concurrent starts, a lost native invocation acknowledgement followed by restart and end-to-end completion, distinct step owners, same-namespace mounts, deliberate orphan detection, legacy invocation-property rejection, stale claimant after takeover, CLI opt-in and store identity. The worker's focused run passed nine #36 tests plus the legacy freeze regression (10 passed on ext4). The parent subsequently verified test_independent_processes_racing_shared_child_creation in test_pim_replay_formats.py, 35 backend/shared/cross-format tests and 61 targeted tests. These persisted-store tests verify exactly one child and binding for a logical invocation, zero unintended orphan or abandoned runs, and distinct child IDs for different owners. Ruff formatting and git diff --check passed. The integrated implementation is present at a2cb15d."
+ },
+ "status": "succeeded",
+ "summary": "Implemented and verified #36. Version 2 workspaces atomically ensure one native PIM child per plan-task owner and preserve legacy workspace execution and freeze support."
+}

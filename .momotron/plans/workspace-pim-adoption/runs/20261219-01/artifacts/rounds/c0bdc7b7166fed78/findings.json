@@ -1,0 +1,22 @@
+{
+ "reviews": [
+  {
+   "findings": [],
+   "role": "red-team",
+   "verdict": "accept"
+  },
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "replay",
+     "text": "Revision 2 requires replay acceptance tests against the shared-store workspace introduced by the shared issue. The dependency graph permits replay to execute before shared is complete. Add a dependency from replay to shared, or move the shared-store replay acceptance tests into verify, which already depends on both issues."
+    }
+   ],
+   "role": "review",
+   "verdict": "revise"
+  }
+ ],
+ "round": "c0bdc7b7166fed78c7c1108b2e899f07f32eb3d7137636cd989b3dcee2164836"
+}

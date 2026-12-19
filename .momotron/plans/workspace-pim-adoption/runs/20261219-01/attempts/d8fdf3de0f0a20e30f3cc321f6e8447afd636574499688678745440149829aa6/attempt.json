@@ -1,0 +1,17 @@
+{
+ "attempt": "d8fdf3de0f0a20e30f3cc321f6e8447afd636574499688678745440149829aa6",
+ "element": "plan-validation#round/review",
+ "kind": "complete",
+ "occurrence": "81939b7bed8b1a0dffec61d511492ccff22f2273ebbc1206d8f69041717066ae",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "2abf5b0703b52cb6fad7b8e53183194d2a0a5de88e453b37d22398b391b83611",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [],
+   "verdict": "accept"
+  },
+  "status": "succeeded"
+ }
+}

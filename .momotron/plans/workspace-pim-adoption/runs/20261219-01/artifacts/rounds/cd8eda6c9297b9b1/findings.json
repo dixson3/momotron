@@ -1,0 +1,59 @@
+{
+ "reviews": [
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "replay",
+     "text": "Require an immutable settlement record and atomic arbitration between concurrent submissions for the same attempt. PIM's failure digest covers the failure reason, so different worker results can produce identical native settlement payloads. Concurrent submissions must neither overwrite the authorized input nor replay a different worker result. Test identical concurrent submissions and conflicting concurrent submissions, including failures with identical reasons, and verify that the original decision and check results are recovered."
+    },
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "shared",
+     "text": "The concurrent-start criterion permits the existing defective implementation to pass because both callers already adopt the winning child while an additional run is recorded as abandoned. Require exactly one persisted child and invocation binding per logical owner, hook and generation, with no orphaned or abandoned runs after concurrent starts or lost acknowledgements. Also verify that distinct parent steps invoking the same process receive distinct children."
+    },
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "shared",
+     "text": "PIM's atomic invocation operation validates owner kind and generation but does not validate Momotron's current assignee. A claimant can read ownership, lose it through takeover, and subsequently invoke the process. The plan needs a coordination mechanism preserving claimant authorization across invocation and a test that deliberately races takeover against child creation."
+    },
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "replay",
+     "text": "Issue #34 explicitly requires replay through the existing document API. The combined plan allows native integration tests to exercise only the new shared-store path, while legacy acceptance merely requires reopening and progressing. Require successful and failed settlement replay through both existing document and frozen workspace formats as well as the shared-store format. Define behavior for legacy settled attempts that predate the durable settlement record, whose original check results may be unavailable."
+    }
+   ],
+   "role": "red-team",
+   "verdict": "revise"
+  },
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "replay",
+     "text": "Make the expected rejection of changed settlements, superseded attempts and unauthorized claimants explicit in the integration assertions."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "shared",
+     "text": "Verify that distinct invocation identities produce distinct child runs and that interrupted atomic operations leave no orphaned children or partial links."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verify",
+     "text": "Exercise settlement replay against both legacy and shared-store workspaces during combined integration testing."
+    }
+   ],
+   "role": "review",
+   "verdict": "accept"
+  }
+ ],
+ "round": "cd8eda6c9297b9b1decb7c1c054427bf3d9deb6afb081fec8fb3fd13f3731ba1"
+}

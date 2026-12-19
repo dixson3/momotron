@@ -1,0 +1,15 @@
+{
+ "reviews": [
+  {
+   "findings": [],
+   "role": "red-team",
+   "verdict": "accept"
+  },
+  {
+   "findings": [],
+   "role": "review",
+   "verdict": "accept"
+  }
+ ],
+ "round": "ee0dd68e132a12d82193495244cef874a6c6d658769d61c5a74bb2bc9ca73439"
+}

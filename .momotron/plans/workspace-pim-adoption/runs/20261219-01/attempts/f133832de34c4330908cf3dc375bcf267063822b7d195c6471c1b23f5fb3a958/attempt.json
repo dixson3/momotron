@@ -1,0 +1,36 @@
+{
+ "attempt": "f133832de34c4330908cf3dc375bcf267063822b7d195c6471c1b23f5fb3a958",
+ "element": "plan-validation#round/review",
+ "kind": "complete",
+ "occurrence": "32ff9d0d08736de9002e039b5a48ce16f89668754e777ff6e5a76641f24eaf5c",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "c120f285f2562b64482c6af69a2f8f020974a3aafdf2967b7fe96cf7d262269a",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "replay",
+     "text": "Make the expected rejection of changed settlements, superseded attempts and unauthorized claimants explicit in the integration assertions."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "shared",
+     "text": "Verify that distinct invocation identities produce distinct child runs and that interrupted atomic operations leave no orphaned children or partial links."
+    },
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "verify",
+     "text": "Exercise settlement replay against both legacy and shared-store workspaces during combined integration testing."
+    }
+   ],
+   "verdict": "accept"
+  },
+  "status": "succeeded"
+ }
+}

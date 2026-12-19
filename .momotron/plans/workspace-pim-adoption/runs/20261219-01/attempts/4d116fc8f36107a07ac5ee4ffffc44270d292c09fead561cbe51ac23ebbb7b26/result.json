@@ -1,0 +1,11 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "tests/test_graph_execute.py"
+  ],
+  "summary": "Ran MOMOTRON_PIM_REQUIRE=1 MOMOTRON_PIM_SITE={{momotron:home}}/workspace/dixson3/pim/target/pim-py/site uv run pytest -q tests/test_graph_execute.py -k 'driver_uses_show_actionable or runs_to_completion_without_routine_approvals or controller_restart_resumes_with_the_same_attempts'. Exit code 0; 3 passed, 25 deselected in 12.22s. Passed tests: test_driver_uses_show_actionable_and_recovers_running_first, test_runs_to_completion_without_routine_approvals, test_a_controller_restart_resumes_with_the_same_attempts. git diff --check passed."
+ },
+ "status": "succeeded",
+ "summary": "Implemented #30: Driver.drive reuses show[\"actionable\"] for the no-running branch. The regression test checks recovery of the latest running attempt before ready work, ready-row ordering, termination at an empty frontier, four show calls for the four snapshots, and zero separate actionable calls. Focused tests passed: 3 passed, 25 deselected in 12.22s. git diff --check passed."
+}
