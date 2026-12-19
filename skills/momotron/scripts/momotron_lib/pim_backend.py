@@ -867,19 +867,13 @@ class Workspace:
         pim = binding()
         try:
             store = pim.Pim(f"edn:{tmp / SHARED_STORE}", None, cwd=str(tmp), actor=ACTOR, create=True)
-            mounts: dict[str, dict] = {}
-            for mount, entry, definition in [
-                ("plan", meta["plan"], "plan.edn"),
-                *(
-                    (f"process-{i}", entry, f"{entry['dir']}/process.edn")
-                    for i, entry in enumerate(meta["processes"].values())
-                ),
+            for entry, args in [
+                (meta["plan"], {"file": "plan.edn", "as": "plan"}),
+                *((entry, {"file": f"{entry['dir']}/process.edn"}) for entry in meta["processes"].values()),
             ]:
-                semantic = entry.get("semantic_sha256", meta["plan_semantic_sha256"])
-                mounted = mounts.get(semantic)
-                if mounted is None:
-                    mounted = store.graph_mount({"file": definition, "as": mount})
-                    mounts[semantic] = mounted
+                # With no requested name, PIM reuses an existing mount by its
+                # resolved digest, including equivalent pinned/unpinned apps.
+                mounted = store.graph_mount(args)
                 instance = tmp / entry.pop("instance")
                 instance.unlink()
                 instance.with_name(instance.name + ".lock").unlink(missing_ok=True)
@@ -1544,14 +1538,13 @@ class Workspace:
         self, step: str, step_props: dict, inv: dict, element: str, n: int
     ) -> tuple[R.Node, str, Path]:
         """The Momotron node, attempt id and canonical attempt directory of a process occurrence,
-        from PIM-owned state only: the step's recorded invocation and params, the process
-        element's props and the process parameters. Read-only."""
+        from PIM-owned state only: the invocation's pinned inputs (or the v1 step params),
+        the process element's props and parameter declarations. Read-only."""
         pid = inv["process"]
         el = self._process_doc(pid, "show", element)["node"]["props"]
         proc_props = self._process_doc(pid, "show", inv["process_alias"])["node"]["props"]
-        params = check_params(
-            proc_props.get("parameters") or {}, step_props.get("params") or {}, f"{step}.params"
-        )
+        given = inv["binding"]["params"] if self.shared else step_props.get("params") or {}
+        params = check_params(proc_props.get("parameters") or {}, given, f"{step}.params")
         local = element.split("/", 1)[1]
         nid = f"{step}/{local}"
         return _node(nid, el, process=pid, params=params), f"{nid}#{n}", self._attempt_path(step, local, n)
@@ -2396,6 +2389,37 @@ class Workspace:
 
     # -- status -----------------------------------------------------------------------------
 
+    def _shared_orphans(self, linked: set[str]) -> list[dict]:
+        """Scan the mounted process namespaces, regardless of the selected process aliases."""
+        namespaces: dict[str, dict] = {}
+        process_ids: dict[tuple[str, str], str] = {}
+        for pid, entry in self.meta["processes"].items():
+            namespace = entry["namespace"]
+            namespaces.setdefault(namespace, entry)
+            key = f"{entry['mount']}#{entry['alias']}"
+            process_ids.setdefault((namespace, key), pid)
+
+        orphans = []
+        pim = binding()
+        with self._shared_lock():
+            try:
+                for namespace, entry in namespaces.items():
+                    nodes = self._shared_handle(entry).node_list(kind="process-run")["nodes"]
+                    for node in nodes:
+                        if node["id"] in linked:
+                            continue
+                        key = node["props"]["process"]
+                        orphans.append(
+                            {
+                                "process": process_ids.get((namespace, key), key),
+                                "run": node["id"],
+                                "status": node["effective_status"],
+                            }
+                        )
+            except pim.PimError as e:
+                raise pim_error(e, "orphan-runs") from None
+        return orphans
+
     def status(self) -> dict:
         steps = []
         linked: dict[str, set[str]] = {pid: set() for pid in self.meta["processes"]}
@@ -2422,18 +2446,14 @@ class Workspace:
             elif props.get("momotron_attempts"):
                 row["attempts"] = [a.get("state") for a in props["momotron_attempts"]]
             steps.append(row)
-        orphans = []
         if self.shared:
-            # One native mount may be used by several configured process IDs.
-            shared_linked = set().union(*linked.values())
-            for pid in linked:
-                linked[pid] = shared_linked
-        for pid in self.meta["processes"]:
-            for m in self._process_doc(pid, "show")["nodes"]:
-                if m["kind"] == "process-run" and m["id"] not in linked[pid]:
-                    orphans.append({"process": pid, "run": m["id"], "status": m["status"]})
-                    if self.shared:
-                        linked[pid].add(m["id"])
+            orphans = self._shared_orphans(set().union(*linked.values()))
+        else:
+            orphans = []
+            for pid in self.meta["processes"]:
+                for m in self._process_doc(pid, "show")["nodes"]:
+                    if m["kind"] == "process-run" and m["id"] not in linked[pid]:
+                        orphans.append({"process": pid, "run": m["id"], "status": m["status"]})
         return {
             "result": "ok",
             "plan_id": self.meta["plan_id"],

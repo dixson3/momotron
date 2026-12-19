@@ -1,6 +1,7 @@
 """Native shared-store workspace invocation and recovery contract (#36)."""
 
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from shutil import copytree
 from threading import Barrier
 
@@ -147,6 +148,123 @@ def test_shared_namespace_mounts_are_filtered(pim_binding, tmp_path, same_defini
         ws._plan_write("set", "research", ws.plan_snapshot()[0], by="alice", set_str=["process=other"])
         with pytest.raises(MomoError, match="does not match workspace definition"):
             ws.plan_node("research")
+
+
+def test_equivalent_pinned_and_unpinned_processes_share_native_mount(pim_binding, tmp_path):
+    plan = tmp_path / "plan.edn"
+    plan.write_text(
+        PLAN_EDN.read_text().replace(
+            "    (issue decide",
+            '    (issue research2 {:title "Second research" :process "other" '
+            ':params {:question "Different question" :min_sources 3}})\n\n    (issue decide',
+        )
+    )
+    other = tmp_path / "other"
+    copytree(RESEARCH, other)
+    definition = other / "process.edn"
+    # Obtain the resolved app hash from this native binding, not a particular PIM checkout.
+    instance = tmp_path / "native.inst.edn"
+    PB.doc("instantiate", RESEARCH / "process.edn", instance)
+    app_hash = PB.doc("show", instance, "research")["node"]["props"]["app_hash"]
+    definition.write_text(
+        definition.read_text().replace("{:app process}", f'{{:app process :app_hash "{app_hash}"}}')
+    )
+    assert (
+        PB.validate(definition)["semantic_sha256"] != PB.validate(RESEARCH / "process.edn")["semantic_sha256"]
+    )
+
+    ws = PB.Workspace.create(
+        plan, tmp_path / "ws", process_dirs={"research": RESEARCH, "other": other}, shared=True
+    )
+    first, second = (ws.meta["processes"][pid] for pid in ("research", "other"))
+    assert (first["mount"], first["mount_sha256"], first["nodes"]) == (
+        second["mount"],
+        second["mount_sha256"],
+        second["nodes"],
+    )
+    mounts = ws._shared_handle(first).graph_mounts({"in": first["namespace"]})["mounts"]
+    assert len(mounts) == 1 and mounts[0]["sha256"] == first["mount_sha256"]
+    one = ws._start_run("research", claim(ws, "research"), "alice")
+    two = ws._start_run("research2", claim(ws, "research2"), "alice")
+    assert one is not None and two is not None and one["run"] != two["run"]
+    assert one["binding"]["definition"] == two["binding"]["definition"]
+    assert ws.status()["orphan_runs"] == []
+
+
+def test_shared_status_scans_unselected_processes_across_aliases(pim_binding, tmp_path):
+    plan = tmp_path / "plan.edn"
+    plan.write_text(
+        PLAN_EDN.read_text().replace(
+            "    (issue decide",
+            '    (issue audit-step {:title "Audit" :process "audit"})\n\n    (issue decide',
+        )
+    )
+    process_dir = tmp_path / "multiple"
+    copytree(RESEARCH, process_dir)
+    definition = process_dir / "process.edn"
+    text = definition.read_text().rstrip().removesuffix("))")
+    for alias in ("audit", "unselected"):
+        text += (
+            f'\n    (process {alias} {{:title "{alias}"}}'
+            "\n      (start start) (end end) (sequence-flow f start end))"
+        )
+    definition.write_text(text + "))\n")
+    ws = PB.Workspace.create(
+        plan, tmp_path / "ws", process_dirs={"research": process_dir, "audit": process_dir}, shared=True
+    )
+    entry = ws.meta["processes"]["research"]
+    assert entry["mount"] == ws.meta["processes"]["audit"]["mount"]
+    child = ws._start_run("research", claim(ws, "research"), "alice")
+    assert child is not None
+    handle = ws._shared_handle(entry)
+    audit = handle.run("run", {"op": "start", "target": entry["nodes"]["audit"]})["run"]
+    unselected = handle.run("run", {"op": "start", "target": entry["nodes"]["unselected"]})["run"]
+    rows = PB.Workspace(ws.path).status()["orphan_runs"]
+    assert len(rows) == 2
+    assert {row["run"]: row["process"] for row in rows} == {
+        audit: "audit",
+        unselected: f"{entry['mount']}#unselected",
+    }
+
+
+def test_shared_execution_and_checks_use_binding_pinned_params(pim_binding, tmp_path):
+    ws = shared_workspace(tmp_path)
+    worker = Worker()
+    for _ in range(10):
+        held = ws.next_work("alice")
+        if held["node"] == "research/package":
+            break
+        assert ws.submit(held["attempt"], worker(held["packet"]), "alice")["decision"] == "accept"
+    else:
+        pytest.fail("never reached package")
+    invocation = ws.provenance()[0]["invocation"]
+    pinned = invocation["binding"]["params"]
+    assert pinned["min_sources"] == 3
+    ws._plan_write(
+        "set",
+        "research",
+        ws.plan_snapshot()[0],
+        by="alice",
+        set=['params={"question":"Changed question","min_sources":1}'],
+    )
+    with pytest.raises(MomoError, match="invocation_drift"):
+        ws._start_run("research", ws.plan_node("research")["props"], "alice")
+    reopened = PB.Workspace(ws.path)
+    resumed = reopened.next_work("alice")
+    assert resumed["resumed"] and resumed["attempt"] == held["attempt"]
+    assert resumed["packet"]["pim_attempt"] == held["packet"]["pim_attempt"]
+    assert resumed["packet"]["node"]["params"] == pinned
+    report = Path(resumed["packet"]["artifact_dir"]) / "report.md"
+    report.write_text("Answer [1].\n\n## Sources\n- [1] a\n")
+    result = {"status": "succeeded", "outputs": {"report": "report.md"}, "artifacts": ["report.md"]}
+    settled = reopened.submit(resumed["attempt"], result, "alice")
+    assert settled["decision"] == "retry"
+    assert not settled["checks"][0]["passed"]
+    assert "need 3" in settled["checks"][0]["output"]
+    replay = PB.Workspace(ws.path).submit(resumed["attempt"], result, "alice")
+    assert replay["pim"]["replayed"] and replay["checks"] == settled["checks"]
+    assert reopened.provenance()[0]["invocation"] == invocation
+    assert reopened.status()["orphan_runs"] == []
 
 
 def test_shared_status_detects_native_orphan_and_ignores_legacy_invocation(pim_binding, tmp_path):
