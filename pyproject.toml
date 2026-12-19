@@ -27,7 +27,7 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.sdist]
-include = ["/LICENSE", "/README.md", "/pyproject.toml", "/skills/momotron"]
+include = ["/LICENSE", "/README.md", "/pyproject.toml", "/skills/momotron", "/skills/momorun"]
 exclude = ["/skills/momotron/references"]
 
 [tool.hatch.build.targets.wheel]
