@@ -4,11 +4,13 @@ backend (edn-native-pim P7, correction 1). Interleavings follow the reviewer's r
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
+from threading import Event, Thread
 
 import pytest
 from conftest import SKILL
@@ -591,30 +593,57 @@ def test_claimed_gateway_is_completed_on_resume_not_handed_out(pim_binding, tmp_
     assert (gw["status"], gw["selection"]) == ("succeeded", "accept")
 
 
-def test_losing_process_takeover_spends_no_budget(pim_binding, tmp_path):
-    """race3.py (g): carol's takeover lands between bob's reassignment and his run-fail. The
-    plan write decides the winner first, so carol is refused before failing any PIM attempt."""
+def test_losing_process_takeover_spends_no_budget(pim_binding, tmp_path, monkeypatch):
+    """Carol competes while Bob's reassignment has committed but its run-fail has not."""
     ws = PB.Workspace.create(PLAN_EDN, tmp_path / "ws", process_dirs={"research": RESEARCH})
     ws.next_work("alice")
-    bob = PB.Workspace(tmp_path / "ws")
-    real_fail = PB.doc
-    carol_result = {}
+    bob, carol = PB.Workspace(ws.path), PB.Workspace(ws.path)
+    reassigned, contested, release = Event(), Event(), Event()
+    real_commit = bob._commit_takeover
+    real_step_lock = carol._step_settlement_lock
+    replies = {}
 
-    def interleave(op, *a, **k):
-        if op == "run-fail" and not carol_result:
-            try:
-                PB.Workspace(tmp_path / "ws").takeover("research", "alice", "carol")
-                carol_result["out"] = "ok"
-            except MomoError as e:
-                carol_result["out"] = e.code
-        return real_fail(op, *a, **k)
+    def hold_reassignment(*args):
+        result = real_commit(*args)
+        reassigned.set()
+        assert release.wait(timeout=10)
+        return result
 
-    PB.doc = interleave
+    def contest_lock(step):
+        # Carol is a separate caller and must contend on the actual held inode before
+        # Bob can proceed. This proves the intended interleaving without sleeps.
+        node_id = carol.plan_node(step)["id"]
+        with (ws.path / ".settlements" / f"step-{node_id}.lock").open("rb") as lock:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        contested.set()
+        return real_step_lock(step)
+
+    def take_over(workspace, claimant):
+        try:
+            replies[claimant] = workspace.takeover("research", "alice", claimant)
+        except BaseException as error:
+            replies[claimant] = error
+
+    monkeypatch.setattr(bob, "_commit_takeover", hold_reassignment)
+    monkeypatch.setattr(carol, "_step_settlement_lock", contest_lock)
+    # Daemon workers and bounded waits let the regression fail even if locking breaks.
+    winner = Thread(target=take_over, args=(bob, "bob"), daemon=True)
+    loser = Thread(target=take_over, args=(carol, "carol"), daemon=True)
+    winner.start()
     try:
-        out = bob.takeover("research", "alice", "bob")
+        assert reassigned.wait(timeout=10)
+        loser.start()
+        assert contested.wait(timeout=10)
     finally:
-        PB.doc = real_fail
-    assert carol_result["out"] == "not-holder"
+        release.set()
+        winner.join(timeout=10)
+        if loser.ident is not None:
+            loser.join(timeout=10)
+    assert not winner.is_alive() and not loser.is_alive(), "takeover threads did not finish"
+    assert isinstance(replies["carol"], MomoError) and replies["carol"].code == "not-holder"
+    out = replies["bob"]
+    assert isinstance(out, dict), out
     assert out["abandoned_attempt"] == "research/retrieve#1" and out["occurrence_status"] == "pending"
     props = ws.plan_node("research")["props"]
     assert props["assignee"] == "bob"

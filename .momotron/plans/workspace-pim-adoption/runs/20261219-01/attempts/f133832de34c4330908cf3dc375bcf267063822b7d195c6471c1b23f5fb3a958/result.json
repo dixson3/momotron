@@ -1,0 +1,26 @@
+{
+ "outputs": {
+  "findings": [
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "replay",
+    "text": "Make the expected rejection of changed settlements, superseded attempts and unauthorized claimants explicit in the integration assertions."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "shared",
+    "text": "Verify that distinct invocation identities produce distinct child runs and that interrupted atomic operations leave no orphaned children or partial links."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "verify",
+    "text": "Exercise settlement replay against both legacy and shared-store workspaces during combined integration testing."
+   }
+  ],
+  "verdict": "accept"
+ },
+ "status": "succeeded"
+}

@@ -1,0 +1,32 @@
+{
+ "created_at": "2026-12-19T02:38:09+00:00",
+ "inputs_manifest_sha256": "3fdb404ffc2a2919efe18d4aa736064b9ff75a0bc892376069c8b5a55b2d140c",
+ "pim": {
+  "contract": {
+   "compatible": [
+    3
+   ],
+   "name": "pim-plan-contract",
+   "version": 3
+  },
+  "manifest_sha256": "887957f83083d4501e32e78491fec8be8519ab84469828c8e38bdd45ad39b873",
+  "source_revision": "b1ad0f6c893a0f6be811757b40f570160a0735ff"
+ },
+ "plan": {
+  "digest": "15e7abb8ef10e7d41cc6a0493535afcc2fc40675c91a4a1d280de77cb0de5215",
+  "inputs": "file:runs/20261219-01/inputs/plan.edn",
+  "mount": "plan",
+  "mount_sha256": "a3ec081de23da54a6e9bc14321f692020741b7fa4666b2a7403d8867cb94752c",
+  "namespace": "work",
+  "revision": "file:revisions/15e7abb8ef10e7d41cc6a0493535afcc2fc40675c91a4a1d280de77cb0de5215.edn",
+  "source_sha256": "9e8e60224005990b77a92fcc0b323521f1a6f1420692a203f331d835ecd442a8"
+ },
+ "plan_name": "workspace-pim-adoption",
+ "rerun_of": null,
+ "run_id": "20261219-01",
+ "schema": "momotron-graph-run/1",
+ "store": {
+  "dsn": "edn:runs/20261219-01/store/store.edn",
+  "store_uuid": "4a0fe5e1-13b7-42b5-aa37-594ee3df08ea"
+ }
+}

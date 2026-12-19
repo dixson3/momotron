@@ -1,0 +1,18 @@
+{
+ "attempt": "a85f3576544afb23221245db053acd4aa4e3ac711c1c867c74342b2999b0c054",
+ "element": "plan-validation#round/red-team",
+ "kind": "complete",
+ "occurrence": "e6851882ab86b19f49ef37ff9ca6f217428457d31a239de4c8653a1d2a361e3e",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "72b72e056f76d3ffa80716406d41fbadede5a23bed42946dbf6113c02e909a75",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [],
+   "verdict": "accept"
+  },
+  "status": "succeeded",
+  "summary": "Revision 3 preserves cross-format replay coverage and correctly places shared-store replay verification after both implementation tasks. All prior blocking findings remain resolved."
+ }
+}

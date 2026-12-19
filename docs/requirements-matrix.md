@@ -15,7 +15,7 @@ The [architecture decisions](architecture.md) define these IDs. The coverage tes
 | REQ-MOMO-004 | `test_graph_layout.py` |
 | REQ-MOMO-005 | `test_graph_execute.py` |
 | REQ-MOMO-006 | `test_graph_execute.py`, `test_ledger.py` |
-| REQ-MOMO-007 | `test_graph_execute.py`, `test_graph_tools.py`, `test_pim_backend.py`, `test_pim_coordination.py`, `test_pim_submit_contract.py` |
+| REQ-MOMO-007 | `test_graph_execute.py`, `test_graph_tools.py`, `test_pim_backend.py`, `test_pim_coordination.py`, `test_pim_replay_formats.py`, `test_pim_shared_workspace.py`, `test_pim_submit_contract.py` |
 | REQ-MOMO-008 | `test_graph_execute.py` |
 | REQ-MOMO-009 | `test_graph_feedback.py` |
 | REQ-MOMO-010 | `test_graph_feedback.py` |

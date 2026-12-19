@@ -1,0 +1,45 @@
+{
+ "artifacts": {
+  "skills/momotron/scripts/momotron_lib/graph_execute.py": "6f39d4db9b1ce960e398777f7b5f4be15df0ff4f7534a889544b7968bcb04165",
+  "tests/test_graph_execute.py": "e582c382fc59abefe7f87ceb6bc412c449fa0300f87bb1b67320e350c9f0f5b3"
+ },
+ "attempt": "4d116fc8f36107a07ac5ee4ffffc44270d292c09fead561cbe51ac23ebbb7b26",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "tests/test_graph_execute.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "5482ac29e1cd283503404f5adccbe3d270443c15e72252dacc84a688d76c428b",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "264a4da201ae35353099a798f3529a70660b595d4c874d9a5caf87d5ec60deda",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "tests/test_graph_execute.py"
+   ],
+   "summary": "Ran MOMOTRON_PIM_REQUIRE=1 MOMOTRON_PIM_SITE={{momotron:home}}/workspace/dixson3/pim/target/pim-py/site uv run pytest -q tests/test_graph_execute.py -k 'driver_uses_show_actionable or runs_to_completion_without_routine_approvals or controller_restart_resumes_with_the_same_attempts'. Exit code 0; 3 passed, 25 deselected in 12.22s. Passed tests: test_driver_uses_show_actionable_and_recovers_running_first, test_runs_to_completion_without_routine_approvals, test_a_controller_restart_resumes_with_the_same_attempts. git diff --check passed."
+  },
+  "status": "succeeded",
+  "summary": "Implemented #30: Driver.drive reuses show[\"actionable\"] for the no-running branch. The regression test checks recovery of the latest running attempt before ready work, ready-row ordering, termination at an empty frontier, four show calls for the four snapshots, and zero separate actionable calls. Focused tests passed: 3 passed, 25 deselected in 12.22s. git diff --check passed."
+ }
+}

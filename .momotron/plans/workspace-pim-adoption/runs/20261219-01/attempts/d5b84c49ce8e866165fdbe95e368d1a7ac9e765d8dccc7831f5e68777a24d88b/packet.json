@@ -1,0 +1,41 @@
+{
+ "accepts": {
+  "findings": {
+   "required": true,
+   "type": "array"
+  },
+  "verdict": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "red-team",
+ "attempt": "d5b84c49ce8e866165fdbe95e368d1a7ac9e765d8dccc7831f5e68777a24d88b",
+ "description": null,
+ "element": "plan-validation#round/red-team",
+ "kind": "agent",
+ "occurrence": "38f6faefb3976f536465ec182cc3ba7490dad5cbaf6baf5f81f2dad367d71669",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-validation",
+ "process_run": "cd8eda6c9297b9b1decb7c1c054427bf3d9deb6afb081fec8fb3fd13f3731ba1",
+ "result_path": "{{momotron:run}}/attempts/d5b84c49ce8e866165fdbe95e368d1a7ac9e765d8dccc7831f5e68777a24d88b/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-validation/agents/red-team.md",
+  "sha256": "b944c7e91bbf66ff5e577e0f23a7a0d7e74052d51f45ab1649353d986db3f68b",
+  "text": "# Plan red-team\n\nChallenge the plan revision in the packet independently: you do not see the reviewer's findings\nfor this round. Look for contradictory criteria, hidden assumptions, unbounded work and missing\nfailure paths. Return the same shape as the reviewer: `outputs.verdict` and `outputs.findings`\n(each with `subject`, `severity: blocking|nonblocking` and `disposition: open`). Only `blocking`\nfindings send an accepted round back for revision; `nonblocking` ones become notes with the\naccepted revision.\n"
+ },
+ "round": "cd8eda6c9297b9b1decb7c1c054427bf3d9deb6afb081fec8fb3fd13f3731ba1",
+ "run_id": "20261219-01",
+ "schema": "momotron-graph-packet/1",
+ "subject": {
+  "digest": "15e7abb8ef10e7d41cc6a0493535afcc2fc40675c91a4a1d280de77cb0de5215",
+  "file": "file:revisions/15e7abb8ef10e7d41cc6a0493535afcc2fc40675c91a4a1d280de77cb0de5215.edn",
+  "plan": "(pim {:format :pim/document :version 1 :role :definition :id \"workspace-pim-adoption\"}\n  (namespace work {:app issue}\n    (epic delivery {:title \"Adopt PIM dispatch, settlement replay and atomic invocation\" :description \"Deliver Momotron #30, #34 and #36 in one reviewed PR. Use isolated implementation, independent Sol review and native PIM integration tests.\"})\n    (issue dispatch {:title \"Reuse the actionable rows from the current run snapshot (#30)\" :acceptance \"Drive a ready task, a previously running attempt, and an empty frontier. Preserve recovery precedence and ordering and count calls to show that the driver avoids a separate readiness query.\"})\n    (issue replay {:title \"Recover process settlement after a lost acknowledgement (#34)\" :description \"Persist the authorized worker input and exact settlement before the first PIM submission. Bind the record to the original occurrence, attempt and claimant. Replay on retry and recover the original decision. Preserve compatibility with existing workspaces.\" :acceptance \"Exercise lost replies for both success and failure, concurrent or changed submissions, superseded attempts and wrong claimants through the native binding. Verify that accepted retries record no extra settlement and do not rerun checks.\"})\n    (issue shared {:title \"Link child runs atomically in a versioned shared store (#36)\" :description \"Use a shared PIM store, namespaces and stable invocation identity on the new workspace path. Preserve the separate-document format, existing CLI operations, provenance and frozen workspace behavior. Test races and restart across the actual storage boundary.\" :acceptance \"Concurrent starts and a process restarted after the invocation committed resolve to the same child. Legacy workspaces can reopen and progress without migration. A fresh shared workspace can claim, submit, finish and report provenance.\"})\n    (issue verify {:title \"Review, integrate and release\" :acceptance \"Independently review the combined changes, resolve blocking findings, run native integration, regression and repository checks, verify PR checks and merge, then confirm issue closure and remove the implementation branch and worktree.\"})\n    (contains c1 delivery dispatch) (contains c2 delivery replay) (contains c3 delivery shared) (contains c4 delivery verify)\n    (depends-on d1 verify dispatch) (depends-on d2 verify replay) (depends-on d3 verify shared)))\n",
+  "revision": 1
+ },
+ "title": "Challenge the same revision"
+}

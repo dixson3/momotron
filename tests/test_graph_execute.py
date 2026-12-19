@@ -15,6 +15,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock, call
 
 import pytest
 from momotron_lib import graph_execute as X
@@ -105,6 +106,42 @@ def one_result_per_attempt(ctl: X.Controller) -> list[dict]:
         assert accepted == doc["result_sha256"], a  # pim holds exactly the persisted result
         assert json.loads((pending.parent / "ack.json").read_text())["kind"] == doc["kind"]
     return atts
+
+
+def test_driver_uses_show_actionable_and_recovers_running_first(tmp_path):
+    pr = X.T.ProcRun("work", "run", "namespace")
+    first = {"occurrence": "ready-1", "kind": "task"}
+    second = {"occurrence": "ready-2", "kind": "task"}
+    running = {
+        "occurrence": "running-1",
+        "status": "running",
+        "kind": "task",
+        "attempts": [{"attempt": "previous"}, {"attempt": "current"}],
+    }
+    running_row = {"occurrence": "running-1", "element": "work#process/task", "element_id": "id"}
+    dispatcher = Mock(spec=X.T.Dispatcher)
+    dispatcher.show.side_effect = [
+        {"occurrences": [running], "actionable": [first, second]},
+        {"occurrences": [], "actionable": [first, second]},
+        {"occurrences": [], "actionable": [second]},
+        {"occurrences": [], "actionable": []},
+    ]
+    dispatcher.row.return_value = running_row
+    planner = Mock()
+    planner._disp.return_value = dispatcher
+    planner.run.path = tmp_path
+    driver = X.Driver(planner, tmp_path, None)
+    driver._step = Mock()
+
+    assert driver.drive(pr) == {"steps": 3}
+    assert dispatcher.show.call_args_list == [call(pr)] * 4
+    dispatcher.actionable.assert_not_called()
+    dispatcher.row.assert_called_once_with(pr, "running-1")
+    assert driver._step.call_args_list == [
+        call(pr, {**running_row, "kind": "task"}, "current", {}, None, X.WORKER),
+        call(pr, first, None, {}, None, X.WORKER),
+        call(pr, second, None, {}, None, X.WORKER),
+    ]
 
 
 def test_runs_to_completion_without_routine_approvals(setup, workspace):
