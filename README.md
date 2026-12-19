@@ -8,6 +8,8 @@ Use uv-managed Python 3.12 or newer and install the native PIM binding separatel
 
 Install the skill from a checkout with `npx --yes --package=skills@1.8.1 skills add /path/to/momotron --skill momotron --agent claude-code --copy -y`. Add `--global` for user scope. Use the installed skill's `scripts/momotron.py` with `uv run`, or install a standalone CLI with `uv tool install --from /path/to/momotron momotron`.
 
+For isolated milestone delivery with Astra reviewers, a Sol implementation worker and progress reports, install the [Momorun companion skill](skills/momorun/SKILL.md) alongside Momotron. Select both in the same command with `--skill momotron momorun`. Momorun adds a delivery workflow to the existing graph runtime.
+
 Run `momotron selftest` to check the installed CLI and PIM binding on both backends.
 
 ## Quick start

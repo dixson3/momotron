@@ -67,7 +67,7 @@ def installed(tmp_path_factory):
         [*NPX, "add", str(ROOT), "--list"], cwd=proj, env=env, capture_output=True, text=True, timeout=300
     )
     add = subprocess.run(
-        [*NPX, "add", str(ROOT), "--skill", "momotron", "-y", "--agent", "claude-code", "--copy"],
+        [*NPX, "add", str(ROOT), "--skill", "momotron", "momorun", "-y", "--agent", "claude-code", "--copy"],
         cwd=proj,
         env=env,
         capture_output=True,
@@ -99,6 +99,84 @@ def installed(tmp_path_factory):
 def test_skills_cli_discovers_the_skill(installed):
     assert installed["listing"].returncode == 0
     assert "momotron" in installed["listing"].stdout
+    assert "momorun" in installed["listing"].stdout
+
+
+@pytest.mark.req("REQ-MOMO-012")
+def test_installed_momorun_helpers(installed, tmp_path):
+    helpers = installed["dest"].parent / "momorun" / "scripts"
+    env = installed["env"].copy()
+    proj = installed["proj"]
+    execute = [helpers / "execute", "demo", proj]
+    refused = subprocess.run(execute, env=env, capture_output=True, text=True, timeout=30)
+    assert refused.returncode == 2 and "linked worktree" in refused.stderr
+
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "init",
+        ],
+        cwd=proj,
+        env=env,
+        check=True,
+    )
+    delivery = tmp_path / "delivery tree"
+    subprocess.run(["git", "worktree", "add", "-b", "delivery", delivery], cwd=proj, env=env, check=True)
+    # Substitute only the model transport and CLI. Exercise the installed wrappers as executables.
+    acpx = tmp_path / "acpx"
+    acpx.write_text('#!/bin/sh\necho "raw output"\necho "raw diagnostic" >&2\nexit 17\n')
+    acpx.chmod(0o755)
+    cli = tmp_path / "fixture.py"
+    cli.write_text(
+        "import json, os, subprocess, sys\n"
+        'if sys.argv[2] == "observe":\n'
+        '    assert sys.argv[3:6] == ["demo", "--compact", "--expect-run"]\n'
+        "    expected = sys.argv[6]\n"
+        '    if expected == "error":\n'
+        '        print(json.dumps({"result":"error", "error":{"code":"store-open"}}))\n'
+        "        sys.exit(2)\n"
+        '    if expected != "r1":\n'
+        '        print(json.dumps({"result":"superseded", "expected_run_id":expected, "actual_run_id":"r1"}))\n'
+        "        sys.exit(13)\n"
+        '    print(json.dumps({"result":"blocked-human", "plan":"demo", "run_id":"r1", '
+        '"closed_tasks":0, "total_tasks":1, "interventions":[{"request_id":"gate"}]}))\n'
+        "    sys.exit(11)\n"
+        'p = subprocess.run(["acpx", "pi", "prompt"], capture_output=True, text=True)\n'
+        's = subprocess.run(["acpx", "pi", "sessions", "show"], capture_output=True, text=True)\n'
+        "print(json.dumps([sys.argv[1:], os.getcwd(), p.stdout, p.stderr, p.returncode, s.stdout]))\n"
+    )
+    env.update(MOMOTRON_CLI=str(cli), PATH=f"{tmp_path}:{env['PATH']}")
+    out = subprocess.check_output([helpers / "execute", "demo", delivery], env=env, text=True, timeout=30)
+    args, cwd, stdout, stderr, exit_code, session = json.loads(out)
+    assert args == [
+        "graph",
+        "execute",
+        "demo",
+        "--workspace",
+        str(delivery),
+        "--acpx-agent",
+        "pi",
+        "--model",
+        "magpie/codex/gpt-6.2-sol",
+        "--timeout",
+        "3600",
+    ]
+    assert cwd == str(delivery)
+    assert (stdout, stderr, exit_code, session) == ("acpx prompt exit 17\n", "", 17, "raw output\n")
+    progress = [helpers / "progress", delivery, "demo"]
+    status = json.loads(subprocess.check_output([*progress, "r1"], env=env, text=True, timeout=30))
+    assert status["interventions"] == [{"request_id": "gate"}] and status["result"] == "blocked-human"
+    stale = subprocess.run([*progress, "old"], env=env, capture_output=True, text=True, timeout=30)
+    assert stale.returncode == 13 and json.loads(stale.stdout)["actual_run_id"] == "r1"
+    failed = subprocess.run([*progress, "error"], env=env, capture_output=True, text=True, timeout=30)
+    assert failed.returncode == 2 and json.loads(failed.stdout)["error"]["code"] == "store-open"
 
 
 @pytest.mark.req("REQ-MOMO-002")

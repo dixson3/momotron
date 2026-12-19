@@ -15,6 +15,7 @@ EXIT = {
     "work-ready": 10,
     "blocked-human": 11,
     "in-progress": 12,
+    "superseded": 13,
     "needs-takeover": 11,
     "failed": 1,
     "error": 2,

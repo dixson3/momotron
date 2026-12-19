@@ -1,0 +1,21 @@
+{
+ "notes": [
+  {
+   "id": "g1-r2-red-team-1",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "observe",
+   "text": "Controller._decision_state in skills/momotron/scripts/momotron_lib/graph_execute.py accumulates open requests and recorded refusals independently. A single observation can therefore contain both. Add a case with one rejected active gate and a separate open request. Assert that compact output retains the rejection and the open request's ID, generation, reason and choices in the same response. Separate fixtures for each state would also pass a projection that drops the pending decision whenever a rejection exists."
+  },
+  {
+   "id": "g1-r2-review-1",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "observe",
+   "text": "For the pre-store-open mismatch and single-traversal requirements, record store-open arguments and traversal counts in the native tests. The returned IDs alone cannot show whether an extra open or traversal occurred."
+  }
+ ],
+ "subject": "dd3ea00a9a20f354acfc2f45bdd195deb9b75877595b89e107eb906d10b7c25f"
+}

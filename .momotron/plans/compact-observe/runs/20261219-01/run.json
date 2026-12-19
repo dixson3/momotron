@@ -1,0 +1,32 @@
+{
+ "created_at": "2026-12-19T23:27:48+00:00",
+ "inputs_manifest_sha256": "350e0734bcf782c5033ece0b760983e2b828111ee021d0540a82489b321b675e",
+ "pim": {
+  "contract": {
+   "compatible": [
+    3
+   ],
+   "name": "pim-plan-contract",
+   "version": 3
+  },
+  "manifest_sha256": "887957f83083d4501e32e78491fec8be8519ab84469828c8e38bdd45ad39b873",
+  "source_revision": "b1ad0f6c893a0f6be811757b40f570160a0735ff"
+ },
+ "plan": {
+  "digest": "56ccf3e182ddac8a60c2d28d6ace3c4210db35234d300da96420166e63e28454",
+  "inputs": "file:runs/20261219-01/inputs/plan.edn",
+  "mount": "plan",
+  "mount_sha256": "0e9a8c86874799665fea2633d16e6344599cd98fea99d4ef09f336553f483405",
+  "namespace": "work",
+  "revision": "file:revisions/56ccf3e182ddac8a60c2d28d6ace3c4210db35234d300da96420166e63e28454.edn",
+  "source_sha256": "dba6c4a125fefe6c027cbd63222f02a8bf0fd59079d6945e3d7e23a954b34b68"
+ },
+ "plan_name": "compact-observe",
+ "rerun_of": null,
+ "run_id": "20261219-01",
+ "schema": "momotron-graph-run/1",
+ "store": {
+  "dsn": "edn:runs/20261219-01/store/store.edn",
+  "store_uuid": "ac4d481d-395c-407c-a33a-9cabaf378ca3"
+ }
+}

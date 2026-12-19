@@ -1,0 +1,41 @@
+{
+ "accepts": {
+  "findings": {
+   "required": true,
+   "type": "array"
+  },
+  "verdict": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "reviewer",
+ "attempt": "66a926d9f7dd61fd863ba2cde56e8ac15cbe63640ef5cdffd143d07d057a8804",
+ "description": null,
+ "element": "plan-validation#round/review",
+ "kind": "agent",
+ "occurrence": "27e9410b25998989a0cd8ac774adbc0425fe6d1d75227ec021d90688e46d94a8",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-validation",
+ "process_run": "c8afb5537867c568a4da285dd06e6068cb880792d95ffb637261e79880b73f7c",
+ "result_path": "{{momotron:run}}/attempts/66a926d9f7dd61fd863ba2cde56e8ac15cbe63640ef5cdffd143d07d057a8804/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-validation/agents/reviewer.md",
+  "sha256": "546dff54eb16d4ec66434121e5c15520e2828cda370e9457d23a9926bcff0491",
+  "text": "# Plan reviewer\n\nReview only the plan revision in the packet (`subject.plan`, digest `subject.digest`). Check that\ndependencies are acyclic and complete, that acceptance criteria are testable and consistent with\neach other, and that the issues cover the objective.\n\nReturn `outputs.verdict` (`accept` or `revise`) and `outputs.findings`: a list of\n`{\"subject\": <issue alias or plan>, \"severity\": \"blocking|nonblocking\", \"text\": \u2026,\n\"disposition\": \"open\"}`. A finding without a subject, a severity of `blocking` or `nonblocking`,\nor a disposition fails the round check.\n\nMark a finding `blocking` only when the plan cannot be executed correctly as written. A round in\nwhich both reviews accept and no finding is `blocking` is accepted: its `nonblocking` findings are\nkept as notes with the accepted revision for the executor, and do not cause another revision.\n"
+ },
+ "round": "c8afb5537867c568a4da285dd06e6068cb880792d95ffb637261e79880b73f7c",
+ "run_id": "20261219-01",
+ "schema": "momotron-graph-packet/1",
+ "subject": {
+  "digest": "56ccf3e182ddac8a60c2d28d6ace3c4210db35234d300da96420166e63e28454",
+  "file": "file:revisions/56ccf3e182ddac8a60c2d28d6ace3c4210db35234d300da96420166e63e28454.edn",
+  "plan": "(pim {:format :pim/document :version 1 :role :definition :id \"compact-observe\"}\n  (namespace work {:app issue}\n    (epic delivery {:title \"Expose run-checked compact progress for Momorun (#45)\" :description \"The full observer already reads controller health, mounted owners and pending requests. Momorun currently reinterprets that response in jq. Implement a native opt-in view from the same observation and adopt it in the companion skill.\"})\n    (issue observe {:title \"Implement and adopt the compact observation contract\" :description \"Add graph observe --compact and an expected-current-run precondition (--expect-run ID). Compare the expected ID with the current delivery's latest ID, independently of historical --run selection; reject ambiguous combinations or define and test them. Return machine-readable supersession with expected and actual IDs before opening the wrong run store. Derive compact progress from the same read-only observation, without a second store traversal, controller lease, prompt or unbounded wait. Keep the ordinary full observer envelope and exit behavior compatible. Give Momorun a thin pass-through: progress must deliver valid blocked-human JSON to the overseeing session successfully, while propagating observation failures. Document the output, switches, CLI status and helper behavior.\" :acceptance \"Through production CLI and helper entry points, cover normal progress, completed owners, empty graph (not completed), rejected gate and open intervention with actionable identity/reason, run mismatch distinct from errors, and underlying observation error. Report plan/run IDs, health/state/current owner, closed and total tasks, and nonempty-graph completion. Existing full observer and historical run selection continue to work. Keep observations bounded and free of writes to run state. Remove jq projection and its obsolete dependency, update installation test doubles and documentation. Run targeted native tests on supported storage, the existing observer and install regressions, and lint. Return changed relative paths and test evidence.\"})\n    (contains task delivery observe)))\n",
+  "revision": 1
+ },
+ "title": "Review dependencies, criteria and consistency"
+}

@@ -4,7 +4,7 @@ description: Plan, review and execute multi-step work through the Momotron graph
 ---
 # momotron
 
-Run the CLI shipped with this skill. Resolve it relative to this file, never the working directory.
+Run the CLI shipped with this skill. Resolve it relative to this file, never the working directory. For worktree-isolated delivery with Astra reviews, Sol implementation and overseer progress reports, use the optional `momorun` companion alongside this skill.
 
 ```bash
 MOMO="uv run <this-skill-dir>/scripts/momotron.py"

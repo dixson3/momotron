@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if (( $# != 3 )); then
+    echo 'Usage: progress WORKTREE PLAN RUN_ID' >&2
+    exit 2
+fi
+script_dir=$(cd -P -- "$(dirname -- "$0")" && pwd)
+cli=${MOMOTRON_CLI:-"$script_dir/../../momotron/scripts/momotron.py"}
+cd -- "$1"
+status=0
+uv run "$cli" graph observe "$2" --compact --expect-run "$3" || status=$?
+# A valid observation at an operator gate is successful progress reporting.
+if (( status == 11 )); then
+    exit 0
+fi
+exit "$status"

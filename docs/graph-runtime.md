@@ -463,10 +463,27 @@ plan. Three roles, each with its own identity:
 | `momotron graph controller-step <plan> --workspace DIR` | controller verb: settle, prepare, progress automatic steps, return the next decision (`work-ready` with `dispatch` or `close`) or `completed` / `blocked-human` (with request ids) / `in-progress` |
 | `momotron graph dispatch <plan> --attempt A --workspace DIR` | controller verb: prompt the worker session with that attempt's packet and accept its reply |
 | `momotron graph close <plan> --owner X --workspace DIR` | controller verb: the guarded close of a finished owner (`close-guarded` from pim while a sealed hook is unsatisfied) |
-| `momotron graph observe <plan>` | returns immediately, takes no lease, prompts nothing: controller `state` (`running` while a prompt runs, `stopped`, `lost`), `health` (`healthy`, `quiet`, `stalled`, `lost`, `stopped`, `unknown`), the lease, the current prompt, phase, heartbeat age and restarts; every owner's state; open interventions; session names |
+| `momotron graph observe <plan> [--run ID] [--compact] [--expect-run ID]` | returns immediately, takes no lease, prompts nothing: controller `state` (`running` while a prompt runs, `stopped`, `lost`), `health` (`healthy`, `quiet`, `stalled`, `lost`, `stopped`, `unknown`), the lease, the current prompt, phase, heartbeat age and restarts; every owner's state; open interventions; session names |
 | `momotron graph worker-reply <plan> --attempt A [--result FILE]` | hand a worker's result to the controller's acceptance path (replays are acknowledged, conflicts refused) |
 | `momotron graph mount <plan>` | mount the latest validated revision for execution (also done by `execute`) |
 | `momotron graph sessions <plan>` | create or reuse the controller and worker sessions; write their receipts |
+
+**Compact observation.** `graph observe PLAN --compact` returns `plan`, `run_id`, `result`,
+`controller` (health, state and phase), `current_owner`, numeric `closed_tasks` and `total_tasks`,
+and `all_owners_closed` (true only when the graph is nonempty and every owner is closed,
+including epics). `interventions` lists open requests with request ID, generation, reason and
+options. Recorded refusals appear separately in `rejected_gates` with `reason: gate-rejected`.
+Both can occur together. Observation exits 0 for `ok`, 11 for `blocked-human`, and 2 for errors.
+
+Use `--expect-run ID` with either observation format to require the current latest ready run.
+It selects by date and numeric sequence once for allocated run IDs, then opens that explicit run.
+Other recognized run directory names retain lexical sort keys. If there is no ready run, observation
+returns the `no-run` error and exits 2. If a different ready run exists, it returns
+`result: superseded`, `plan`, `expected_run_id` and `actual_run_id`, exiting 13. Both outcomes
+return before opening a store. For historical observation use `--run ID`. Combining `--run` and
+`--expect-run` is a usage error.
+The Momorun `progress WORKTREE PLAN RUN_ID` helper passes through the compact JSON with the
+expected-run check, maps status 11 to success, and preserves error and supersession statuses.
 
 **Operator flow.** `execute` returns a receipt (prompt id, pid, session names with their acpx
 record, ACP and agent session ids, heartbeat file); `observe` while it runs; when the controller

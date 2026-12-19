@@ -61,7 +61,9 @@ def _args(p):
     common(p)
     p.add_argument("action", choices=ACTIONS)
     p.add_argument("plan", nargs="?", help="plan name under .momotron/plans/, or a plan directory")
-    p.add_argument("--run", help="resume/rerun/rebuild: the run to act on (default: the latest)")
+    p.add_argument("--run", help="select the run to act on (default: the latest)")
+    p.add_argument("--compact", action="store_true", help="observe: return compact progress")
+    p.add_argument("--expect-run", metavar="ID", help="observe: require the latest ready run to be ID")
     p.add_argument(
         "--revision",
         help="start: `current` (default) or a validated plan digest; rerun: `source` (default, the "
@@ -152,6 +154,10 @@ def _pairs(items: list[str]) -> dict[str, str]:
 def cmd_graph(args):
     from . import graph_layout as G
 
+    if args.action != "observe" and (args.compact or args.expect_run is not None):
+        raise MomoError("usage", "--compact and --expect-run require graph observe")
+    if args.expect_run is not None and args.run is not None:
+        raise MomoError("usage", "--expect-run cannot be combined with --run")
     cfg = load_config(args)
     root = cfg.project_root
     if args.action in NEEDS_PLAN and not args.plan:
@@ -226,8 +232,20 @@ def _planning(args, pd, pim) -> dict:
     from . import graph_planning as P
     from . import graph_secrets as secrets
 
+    selected = args.run
+    if args.action == "observe" and args.expect_run is not None:
+        selected = pd.latest_run_id()
+        if selected is None:
+            raise MomoError("no-run", f"{pd.name} has no run yet; start one with `momotron graph start`")
+        if selected != args.expect_run:
+            return {
+                "result": "superseded",
+                "plan": pd.name,
+                "expected_run_id": args.expect_run,
+                "actual_run_id": selected,
+            }
     caps = G.require_capabilities(pim)
-    run = pd.run(args.run)
+    run = pd.run(selected)
     with G.open_run_store(pim, run) as store:
         pl = P.Planner(run, pim, store)
         a = args.action
@@ -287,7 +305,7 @@ def _execution(args, pd, run, pl) -> dict:
     if a == "mount":
         return Y.Policy(pl).mount_revision()
     if a == "observe":
-        return X.observe(pl)
+        return X.observe(pl, compact=args.compact)
     if a == "publish":
         from . import graph_record as R
 

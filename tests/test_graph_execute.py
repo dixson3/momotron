@@ -538,7 +538,7 @@ def test_a_malformed_format_entry_is_a_policy_error(setup, tmp_path):
 # ------------------------------------------------------------ CLI, acpx sessions, restarts
 
 
-def _x(tmp_path, pl, fake, verb, *args, env=None) -> tuple[int, Any]:
+def _x(tmp_path, pl, fake, verb, *args, env=None, historical=True) -> tuple[int, Any]:
     site = Path(pl.pim.__file__).resolve().parents[1]
     e = _env(tmp_path, site)
     e["PATH"] = f"{fake['bin']}{os.pathsep}{e['PATH']}"
@@ -551,8 +551,7 @@ def _x(tmp_path, pl, fake, verb, *args, env=None) -> tuple[int, Any]:
             "graph",
             verb,
             str(pl.run.plan.path),
-            "--run",
-            pl.run.run_id,
+            *(["--run", pl.run.run_id] if historical else []),
             *map(str, args),
         ],
         capture_output=True,
@@ -565,6 +564,128 @@ def _x(tmp_path, pl, fake, verb, *args, env=None) -> tuple[int, Any]:
         return p.returncode, json.loads(p.stdout)
     except ValueError:
         return p.returncode, {"stdout": p.stdout[-2000:], "stderr": p.stderr[-2000:]}
+
+
+@pytest.mark.parametrize("backend", ["edn", "ladybug"])
+def test_compact_progress(setup, workspace, tmp_path, fake_acpx, backend):
+    pl = setup(backend=backend, pol=policy(EPIC_ADR, DOCS_MAY))
+    code, view = _x(
+        tmp_path, pl, fake_acpx, "observe", "--compact", "--expect-run", pl.run.run_id, historical=False
+    )
+    assert code == 0 and view["plan"] == "exec" and view["run_id"] == pl.run.run_id
+    assert (view["closed_tasks"], view["total_tasks"], view["all_owners_closed"]) == (0, 3, False)
+    assert view["controller"]["state"] == "stopped" and view["controller"]["health"] == "unknown"
+    assert view["current_owner"] is None
+    assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
+    code, view = _x(tmp_path, pl, fake_acpx, "observe", "--compact")
+    assert code == 0 and (view["closed_tasks"], view["total_tasks"], view["all_owners_closed"]) == (
+        3,
+        3,
+        True,
+    )
+
+
+def test_compact_rejection_and_open_request(setup, workspace, tmp_path, fake_acpx):
+    pl = setup(pol={**policy(EPIC_ADR, DOCS_MAY), "gates": [GATE]})
+    waiting = X.Controller(pl, workspace, Worker()).run_loop()
+    (gate,) = waiting["interventions"]
+    pl.answer(gate["request_id"], gate["generation"], "reject", "operator")
+    other = pl.raise_request(
+        "another",
+        hook="work",
+        generation=2,
+        reason="Retry work?",
+        subject="t1",
+        options=["retry", "stop"],
+        title="Retry",
+        owner="t1",
+    )
+    code, view = _x(tmp_path, pl, fake_acpx, "observe", "--compact")
+    assert code == 11 and view["reason"] == "gate-rejected"
+    assert view["rejected_gates"][0]["request_id"] == gate["request_id"]
+    assert view["rejected_gates"][0]["action"] == "reject"
+    (request,) = view["interventions"]
+    assert (request["request_id"], request["generation"], request["reason"], request["options"]) == (
+        other["request_id"],
+        2,
+        "Retry work?",
+        ["retry", "stop"],
+    )
+
+
+def test_compact_open_epic(setup, workspace):
+    text = """(pim {:format :pim/document :version 1 :role :definition :id "exec-plan"}
+      (namespace work {:app issue}
+        (epic e1 {:title "Container"})
+        (issue t1 {:title "Leaf"})
+        (contains c1 e1 t1)))"""
+    gate = {**GATE, "select": {"alias": "e1"}, "at": "close"}
+    pl = setup(text=text, pol={**policy(), "gates": [gate]})
+    X.Controller(pl, workspace, Worker()).run_loop()
+    compact = X.observe(pl, compact=True)
+    assert (compact["closed_tasks"], compact["total_tasks"], compact["all_owners_closed"]) == (1, 1, False)
+
+
+def test_compact_empty_graph(setup, monkeypatch, capsys):
+    from momotron_lib.cli import main
+
+    pl = setup()
+    # PIM requires at least one mounted node, so simulate an empty owner traversal at the CLI.
+    monkeypatch.setattr(G, "binding", lambda _: pl.pim)
+    monkeypatch.setattr(X.Controller, "state", lambda _: {})
+    code = main(["graph", "observe", str(pl.run.plan.path), "--compact"])
+    compact = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert (compact["closed_tasks"], compact["total_tasks"], compact["all_owners_closed"]) == (0, 0, False)
+
+
+def test_compact_selection_and_traversal(setup, monkeypatch, capsys):
+    from momotron_lib.cli import main
+
+    def allocate(pd):
+        path = pd.runs_dir / "20261219-100"
+        path.mkdir(parents=True)
+        return path
+
+    monkeypatch.setattr(G.PlanDir, "_allocate_run_dir", allocate)
+    pl = setup()
+    pd = pl.run.plan
+    old = pd.runs_dir / "20261219-99"
+    old.mkdir()
+    (old / G.RUN_FILE).write_bytes((pl.run.path / G.RUN_FILE).read_bytes())
+    assert pd.latest_run_id() == "20261219-100"
+    monkeypatch.setattr(G, "binding", lambda _: pl.pim)
+    opens = []
+    original_open = G.open_run_store
+
+    def opened(pim, run):
+        opens.append(run.run_id)
+        return original_open(pim, run)
+
+    monkeypatch.setattr(G, "open_run_store", opened)
+    latest = Mock(side_effect=["20261219-100", "20261219-100", "20261219-101"])
+    monkeypatch.setattr(G.PlanDir, "latest_run_id", latest)
+    state = X.Controller.state
+    traversals = []
+
+    def counted(controller):
+        traversals.append(controller.run.run_id)
+        return state(controller)
+
+    monkeypatch.setattr(X.Controller, "state", counted)
+    args = ["graph", "observe", str(pd.path), "--compact", "--expect-run"]
+    assert main([*args, "20261219-99"]) == 13
+    mismatch = json.loads(capsys.readouterr().out)
+    assert mismatch["actual_run_id"] == "20261219-100" and mismatch["expected_run_id"] == "20261219-99"
+    assert opens == traversals == []
+    assert main([*args, "20261219-100"]) == 0
+    assert json.loads(capsys.readouterr().out)["run_id"] == "20261219-100"
+    assert opens == traversals == ["20261219-100"] and latest.call_count == 2
+    assert main([*args, "20261219-100", "--run", "20261219-99"]) == 2
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == "usage"
+    monkeypatch.setattr(G, "open_run_store", Mock(side_effect=MomoError("store-open", "failed")))
+    assert main(["graph", "observe", str(pd.path), "--compact", "--run", pl.run.run_id]) == 2
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == "store-open"
 
 
 def _wait_dead(pid: int, limit: float = 240.0) -> None:
@@ -614,6 +735,10 @@ def test_execute_prompts_the_controller_session_which_alone_dispatches_the_worke
     assert ctl["state"] == "running" and ctl["health"] == "healthy", ctl
     assert ctl["prompt"]["pid"] == rc["pid"] and ctl["lease"]["owner"] == names["controller"]
     assert ctl["lease"]["pid"] == rc["pid"]
+    code, compact = _x(tmp_path, pl, fake_acpx, "observe", "--compact")
+    assert code == 0 and compact["controller"]["health"] == "healthy"
+    assert compact["controller"]["state"] == "running"
+    assert compact["current_owner"] in {"t1", "t2", "t3", "e1", "e2", "e3"}
     code, busy = _x(tmp_path, pl, fake_acpx, "execute", *ws, env=env)  # one controller prompt at a time
     assert code == 2 and busy["error"]["code"] == "controller-busy"
     marker.unlink()

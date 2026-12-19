@@ -1,0 +1,44 @@
+{
+ "reviews": [
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "id": "rt-current-run-order",
+     "severity": "blocking",
+     "subject": "work/observe expected-current-run precondition",
+     "text": "The plan assumes the current delivery can be identified by the existing latest-ID lookup. In graph_layout.py, PlanDir._allocate_run_dir permits suffixes 01 through 999, runs() sorts directory names lexicographically, and latest_run_id() takes the last ready entry. I exercised those production selection methods with in-memory directory entries and valid run metadata for 20261219-01 through 20261219-100. latest_run_id() returned 20261219-99. The supervisor for 99 could therefore receive completion after 100 started, while the supervisor for 100 would be told it was superseded. Require a regression at the 99/100 boundary and resolve the latest ready run by date and numeric sequence. Assert that expecting 99 identifies 100 as actual before any store opens, and that expecting 100 selects 100."
+    },
+    {
+     "disposition": "open",
+     "id": "rt-pin-checked-run",
+     "severity": "nonblocking",
+     "subject": "work/observe selection between the precondition and store open",
+     "text": "verbs_graph.py currently calls pd.run(args.run) before opening the store, and PlanDir.run(None) performs a latest-ID lookup. Adding a separate precondition ahead of that line leaves two lookups. With successive latest IDs 01 and 02, I reproduced a successful comparison against 01 followed by run(None) selecting 02. Resolve the current ID once and pass that explicit ID to the store-opening path. A deterministic selector-change test can verify the reported ID and opened store agree."
+    },
+    {
+     "disposition": "open",
+     "id": "rt-answerable-request",
+     "severity": "nonblocking",
+     "subject": "work/observe actionable intervention fields",
+     "text": "The acceptance text names request identity and reason. graph answer also requires the current generation and a legal choice. tests/test_graph_execute.py::test_a_configured_decision_gate_pauses_only_its_branch demonstrates stale-generation rejection and the persisted options. Check that the compact open request exposes request_id, generation, options and reason, and that a recorded rejection remains distinguishable from a request awaiting an answer."
+    }
+   ],
+   "role": "red-team",
+   "verdict": "revise"
+  },
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "observe",
+     "text": "Include a mixed-owner fixture with one closed task and an open epic. Assert closed and total task counts are both numerically 1 and overall completion is false. This checks the issue's count requirement and the existing helper's completion semantics in one case. The current jq helper emits closed task aliases as an array."
+    }
+   ],
+   "role": "review",
+   "verdict": "accept"
+  }
+ ],
+ "round": "c8afb5537867c568a4da285dd06e6068cb880792d95ffb637261e79880b73f7c"
+}

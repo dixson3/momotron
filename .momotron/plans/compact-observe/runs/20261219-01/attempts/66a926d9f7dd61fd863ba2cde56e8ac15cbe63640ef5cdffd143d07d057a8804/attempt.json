@@ -1,0 +1,25 @@
+{
+ "attempt": "66a926d9f7dd61fd863ba2cde56e8ac15cbe63640ef5cdffd143d07d057a8804",
+ "element": "plan-validation#round/review",
+ "kind": "complete",
+ "occurrence": "27e9410b25998989a0cd8ac774adbc0425fe6d1d75227ec021d90688e46d94a8",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "def48e9e912130b0452139920e1a699bbff1a4a65939cb830c7dd58f678441e7",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "observe",
+     "text": "Include a mixed-owner fixture with one closed task and an open epic. Assert closed and total task counts are both numerically 1 and overall completion is false. This checks the issue's count requirement and the existing helper's completion semantics in one case. The current jq helper emits closed task aliases as an array."
+    }
+   ],
+   "verdict": "accept"
+  },
+  "status": "succeeded",
+  "summary": "GPT-6.2 Astra (codex/gpt-6.2-astra) accepts revision 1 against issue #45. The single implementation task has no dependency cycle. The existing observer supplies the controller, graph and decision data needed for the compact view. The plan covers run selection, distinct outcomes, read-only bounded observation, full-view compatibility and the Momorun helper through production entry points."
+ }
+}

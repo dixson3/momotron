@@ -1,0 +1,19 @@
+{
+ "outputs": {
+  "artifacts": [
+   "docs/graph-runtime.md",
+   "skills/momorun/SKILL.md",
+   "skills/momorun/scripts/progress",
+   "skills/momotron/scripts/momotron_lib/cli.py",
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+   "tests/test_graph_execute.py",
+   "tests/test_graph_layout.py",
+   "tests/test_installation.py"
+  ],
+  "summary": "Compact output includes plan/run IDs, controller health/state/phase and current owner, numeric task counts, nonempty all-owner completion, open decisions and recorded refusals. Expected-run checks select the current ready ID once and reject historical-selection combinations; supersession exits 13 before store open. The progress helper passes through JSON and treats blocked-human status 11 as successful reporting. Removed jq dependency. Native tests verified EDN and Ladybug progress, simultaneous rejection and open decision, open epic with 1/1 closed tasks, selection across suffix 99/100 with store-open and traversal instrumentation, observation failures, and full live observation regressions. PIM rejects a truly empty mounted definition, so the empty-owner case was exercised through the production CLI with the state traversal returning an empty mapping. Evidence: MOMOTRON_PIM_REQUIRE=1 uv run pytest -q tests/test_graph_execute.py -k 'compact_ or observe or decision_gate or plan_gate or read_session or read_view' (11 passed); uv run pytest -q tests/test_installation.py with MOMOTRON_PIM_REQUIRE=1 (8 passed); final native graph_execute/graph_layout selection 'compact_ or test_execute_prompts_the_controller_session or test_discovery_orders_allocated_ids or test_observe_expected_run_without_ready_run or test_the_cost_of_a_step' (12 passed). Ruff check, Ruff format check for seven changed Python files, git diff --check and bash -n for progress passed."
+ },
+ "status": "succeeded",
+ "summary": "Implemented compact graph observation and expected-current-run selection, adopted the contract in Momorun progress, and passed native observer, layout, installation and lint checks."
+}
