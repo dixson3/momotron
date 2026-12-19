@@ -137,8 +137,16 @@ def test_installed_momorun_helpers(installed, tmp_path):
     cli.write_text(
         "import json, os, subprocess, sys\n"
         'if sys.argv[2] == "observe":\n'
-        '    print(json.dumps({"result":"blocked-human", "plan":"demo", "run_id":"r1", "graph":{}, '
-        '"interventions":[{"id":"gate"}]}))\n'
+        '    assert sys.argv[3:6] == ["demo", "--compact", "--expect-run"]\n'
+        "    expected = sys.argv[6]\n"
+        '    if expected == "error":\n'
+        '        print(json.dumps({"result":"error", "error":{"code":"store-open"}}))\n'
+        "        sys.exit(2)\n"
+        '    if expected != "r1":\n'
+        '        print(json.dumps({"result":"superseded", "expected_run_id":expected, "actual_run_id":"r1"}))\n'
+        "        sys.exit(13)\n"
+        '    print(json.dumps({"result":"blocked-human", "plan":"demo", "run_id":"r1", '
+        '"closed_tasks":0, "total_tasks":1, "interventions":[{"request_id":"gate"}]}))\n'
         "    sys.exit(11)\n"
         'p = subprocess.run(["acpx", "pi", "prompt"], capture_output=True, text=True)\n'
         's = subprocess.run(["acpx", "pi", "sessions", "show"], capture_output=True, text=True)\n'
@@ -164,9 +172,11 @@ def test_installed_momorun_helpers(installed, tmp_path):
     assert (stdout, stderr, exit_code, session) == ("acpx prompt exit 17\n", "", 17, "raw output\n")
     progress = [helpers / "progress", delivery, "demo"]
     status = json.loads(subprocess.check_output([*progress, "r1"], env=env, text=True, timeout=30))
-    assert status["interventions"] == 1 and status["result"] == "blocked-human"
+    assert status["interventions"] == [{"request_id": "gate"}] and status["result"] == "blocked-human"
     stale = subprocess.run([*progress, "old"], env=env, capture_output=True, text=True, timeout=30)
-    assert stale.returncode != 0 and "expected demo/old" in stale.stderr
+    assert stale.returncode == 13 and json.loads(stale.stdout)["actual_run_id"] == "r1"
+    failed = subprocess.run([*progress, "error"], env=env, capture_output=True, text=True, timeout=30)
+    assert failed.returncode == 2 and json.loads(failed.stdout)["error"]["code"] == "store-open"
 
 
 @pytest.mark.req("REQ-MOMO-002")

@@ -620,7 +620,14 @@ class PlanDir:
 
     def latest_run_id(self) -> str | None:
         ready = [r["run_id"] for r in self.runs() if r["status"] == "ready"]
-        return ready[-1] if ready else None
+
+        def sort_key(rid: str) -> str:
+            # Allocated IDs have up to three sequence digits. Other discovered run
+            # names retain their lexical key, including names without a numeric suffix.
+            match = re.fullmatch(r"([0-9]{8})-([0-9]{2,3})", rid)
+            return f"{match[1]}-{match[2].zfill(3)}" if match else rid
+
+        return max(ready, key=sort_key) if ready else None
 
     def run(self, run_id: str | None = None) -> Run:
         rid = run_id or self.latest_run_id()

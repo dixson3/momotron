@@ -1611,7 +1611,7 @@ def finish_prompt(run: G.Run) -> None:
 
 
 @PB.read_scope()
-def observe(pl: P.Planner, now: float | None = None) -> dict:
+def observe(pl: P.Planner, now: float | None = None, *, compact: bool = False) -> dict:
     """The foreground observer's view (read-only): controller heartbeat and health, graph state,
     outstanding intervention requests and the recorded sessions."""
     run = pl.run
@@ -1642,9 +1642,23 @@ def observe(pl: P.Planner, now: float | None = None) -> dict:
     st = c.state()
     sessions = {r: _read(run.path / "sessions" / f"{r}.json") for r in ROLES}
     ivs, refusals = c._decision_state(st)
-    return {
+    result = {
         "result": "blocked-human" if ivs or refusals else "ok",
         **({"reason": "gate-rejected", "rejected_gates": refusals} if refusals else {}),
+        "interventions": ivs,
+    }
+    if compact:
+        tasks = [o for o in st.values() if o["kind"] == "task"]
+        return {
+            **result,
+            "controller": {"health": health, "state": state, "phase": ctl.get("phase")},
+            "current_owner": (ctl.get("current") or {}).get("owner"),
+            "closed_tasks": sum(o["closed"] for o in tasks),
+            "total_tasks": len(tasks),
+            "all_owners_closed": bool(st) and all(o["closed"] for o in st.values()),
+        }
+    return {
+        **result,
         "controller": {
             "health": health,
             "state": state,
@@ -1671,7 +1685,6 @@ def observe(pl: P.Planner, now: float | None = None) -> dict:
             }
             for a, o in sorted(st.items())
         },
-        "interventions": ivs,
         "sessions": {r: (s or {}).get("session_name") for r, s in sessions.items()},
         "hint": "answer with `momotron graph answer <plan> --request R --generation G --choice C --actor NAME`"
         if ivs

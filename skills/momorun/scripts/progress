@@ -8,24 +8,9 @@ script_dir=$(cd -P -- "$(dirname -- "$0")" && pwd)
 cli=${MOMOTRON_CLI:-"$script_dir/../../momotron/scripts/momotron.py"}
 cd -- "$1"
 status=0
-observation=$(uv run "$cli" graph observe "$2") || status=$?
-# Momotron returns 11 with a valid observation at an operator gate.
-if (( status != 0 && status != 11 )); then
-    printf '%s\n' "$observation" >&2
-    exit "$status"
+uv run "$cli" graph observe "$2" --compact --expect-run "$3" || status=$?
+# A valid observation at an operator gate is successful progress reporting.
+if (( status == 11 )); then
+    exit 0
 fi
-jq -ce --arg plan "$2" --arg run "$3" '
-    if (.result != "ok" and .result != "blocked-human") or .plan != $plan or .run_id != $run then
-        error("expected \($plan)/\($run); observed \(.plan)/\(.run_id) (\(.result))")
-    else
-        (.graph | to_entries) as $owners |
-        {
-            result, plan, run_id,
-            controller: (.controller | {health, state, phase}),
-            current_owner: .controller.current.owner,
-            closed_tasks: [$owners[] | select(.value.kind == "task" and .value.closed) | .key],
-            total_tasks: ([$owners[] | select(.value.kind == "task")] | length),
-            all_owners_closed: (($owners | length) > 0 and all($owners[]; .value.closed)),
-            interventions: (.interventions | length)
-        }
-    end' <<< "$observation"
+exit "$status"

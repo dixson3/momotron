@@ -1,7 +1,7 @@
 ---
 name: momorun
 description: Deliver an issue or a sequence of milestones in isolated Git worktrees with Astra planning and independent reviews, Sol implementation, and progress reports to the overseeing session. Use when the operator requests this delivery workflow.
-compatibility: Requires the Momotron skill and its compatible PIM binding, Git, Bash, uv, pi, acpx, jq, and access to the selected models.
+compatibility: Requires the Momotron skill and its compatible PIM binding, Git, Bash, uv, pi, acpx, and access to the selected models.
 ---
 
 # Momorun
@@ -22,6 +22,8 @@ The session that accepted the delivery owns progress reporting. When periodic mo
 ```sh
 "$MOMORUN_DIR/scripts/progress" WORKTREE PLAN RUN_ID
 ```
+
+The helper passes through `graph observe --compact --expect-run RUN_ID` JSON. Both normal progress and blocked-human observations exit successfully. Superseded runs exit 13 with expected and actual run IDs, and observation errors retain their CLI status.
 
 Relay the current owner, closed-task count, controller health and pending decisions. Keep the run ID and timer ID with the delivery so a resumed session can find the existing timer. Rearm after each report while work continues. Stop at completion, cancellation or an operator gate. Discard late reports from superseded runs. If the host cannot schedule a session notification, tell the operator which updates it can deliver.
 

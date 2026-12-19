@@ -423,6 +423,67 @@ def test_discovery_finds_plans_under_the_project_plans_root(pim_binding, project
     assert code == 2 and out["error"]["code"] == "plan-exists"
 
 
+def test_discovery_orders_allocated_ids_and_keeps_noncanonical_runs(project, run_cli):
+    pd = G.create_plan(project, "discovery")
+    for rid in ("000-backup", "legacy"):
+        run = pd.runs_dir / rid
+        run.mkdir(parents=True)
+        (run / G.RUN_FILE).write_text(json.dumps({"schema": G.RUN_SCHEMA}))
+    assert pd.latest_run_id() == "legacy"
+
+    # Leave only the backup and then add canonical runs across dates and the
+    # two-to-three-digit sequence boundary.
+    shutil.rmtree(pd.runs_dir / "legacy")
+    assert pd.latest_run_id() == "000-backup"
+    for rid in ("20261218-999", "20261219-99", "20261219-100"):
+        run = pd.runs_dir / rid
+        run.mkdir()
+        (run / G.RUN_FILE).write_text(json.dumps({"schema": G.RUN_SCHEMA}))
+    (pd.runs_dir / "20261220-01").mkdir()  # incomplete run
+    code, out = run_cli("graph", "show", pd.path, "--project", project)
+    assert code == 0 and out["latest"] == "20261219-100"
+    assert {r["run_id"]: r["status"] for r in out["runs"]} == {
+        "000-backup": "ready",
+        "20261218-999": "ready",
+        "20261219-99": "ready",
+        "20261219-100": "ready",
+        "20261220-01": "unrecognized",
+    }
+
+
+@pytest.mark.parametrize("options", [(), ("--compact",)])
+def test_observe_expected_run_without_ready_run(site, project, tmp_path, monkeypatch, run_cli, options):
+    from unittest.mock import Mock
+
+    pd = G.create_plan(project, "empty")
+    args = ("graph", "observe", pd.path, "--project", project, "--expect-run", "20261219-01", *options)
+    code, out = cli(tmp_path, site, *args)
+    assert code == 2 and out["error"]["code"] == "no-run"
+    (pd.runs_dir / "20261219-01").mkdir(parents=True)
+    code, out = cli(tmp_path, site, *args)
+    assert code == 2 and out["error"]["code"] == "no-run"
+
+    latest = Mock(return_value=None)
+    opened = Mock(side_effect=AssertionError("must not open a store"))
+    monkeypatch.setattr(G.PlanDir, "latest_run_id", latest)
+    monkeypatch.setattr(G, "open_run_store", opened)
+    code, out = run_cli(*args)
+    assert code == 2 and out["error"]["code"] == "no-run"
+    latest.assert_called_once_with()
+    opened.assert_not_called()
+
+    backup = pd.runs_dir / "000-backup"
+    backup.mkdir()
+    (backup / G.RUN_FILE).write_text(json.dumps({"schema": G.RUN_SCHEMA}))
+    code, out = cli(tmp_path, site, *args)
+    assert code == 13 and out == {
+        "result": "superseded",
+        "plan": pd.name,
+        "expected_run_id": "20261219-01",
+        "actual_run_id": "000-backup",
+    }
+
+
 def test_guidance_snapshot_records_source_identity_revision_and_rationale(pim_binding, project, tmp_path):
     git = ["git", "-C", str(project), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
     subprocess.run(["git", "init", "-q", str(project)], check=True)
