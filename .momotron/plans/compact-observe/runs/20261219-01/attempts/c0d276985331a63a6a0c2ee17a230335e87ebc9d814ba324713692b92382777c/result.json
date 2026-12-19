@@ -1,0 +1,15 @@
+{
+ "outputs": {
+  "findings": [
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "observe",
+    "text": "Controller._decision_state in skills/momotron/scripts/momotron_lib/graph_execute.py accumulates open requests and recorded refusals independently. A single observation can therefore contain both. Add a case with one rejected active gate and a separate open request. Assert that compact output retains the rejection and the open request's ID, generation, reason and choices in the same response. Separate fixtures for each state would also pass a projection that drops the pending decision whenever a rejection exists."
+   }
+  ],
+  "verdict": "accept"
+ },
+ "status": "succeeded",
+ "summary": "GPT-6.2 Astra (codex/gpt-6.2-astra) accepts revision 2 of #45. Checked the pinned plan against the issue, run discovery and store opening, full observer, CLI exit handling, and installed progress helper. No blocking findings. One nonblocking regression case covers simultaneous decisions."
+}

@@ -1,0 +1,66 @@
+{
+ "artifacts": {
+  "docs/graph-runtime.md": "0fd4aec26cf2725cb0bd77912be2d06a6c7bd77705a7ca01e0c0974c056fbc49",
+  "skills/momorun/SKILL.md": "b72fb5a37fb4e350fcd2494b80af89fdf53ebb687c7f65cd0a67add669ffe725",
+  "skills/momorun/scripts/progress": "b27f3a801060c2815753b350a26752fccde7f111dc6ad548d432ff430822ccb1",
+  "skills/momotron/scripts/momotron_lib/cli.py": "832a5c6a026c57806f69bb0ff92cf6736181c86cc4cc225ee29696c4a45c042a",
+  "skills/momotron/scripts/momotron_lib/graph_execute.py": "5ec86d5229242b865312bc5e3f718fe7fc9a550ce2edc85d2cb87082987fa37b",
+  "skills/momotron/scripts/momotron_lib/graph_layout.py": "3ec380069129cba54cd916e9db071b956af52e2a8d5bc0e86f9b5d24db60cc96",
+  "skills/momotron/scripts/momotron_lib/verbs_graph.py": "02d1926777f896be6b6207527725b147f3decfb418150bc1565e10513ff2b2b3",
+  "tests/test_graph_execute.py": "8dbff54b12d3717cfb6645dc5498d98d249bf0bfffdc6866ad01d306e6b16e10",
+  "tests/test_graph_layout.py": "8d60d81a4ea693d379c5888fe707a16050d7f02036b0cbed29a23c5992c1616d",
+  "tests/test_installation.py": "4aba62448f4787fd7257bdbb378607c137c416f485b35c7ef24dafb1107c65b3"
+ },
+ "attempt": "50c346582ecbae48f4bfdc290fb2b06bb05460aaf552dec1ea4a163522da307f",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "skills/momotron/scripts/momotron_lib/cli.py",
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/graph_layout.py",
+    "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+    "tests/test_graph_execute.py",
+    "tests/test_graph_layout.py",
+    "tests/test_installation.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "0059689b54b1351107a9aa4ef48e86c2c81101aef1c7c88c42e241e83c19825c",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "d2763b585a0035dc618b94958807978fc1264a4184b13fc42031b63bd62a09f3",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "docs/graph-runtime.md",
+    "skills/momorun/SKILL.md",
+    "skills/momorun/scripts/progress",
+    "skills/momotron/scripts/momotron_lib/cli.py",
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/graph_layout.py",
+    "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+    "tests/test_graph_execute.py",
+    "tests/test_graph_layout.py",
+    "tests/test_installation.py"
+   ],
+   "summary": "Compact output includes plan/run IDs, controller health/state/phase and current owner, numeric task counts, nonempty all-owner completion, open decisions and recorded refusals. Expected-run checks select the current ready ID once and reject historical-selection combinations; supersession exits 13 before store open. The progress helper passes through JSON and treats blocked-human status 11 as successful reporting. Removed jq dependency. Native tests verified EDN and Ladybug progress, simultaneous rejection and open decision, open epic with 1/1 closed tasks, selection across suffix 99/100 with store-open and traversal instrumentation, observation failures, and full live observation regressions. PIM rejects a truly empty mounted definition, so the empty-owner case was exercised through the production CLI with the state traversal returning an empty mapping. Evidence: MOMOTRON_PIM_REQUIRE=1 uv run pytest -q tests/test_graph_execute.py -k 'compact_ or observe or decision_gate or plan_gate or read_session or read_view' (11 passed); uv run pytest -q tests/test_installation.py with MOMOTRON_PIM_REQUIRE=1 (8 passed); final native graph_execute/graph_layout selection 'compact_ or test_execute_prompts_the_controller_session or test_discovery_orders_allocated_ids or test_observe_expected_run_without_ready_run or test_the_cost_of_a_step' (12 passed). Ruff check, Ruff format check for seven changed Python files, git diff --check and bash -n for progress passed."
+  },
+  "status": "succeeded",
+  "summary": "Implemented compact graph observation and expected-current-run selection, adopted the contract in Momorun progress, and passed native observer, layout, installation and lint checks."
+ }
+}

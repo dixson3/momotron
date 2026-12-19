@@ -1,0 +1,41 @@
+{
+ "accepts": {
+  "findings": {
+   "required": true,
+   "type": "array"
+  },
+  "verdict": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "red-team",
+ "attempt": "c0d276985331a63a6a0c2ee17a230335e87ebc9d814ba324713692b92382777c",
+ "description": null,
+ "element": "plan-validation#round/red-team",
+ "kind": "agent",
+ "occurrence": "92c7afc9a8ee29577cf59e905ff3a83602a7886c2e6a106e62513e1f23732174",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-validation",
+ "process_run": "522ad4c9a5288e34e9ec439434ee622431115733b87c09b976821328c74256c8",
+ "result_path": "{{momotron:run}}/attempts/c0d276985331a63a6a0c2ee17a230335e87ebc9d814ba324713692b92382777c/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-validation/agents/red-team.md",
+  "sha256": "b944c7e91bbf66ff5e577e0f23a7a0d7e74052d51f45ab1649353d986db3f68b",
+  "text": "# Plan red-team\n\nChallenge the plan revision in the packet independently: you do not see the reviewer's findings\nfor this round. Look for contradictory criteria, hidden assumptions, unbounded work and missing\nfailure paths. Return the same shape as the reviewer: `outputs.verdict` and `outputs.findings`\n(each with `subject`, `severity: blocking|nonblocking` and `disposition: open`). Only `blocking`\nfindings send an accepted round back for revision; `nonblocking` ones become notes with the\naccepted revision.\n"
+ },
+ "round": "522ad4c9a5288e34e9ec439434ee622431115733b87c09b976821328c74256c8",
+ "run_id": "20261219-01",
+ "schema": "momotron-graph-packet/1",
+ "subject": {
+  "digest": "dd3ea00a9a20f354acfc2f45bdd195deb9b75877595b89e107eb906d10b7c25f",
+  "file": "file:revisions/dd3ea00a9a20f354acfc2f45bdd195deb9b75877595b89e107eb906d10b7c25f.edn",
+  "plan": "(pim {:format :pim/document :version 1 :role :definition :id \"compact-observe\"}\n  (namespace work {:app issue}\n    (epic delivery {:title \"Expose run-checked compact progress for Momorun (#45)\" :description \"The full observer already reads controller health, mounted owners and pending requests. Momorun currently reinterprets that response in jq. Implement a native opt-in view from the same observation and adopt it in the companion skill.\"})\n    (issue observe {:title \"Implement and adopt the compact observation contract\" :description \"Add graph observe --compact and an expected-current-run precondition (--expect-run ID). Compare the expected ID with the current delivery's latest ID, independently of historical --run selection; reject ambiguous combinations or define and test them. Select the latest ready run by date and numeric sequence exactly once and open that explicit ID. Cover suffixes 99 and 100: expecting 99 reports 100 before store open, expecting 100 selects 100. Simulate a subsequent latest-ID change and assert the opened run and reported ID agree. Return machine-readable supersession with expected and actual IDs before opening the wrong run store. Derive compact progress from the same read-only observation, without a second store traversal, controller lease, prompt or unbounded wait. Keep the ordinary full observer envelope and exit behavior compatible. Give Momorun a thin pass-through: progress must deliver valid blocked-human JSON to the overseeing session successfully, while propagating observation failures. Document the output, switches, CLI status and helper behavior.\" :acceptance \"Through production CLI and helper entry points, cover normal progress, completed owners, empty graph (not completed), rejected gate and open intervention with actionable identity/reason, run mismatch distinct from errors, and underlying observation error. Report plan/run IDs, health/state/current owner, numeric closed and total task counts, and nonempty-graph completion. A closed task under an open epic gives counts 1/1 but completion false. Include request ID, generation, reason and legal choices for an open decision and distinguish a recorded rejection. Existing full observer and historical run selection continue to work. Keep observations bounded and free of writes to run state. Remove jq projection and its obsolete dependency, update installation test doubles and documentation. Run targeted native tests on supported storage, the existing observer and install regressions, and lint. Return changed relative paths and test evidence.\"})\n    (contains task delivery observe)))\n",
+  "revision": 2
+ },
+ "title": "Challenge the same revision"
+}
