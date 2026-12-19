@@ -5,7 +5,7 @@ Ownership split
 * **PIM owns semantics and state**: plan validation and instantiation, issue-app dependency
   readiness, process activation and gateway routing, run / occurrence / attempt identity, the
   rework budget for process tasks, and every durable record. Momotron reaches it only through
-  the native Python binding's document API (``pim.doc_*``), never through the low-level
+  the native Python binding's document or namespace API, never through the low-level
   ``Store`` facade (#47) and never through a subprocess.
 * **Momotron is the executor**: it builds packets, hands work to a worker (the current session,
   a test worker or a script executor), runs acceptance checks with ``pim_worker``,
@@ -20,9 +20,11 @@ Coordination between workers
 * Every plan write (claim, ``set``, ``close``) and every ``run-start`` carries
   ``expected_frontier`` from a read taken before the props it depends on, so a write based on a
   stale read fails with ``conflict`` and is re-evaluated instead of overwriting.
-* A plan-task claim and its attempt record are one write; a process step records its run in
-  ``:invocation`` under a frontier check. A worker that started a run and then finds another
-  invocation recorded keeps the recorded one and lists its own run in ``:abandoned_runs``.
+* A plan-task claim and its attempt record are separate frontier-checked writes. In version 1 a
+  process step records its run in ``:invocation`` under a frontier check. A worker losing that
+  race keeps the recorded run and lists its own in ``:abandoned_runs``. Version 2 uses one
+  native EDN store, with the mounted task as owner of an atomic PIM invocation. A workspace
+  lock covers native head comparison, writes and the claimant recheck before invocation.
 
 There is no second implementation of readiness, activation or routing here. The only state this
 module writes outside PIM is the static workspace layout (``pim-workspace.json``) and
@@ -34,6 +36,7 @@ The workspace CLI is optional and the PIM binding is imported lazily.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import getpass
 import importlib
 import importlib.util
@@ -43,6 +46,7 @@ import re
 import secrets
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -63,6 +67,10 @@ from .schema import check_params
 
 PACKET_SCHEMA = "momotron-pim-packet/1"
 WORKSPACE_SCHEMA = "momotron-pim-workspace/1"
+SHARED_WORKSPACE_SCHEMA = "momotron-pim-workspace/2"
+SHARED_STORE = "workspace.edn"
+SHARED_LOCK = ".momotron-workspace.lock"
+INVOCATION_HOOK = "process"
 WS_FILE = "pim-workspace.json"
 CLAIMANT_FILE = ".momotron-claimant"  # per-workspace CLI session claimant (gitignored)
 ACTOR = "momotron"
@@ -675,6 +683,9 @@ class Workspace:
         processes/<pid>/          copied process directory (process.edn, roles, scripts)
         processes/<pid>.inst.edn  one PIM process instance per process id; every run lives here
         attempts/<step>[/<element>]#<n>/  packet.json, result.json, artifacts/
+
+    Version 2 replaces the separate instances with ``workspace.edn`` and records
+    each definition mount, namespace and local alias map in the manifest.
     """
 
     def __init__(self, path: Path):
@@ -686,8 +697,20 @@ class Workspace:
             self.meta = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise MomoError("not-a-pim-workspace", f"cannot read {f}: {exc}") from None
-        if not isinstance(self.meta, dict) or self.meta.get("schema") != WORKSPACE_SCHEMA:
-            raise MomoError("not-a-pim-workspace", f"{f}: expected {WORKSPACE_SCHEMA!r}")
+        if not isinstance(self.meta, dict) or self.meta.get("schema") not in (
+            WORKSPACE_SCHEMA,
+            SHARED_WORKSPACE_SCHEMA,
+        ):
+            raise MomoError("not-a-pim-workspace", f"{f}: unsupported workspace schema")
+        if self.shared:
+            identity = self.meta.get("store_identity")
+            if not isinstance(identity, dict) or any(
+                not isinstance(identity.get(key), str) or not identity[key]
+                for key in ("store_id", "journal_id")
+            ):
+                raise MomoError("not-a-pim-workspace", f"{f}: missing shared store identity")
+            with self._shared_lock():
+                self._shared_handle(self.meta["plan"])
         # The default claimant of this handle; pass an explicit claimant to resume as another.
         self.claimant = default_claimant()
 
@@ -736,6 +759,8 @@ class Workspace:
         cfg=None,
         process_dirs: dict | None = None,
         bindings: dict | None = None,
+        *,
+        shared: bool = False,
     ) -> Workspace:
         """Build the workspace in a temporary sibling directory and rename it into place, so a
         failed init leaves nothing behind and can simply be retried."""
@@ -749,7 +774,10 @@ class Workspace:
         tmp = dest.parent / f".{dest.name}.init-{uuid.uuid4().hex[:12]}"
         tmp.mkdir()
         try:
-            cls._build(plan_definition, tmp, cfg, process_dirs, bindings)
+            meta = cls._build(plan_definition, tmp, cfg, process_dirs, bindings)
+            if shared:
+                cls._build_shared(tmp, meta)
+            L.atomic_write(tmp / WS_FILE, (json.dumps(meta, indent=1) + "\n").encode())
             if dest.exists():
                 dest.rmdir()  # empty (checked above)
             os.rename(tmp, dest)
@@ -761,7 +789,7 @@ class Workspace:
     @staticmethod
     def _build(
         plan_definition: Path, tmp: Path, cfg, process_dirs: dict | None, bindings: dict | None
-    ) -> None:
+    ) -> dict:
         v = validate(plan_definition)
         if v.get("app") != "issue":
             raise MomoError(
@@ -831,7 +859,179 @@ class Workspace:
             proc = doc("show", tmp / meta["processes"][pid]["instance"], meta["processes"][pid]["alias"])
             check_params(proc["node"]["props"].get("parameters") or {}, params, f"{step}.params")
         (tmp / ".gitignore").write_text(f"# local to this machine and session\n{CLAIMANT_FILE}\n")
-        L.atomic_write(tmp / WS_FILE, (json.dumps(meta, indent=1) + "\n").encode())
+        return meta
+
+    @staticmethod
+    def _build_shared(tmp: Path, meta: dict) -> None:
+        """Mount the validated, copied definitions in one native EDN store."""
+        pim = binding()
+        try:
+            store = pim.Pim(f"edn:{tmp / SHARED_STORE}", None, cwd=str(tmp), actor=ACTOR, create=True)
+            mounts: dict[str, dict] = {}
+            for mount, entry, definition in [
+                ("plan", meta["plan"], "plan.edn"),
+                *(
+                    (f"process-{i}", entry, f"{entry['dir']}/process.edn")
+                    for i, entry in enumerate(meta["processes"].values())
+                ),
+            ]:
+                semantic = entry.get("semantic_sha256", meta["plan_semantic_sha256"])
+                mounted = mounts.get(semantic)
+                if mounted is None:
+                    mounted = store.graph_mount({"file": definition, "as": mount})
+                    mounts[semantic] = mounted
+                instance = tmp / entry.pop("instance")
+                instance.unlink()
+                instance.with_name(instance.name + ".lock").unlink(missing_ok=True)
+                entry.pop("db")
+                entry.update(
+                    namespace=mounted["namespace"],
+                    mount=mounted["name"],
+                    mount_sha256=mounted["sha256"],
+                    nodes={n["alias"]: n["id"] for n in mounted["nodes"]},
+                )
+            identity = store.store_identity()
+            meta["store_identity"] = {key: identity[key] for key in ("store_id", "journal_id")}
+        except pim.PimError as e:
+            raise pim_error(e, "workspace-init") from None
+        meta.update(schema=SHARED_WORKSPACE_SCHEMA, mode="shared", store=SHARED_STORE)
+        with (tmp / ".gitignore").open("a") as f:
+            f.write(f"{SHARED_LOCK}\n")
+
+    @property
+    def shared(self) -> bool:
+        return self.meta["schema"] == SHARED_WORKSPACE_SCHEMA
+
+    @contextlib.contextmanager
+    def _shared_lock(self) -> Iterator[None]:
+        """Serialize workspace CAS and claimant checks across Momotron processes."""
+        with (self.path / SHARED_LOCK).open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+
+    def _shared_handle(self, entry: dict) -> Any:
+        pim = binding()
+        try:
+            handle = store_handle(
+                pim, f"edn:{self.path / self.meta['store']}", entry["namespace"], cwd=self.path
+            )
+            identity = handle.store_identity()
+        except pim.PimError as e:
+            raise pim_error(e, "store-identity") from None
+        actual = {key: identity[key] for key in ("store_id", "journal_id")}
+        expected = self.meta["store_identity"]
+        if actual != expected:
+            raise MomoError(
+                "pim-store-mismatch",
+                f"{self.path}: shared store identity changed",
+                expected=expected,
+                actual=actual,
+            )
+        return handle
+
+    @staticmethod
+    def _shared_frontier(handle: Any) -> str:
+        return handle.store_identity()["head"]
+
+    @staticmethod
+    def _shared_node(aliases: dict[str, str], node: dict) -> dict:
+        return {
+            **node,
+            "alias": aliases.get(node["id"], node["id"]),
+            "status": node.get("effective_status", node["status"]),
+        }
+
+    def _shared_show(self, handle: Any, entry: dict, target: str | None, frontier: str) -> dict:
+        aliases = {v: k for k, v in entry["nodes"].items()}
+        if target is not None:
+            return {
+                "node": self._shared_node(aliases, handle.node_show(id=target)["node"]),
+                "frontier": frontier,
+            }
+        process_key = f"{entry['mount']}#{entry['alias']}" if "alias" in entry else None
+        nodes = [
+            self._shared_node(aliases, n)
+            for n in handle.node_list()["nodes"]
+            if n["id"] in aliases
+            or (
+                process_key is not None
+                and n["kind"] == "process-run"
+                and n["props"].get("process") == process_key
+            )
+        ]
+        return {"nodes": nodes, "frontier": frontier}
+
+    @staticmethod
+    def _shared_run_doc(
+        handle: Any, entry: dict, run_op: str, target: str, options: dict, by: str | None
+    ) -> dict:
+        for key in ("outputs", "result", "params"):
+            if key in options:
+                options[key] = json.dumps(options[key])
+        result = handle.run("run", {"op": run_op, "target": target, **options}, by=by)
+        if run_op in ("show", "ready"):
+            # Mounted definitions qualify aliases. The packet and attempt contract uses local keys.
+            prefix = f"{entry['mount']}#"
+            for key in ("occurrences", "actionable"):
+                for occurrence in result.get(key, []):
+                    occurrence["element"] = occurrence["element"].removeprefix(prefix)
+        return result
+
+    def _shared_doc(self, entry: dict, op: str, *args: Any, **kw: Any) -> dict:
+        pim = binding()
+        with self._shared_lock():
+            try:
+                handle = self._shared_handle(entry)
+                frontier = self._shared_frontier(handle)
+                expected = kw.pop("expected_frontier", None)
+                if expected is not None and expected != frontier:
+                    raise MomoError("pim-conflict", "workspace frontier changed")
+                target = args[0] if args else None
+                if isinstance(target, str):
+                    target = target.removeprefix(f"{entry['mount']}#")
+                target = entry["nodes"].get(target, target)
+                if op == "show":
+                    return self._shared_show(handle, entry, target, frontier)
+                if op == "ready":
+                    aliases = {v: k for k, v in entry["nodes"].items()}
+                    ready = handle.builtin("readiness")["ready"]
+                    return {
+                        "ready": [aliases[n["id"]] for n in ready if n["id"] in aliases],
+                        "frontier": frontier,
+                    }
+                by = kw.pop("by", None)
+                options = {k.replace("_", "-"): v for k, v in kw.items() if v is not None}
+                if op == "set":
+                    if unset := options.pop("unset", []):
+                        options["set"] = [*options.get("set", []), *(f"{key}=null" for key in unset)]
+                    result = handle.node_update({"id": target, **options, "by": by})
+                elif op in ("claim", "close"):
+                    result = handle.run(op, {"id": target, **options}, by=by)
+                elif op.startswith("run-"):
+                    run_op = op[4:]
+                    result = self._shared_run_doc(handle, entry, run_op, target, options, by)
+                    if run_op in ("show", "ready"):
+                        return {**result, "frontier": frontier}
+                else:
+                    raise MomoError("internal-error", f"unsupported shared workspace operation {op}")
+                return {"result": result, "frontier": self._shared_frontier(handle)}
+            except pim.PimError as e:
+                raise pim_error(e, op) from None
+
+    def _plan_doc(self, op: str, *args: Any, **kw: Any) -> dict:
+        if self.shared:
+            return self._shared_doc(self.meta["plan"], op, *args, **kw)
+        f, fz = self.plan_file()
+        return doc(op, f, *args, frozen=fz, **kw)
+
+    def _process_doc(self, pid: str, op: str, *args: Any, **kw: Any) -> dict:
+        if self.shared:
+            return self._shared_doc(self.meta["processes"][pid], op, *args, **kw)
+        f, fz = self.process_file(pid)
+        return doc(op, f, *args, frozen=fz, **kw)
 
     # -- files --------------------------------------------------------------------------
 
@@ -844,6 +1044,10 @@ class Workspace:
         return self.meta["mode"] == "frozen"
 
     def _target(self, entry: dict) -> tuple[Path, bool]:
+        if self.shared:
+            raise MomoError(
+                "pim-gap", "shared workspaces use namespaces of one store, not document instance files"
+            )
         key = "db" if self.frozen else "instance"
         return self.path / entry[key], self.frozen
 
@@ -859,6 +1063,10 @@ class Workspace:
     def freeze(self) -> dict:
         """Freeze every instance into a LadybugDB store directory (PIM ``doc freeze``); later operations use
         ``frozen=True`` against the stores, keeping every id."""
+        if self.shared:
+            raise MomoError(
+                "pim-gap", "shared workspaces already use a native store; freeze is supported only for v1"
+            )
         if self.frozen:
             raise MomoError("pim-already-frozen", f"{self.path} is already frozen")
         out = {}
@@ -873,16 +1081,22 @@ class Workspace:
 
     def plan_snapshot(self) -> tuple[str, list[dict]]:
         """The plan frontier and node list, read together (take this *before* reading props)."""
-        f, fz = self.plan_file()
-        s = doc("show", f, frozen=fz)
+        s = self._plan_doc("show")
         return s["frontier"], s["nodes"]
 
     def plan_nodes(self) -> list[dict]:
         return self.plan_snapshot()[1]
 
     def plan_node(self, alias: str) -> dict:
-        f, fz = self.plan_file()
-        return doc("show", f, alias, frozen=fz)["node"]
+        node = self._plan_doc("show", alias)["node"]
+        if self.shared:
+            props = node["props"]
+            # V2 reads the native binding exclusively, even if the definition supplied legacy props.
+            props.pop("invocation", None)
+            props.pop("abandoned_runs", None)
+            if props.get("process") and (inv := self._shared_invocation(node)) is not None:
+                props["invocation"] = inv
+        return node
 
     def plan_epic(self) -> dict:
         """Props of the plan-level epic (alias = plan id), if any."""
@@ -893,18 +1107,21 @@ class Workspace:
 
     def ready_steps(self) -> list[str]:
         """Issue-app dependency readiness, restricted to executable steps (epics group)."""
-        f, fz = self.plan_file()
-        ready = doc("ready", f, frozen=fz)["ready"]
+        ready = self._plan_doc("ready")["ready"]
         kinds = {n["alias"]: n["kind"] for n in self.plan_nodes()}
         return [a for a in ready if kinds.get(a) == "task"]
 
     def run_show(self, pid: str, run: str) -> dict:
-        f, fz = self.process_file(pid)
-        return doc("run-show", f, run, frozen=fz)
+        return self._process_doc(pid, "run-show", run)
 
     def process_frontier(self, pid: str) -> str:
-        f, fz = self.process_file(pid)
-        return doc("show", f, frozen=fz)["frontier"]
+        if self.shared:
+            pim = binding()
+            try:
+                return self._shared_frontier(self._shared_handle(self.meta["processes"][pid]))
+            except pim.PimError as e:
+                raise pim_error(e, "store-identity") from None
+        return self._process_doc(pid, "show")["frontier"]
 
     def _run_summary(self, pid: str, run: str) -> dict:
         show = self.run_show(pid, run)
@@ -948,8 +1165,7 @@ class Workspace:
         frontier = frontier or expected_frontier
         if not frontier:  # every plan write is frontier-checked
             raise MomoError("internal-error", f"plan {op} on {alias!r} without expected_frontier")
-        f, fz = self.plan_file()
-        return doc(op, f, alias, frozen=fz, expected_frontier=frontier, **kw)
+        return self._plan_doc(op, alias, expected_frontier=frontier, **kw)
 
     def _update_step(self, alias: str, fn: Callable[[dict], tuple[dict | None, Any]], by: str) -> Any:
         """Read-modify-write of one step under a frontier check, retried on conflict.
@@ -969,13 +1185,19 @@ class Workspace:
             "pim-contended", f"step {alias!r} kept changing under concurrent writers; retry later"
         )
 
+    def _prop_value(self, value: Any) -> str:
+        return json.dumps(value) if self.shared else edn(value)
+
     def _set_attempts(
         self, alias: str, attempts: list[dict], by: str, extra: list[str] | None = None
     ) -> None:
         """Replace the attempt records of ``alias`` (frontier-checked, retried on conflict)."""
         self._update_step(
             alias,
-            lambda _p: ({"set": [f"momotron_attempts={edn(attempts)}"], "set_str": extra or []}, None),
+            lambda _p: (
+                {"set": [f"momotron_attempts={self._prop_value(attempts)}"], "set_str": extra or []},
+                None,
+            ),
             by,
         )
 
@@ -1065,11 +1287,14 @@ class Workspace:
             attempts = list(props.get("momotron_attempts") or [])
             att = {"n": len(attempts) + 1, "claimant": claimant, "state": "running", "at": _now_ms()}
             self._plan_write(
-                "set", n["alias"], frontier, by=claimant, set=[f"momotron_attempts={edn([*attempts, att])}"]
+                "set",
+                n["alias"],
+                frontier,
+                by=claimant,
+                set=[f"momotron_attempts={self._prop_value([*attempts, att])}"],
             )
             return None
-        f, fz = self.plan_file()
-        rd = doc("ready", f, frozen=fz)
+        rd = self._plan_doc("ready")
         kinds = {n["alias"]: n["kind"] for n in nodes}
         for alias in [a for a in rd["ready"] if kinds.get(a) == "task"]:
             props = self.plan_node(alias)["props"]  # read after rd's frontier
@@ -1086,7 +1311,7 @@ class Workspace:
                 alias,
                 claimed["frontier"],
                 by=claimant,
-                set=[f"momotron_attempts={edn([*attempts, att])}"],
+                set=[f"momotron_attempts={self._prop_value([*attempts, att])}"],
             )
             return self._handoff_plan(alias, self.plan_node(alias), att)
         if stranded:
@@ -1117,10 +1342,85 @@ class Workspace:
 
     # -- process steps -------------------------------------------------------------------
 
+    def _invocation_projection(self, pid: str, record: dict, owner: str) -> dict:
+        entry = self.meta["processes"][pid]
+        plan = self.meta["plan"]
+        binding = record["binding"]
+        definition = binding["definition"]
+        if (
+            record["namespace"] != entry["namespace"]
+            or definition["process"] != entry["nodes"][entry["alias"]]
+            or definition["process_key"] != f"{entry['mount']}#{entry['alias']}"
+            or definition["mount"] != entry["mount"]
+            or definition["mount_sha256"] != entry["mount_sha256"]
+            or binding["owner"] != owner
+            or binding["owner_namespace"] != plan["namespace"]
+        ):
+            raise MomoError(
+                "pim-conflict",
+                f"native invocation for owner {owner} does not match workspace definition {pid!r}",
+            )
+        return {
+            "process": pid,
+            "process_alias": entry["alias"],
+            "run": record["run"],
+            "namespace": entry["namespace"],
+            "definition_sha256": definition["definition_sha256"],
+            "binding": binding,
+        }
+
+    def _shared_invocation(self, node: dict) -> dict | None:
+        pid = node["props"]["process"]
+        pim = binding()
+        try:
+            records = self._shared_handle(self.meta["processes"][pid]).invocations(
+                node["id"], owner_namespace=self.meta["plan"]["namespace"]
+            )["invocations"]
+        except pim.PimError as e:
+            raise pim_error(e, "invocations") from None
+        generation = node["props"].get("hook_generation", 1)
+        for record in reversed(records):
+            b = record["binding"]
+            if (
+                b["hook"] == INVOCATION_HOOK
+                and b["generation"] == generation
+                and b["plan"] == self.meta["plan"]["mount"]
+            ):
+                return self._invocation_projection(pid, record, node["id"])
+        return None
+
+    def _start_shared_run(self, step: str, claimant: str) -> dict:
+        pim = binding()
+        with self._shared_lock():
+            try:
+                plan = self.meta["plan"]
+                owner = plan["nodes"][step]
+                current = self._shared_handle(plan).node_show(id=owner)["node"]
+                props = current["props"]
+                if props.get("assignee") != claimant or props.get("status") != "in_progress":
+                    raise MomoError("not-claimant", f"step {step!r} is not claimed by {claimant!r}")
+                pid = props["process"]
+                entry = self.meta["processes"][pid]
+                record = self._shared_handle(entry).invoke(
+                    entry["nodes"][entry["alias"]],
+                    owner=owner,
+                    hook=INVOCATION_HOOK,
+                    owner_namespace=plan["namespace"],
+                    plan=plan["mount"],
+                    generation=props.get("hook_generation", 1),
+                    params=props.get("params") or {},
+                    by=claimant,
+                )
+                return self._invocation_projection(pid, record, owner)
+            except pim.PimError as e:
+                raise pim_error(e, "invoke") from None
+
     def _start_run(self, step: str, props: dict, claimant: str) -> dict | None:
         """Start the step's PIM run and record it as the step's invocation. Only the step's
         assignee may do this. If another invocation was recorded meanwhile, the recorded one wins
         and this run is listed in ``:abandoned_runs``; returns the invocation now in force."""
+        if self.shared:
+            return self._start_shared_run(step, claimant)
         if props.get("assignee") != claimant:
             raise MomoError("not-claimant", f"step {step!r} is claimed by {props.get('assignee')!r}")
         pid = props["process"]
@@ -1163,12 +1463,11 @@ class Workspace:
         self, step: str, props: dict, inv: dict, claimant: str, plan_frontier: str
     ) -> dict | None:
         pid = inv["process"]
-        f, fz = self.process_file(pid)
-        r = doc("run-ready", f, inv["run"], frozen=fz)
+        r = self._process_doc(pid, "run-ready", inv["run"])
         if r["completed"]:
             # Since pim ADR 0017 an exhausted (or excepted) step ends the run with a terminal
             # outcome instead of leaving it blocked: read the outcome before closing the step.
-            done = doc("run-show", f, inv["run"], frozen=fz)
+            done = self.run_show(pid, inv["run"])
             oc = done.get("outcome") or {}
             if oc.get("terminal") and not oc.get("success"):
                 stuck = [o for o in done["occurrences"] if o["status"] in ("blocked", "failed", "exhausted")]
@@ -1185,21 +1484,21 @@ class Workspace:
                 "close", step, plan_frontier, reason=f"process run {inv['run']} completed", by=claimant
             )
             return None
-        show = doc("run-show", f, inv["run"], frozen=fz)
+        show = self.run_show(pid, inv["run"])
         running = [o for o in show["occurrences"] if o["status"] == "running"]
         for o in running:
             a = o["attempts"][-1]
             if a.get("actor") == claimant and o["kind"] == "exclusive-gateway":
                 # Claimed before a crash but never completed: let PIM route it now. A gateway is
                 # never handed out as a task packet.
-                doc(
+                self._process_doc(
+                    pid,
                     "run-complete",
-                    f,
                     o["occurrence"],
                     attempt=a["attempt"],
                     by=claimant,
-                    frozen=fz,
-                    expected_frontier=self.process_frontier(pid),
+                    # A shared frontier also protects the preceding plan-assignee read.
+                    expected_frontier=plan_frontier if self.shared else self.process_frontier(pid),
                 )
                 return None
             if a.get("actor") == claimant:
@@ -1217,19 +1516,22 @@ class Workspace:
                 ],
             }
         for a in r["actionable"]:
-            claimed = doc(
-                "run-claim", f, a["occurrence"], by=claimant, expected_frontier=r["frontier"], frozen=fz
+            claimed = self._process_doc(
+                pid,
+                "run-claim",
+                a["occurrence"],
+                by=claimant,
+                expected_frontier=plan_frontier if self.shared else r["frontier"],
             )
             c = claimed["result"]
             if a["kind"] == "exclusive-gateway":
                 # PIM routes the gateway from its predecessors' outputs.route, else :default.
-                doc(
+                self._process_doc(
+                    pid,
                     "run-complete",
-                    f,
                     a["occurrence"],
                     attempt=c["attempt"],
                     by=claimant,
-                    frozen=fz,
                     expected_frontier=claimed["frontier"],
                 )
                 return None
@@ -1245,9 +1547,8 @@ class Workspace:
         from PIM-owned state only: the step's recorded invocation and params, the process
         element's props and the process parameters. Read-only."""
         pid = inv["process"]
-        f, fz = self.process_file(pid)
-        el = doc("show", f, element, frozen=fz)["node"]["props"]
-        proc_props = doc("show", f, inv["process_alias"], frozen=fz)["node"]["props"]
+        el = self._process_doc(pid, "show", element)["node"]["props"]
+        proc_props = self._process_doc(pid, "show", inv["process_alias"])["node"]["props"]
         params = check_params(
             proc_props.get("parameters") or {}, step_props.get("params") or {}, f"{step}.params"
         )
@@ -1373,6 +1674,7 @@ class Workspace:
             "allowed": R.allowed_writes(packet),
             "protected": [
                 f"{b}/{WS_FILE}",
+                f"{b}/.settlements/",
                 f"{b}/plan.edn",
                 f"{b}/plan.inst.edn",
                 f"{b}/plan.db",
@@ -1512,83 +1814,227 @@ class Workspace:
         if holder != claimant:
             raise MomoError("not-claimant", f"{akey} is held by {holder!r}, not {claimant!r}")
 
+    @staticmethod
+    def _settlement_fd(path: Path, flags: int) -> int:
+        """An authoritative file must be regular, unlinked from other names and never followed."""
+        fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise MomoError("settlement-invalid", f"invalid settlement file {path}")
+            return fd
+        except BaseException:
+            os.close(fd)
+            raise
+
+    @contextlib.contextmanager
+    def _controller_lock(self, key: str) -> Iterator[Path]:
+        """Controller-owned locks, addressed only by verified PIM node IDs."""
+        if not re.fullmatch(r"(?:step-)?[0-9a-f]{64}", key):
+            raise MomoError("settlement-invalid", f"invalid PIM lock identity {key!r}")
+        base = self.path / ".settlements"
+        try:
+            base.mkdir(mode=0o700, exist_ok=True)
+            if not stat.S_ISDIR(base.lstat().st_mode):
+                raise MomoError("settlement-invalid", f"invalid settlement directory {base}")
+            L._fsync_dir(self.path)
+            fd = self._settlement_fd(base / f"{key}.lock", os.O_RDWR | os.O_CREAT)
+        except OSError as e:
+            raise MomoError("settlement-invalid", f"cannot open settlement lock: {e}") from e
+        with os.fdopen(fd, "r+b") as lock:
+            # Keep the lock inode in place across submissions, including after a lost reply.
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            except OSError as e:
+                raise MomoError("settlement-invalid", f"cannot acquire settlement lock: {e}") from e
+            yield base
+
+    @contextlib.contextmanager
+    def _step_settlement_lock(self, step: str) -> Iterator[None]:
+        """Fence takeover against the final ownership check and write on legacy v1 workspaces.
+
+        Shared stores already fence both with one frontier. Legacy plan and process heads
+        are independent, so cooperating Momotron writers also synchronize on the plan node.
+        The submitter acquires its attempt lock first and the step lock only after checks.
+        Takeover needs only the step lock. Native clients bypassing Momotron cannot coordinate.
+        """
+        if self.shared:
+            yield
+        else:
+            node_id = self.plan_node(step)["id"]
+            with self._controller_lock(f"step-{node_id}"):
+                yield
+
+    @staticmethod
+    def _occ_settlement_payload(res: dict, checks: list[dict], artifact_dir: str) -> tuple[str, dict]:
+        failed = [c["name"] for c in checks if not c["passed"]]
+        if res["status"] == "succeeded" and not failed:
+            return "run-complete", {
+                "outputs": res["outputs"],
+                "result": {
+                    "status": res["status"],
+                    "summary": res["summary"],
+                    "artifacts": res["artifacts"],
+                    "artifact_dir": artifact_dir,
+                    "checks": [{k: c[k] for k in ("name", "exit", "passed")} for c in checks],
+                },
+            }
+        why = "worker reported failure" if res["status"] != "succeeded" else f"checks failed: {failed}"
+        return "run-fail", {"reason": why}
+
+    def _read_occ_settlement(self, akey: str, receipt: Path, adir: Path) -> dict | None:
+        try:
+            fd = self._settlement_fd(receipt, os.O_RDONLY)
+        except FileNotFoundError:
+            return None
+        except OSError as e:
+            raise MomoError("settlement-invalid", f"{akey}: cannot open saved settlement: {e}") from e
+        try:
+            with os.fdopen(fd, encoding="utf-8") as stream:
+                saved = json.load(stream)
+            if not isinstance(saved, dict) or set(saved) != {
+                "identity",
+                "input",
+                "kind",
+                "payload",
+                "checks",
+            }:
+                raise ValueError("invalid settlement fields")
+            identity = saved["identity"]
+            if (
+                not isinstance(identity, dict)
+                or set(identity) != {"run", "occurrence", "attempt", "claimant"}
+                or not all(isinstance(v, str) and v for v in identity.values())
+            ):
+                raise ValueError("invalid settlement identity")
+            res = L.validate_result(saved["input"])
+            if res != saved["input"]:
+                raise ValueError("invalid normalized worker result")
+            checks = saved["checks"]
+            if not isinstance(checks, list):
+                raise ValueError("invalid saved checks")
+            for check in checks:
+                if (
+                    not isinstance(check, dict)
+                    or set(check) != {"name", "argv", "exit", "passed", "output"}
+                    or not isinstance(check["name"], str)
+                    or not isinstance(check["argv"], list)
+                    or not all(isinstance(arg, str) for arg in check["argv"])
+                    or (check["exit"] is not None and type(check["exit"]) is not int)
+                    or type(check["passed"]) is not bool
+                    or check["passed"] != (check["exit"] == 0)
+                    or not isinstance(check["output"], str)
+                ):
+                    raise ValueError("invalid saved check")
+            kind, payload = self._occ_settlement_payload(res, checks, str(adir / "artifacts"))
+            if saved["kind"] != kind or saved["payload"] != payload:
+                raise ValueError("inconsistent settlement payload")
+            return saved
+        except (OSError, ValueError, MomoError) as e:
+            raise MomoError("settlement-invalid", f"{akey}: cannot read saved settlement: {e}") from e
+
     def _submit_occ(self, akey, step, local, n, res, claimant) -> dict:
         step_props = self.plan_node(step)["props"]
         inv = step_props.get("invocation")
         if not inv:
             raise MomoError("unknown-attempt", f"step {step!r} has no PIM run")
         self._require_owner(akey, step_props.get("assignee"), claimant)
-        f, fz = self.process_file(inv["process"])
         element = f"{inv['process_alias']}/{local}"
 
         def current() -> tuple[str, dict, dict]:
             frontier = self.process_frontier(inv["process"])
-            show = doc("run-show", f, inv["run"], frozen=fz)
+            props = self.plan_node(step)["props"]
+            self._require_owner(akey, props.get("assignee"), claimant)
+            if props.get("invocation") != inv:
+                raise MomoError("stale-attempt", f"{akey}: the step's invocation changed")
+            show = self.run_show(inv["process"], inv["run"])
             occ = next((o for o in show["occurrences"] if o["element"] == element), None)
             att = next((a for a in (occ or {}).get("attempts", []) if a["n"] == n), None)
             if occ is None or att is None:
                 raise MomoError("unknown-attempt", f"no PIM attempt {n} for {element} in run {inv['run']}")
-            if att["status"] != "running":
-                raise MomoError(
-                    "stale-attempt", f"{akey} is {att['status']}; only running attempts take results"
-                )
+            if occ["attempts"][-1]["attempt"] != att["attempt"]:
+                raise MomoError("stale-attempt", f"{akey}: a newer attempt exists")
             self._require_owner(akey, att.get("actor"), claimant)
             return frontier, occ, att
 
-        current()
-        node, key, adir = self._occ_spec(step, step_props, inv, element, n)
-        if key != akey:
-            raise MomoError("unknown-attempt", f"{akey} does not name occurrence {key}")
-        contract = self._contract(node, adir)
-        self._write_result(contract, res)
-        checks = self._checks(node, contract)
-        failed = [c["name"] for c in checks if not c["passed"]]
-        summary_checks = [{k: c[k] for k in ("name", "exit", "passed")} for c in checks]
-        why = "worker reported failure" if res["status"] != "succeeded" else f"checks failed: {failed}"
+        _, occ, att = current()
+        identity = {
+            "run": inv["run"],
+            "occurrence": occ["occurrence"],
+            "attempt": att["attempt"],
+            "claimant": claimant,
+        }
+        with self._controller_lock(att["attempt"]) as base:
+            receipt = base / f"{att['attempt']}.json"
+            return self._settle_occ(
+                akey, step, n, res, claimant, step_props, inv, element, identity, receipt, current
+            )
+
+    def _settle_occ(
+        self, akey, step, n, res, claimant, step_props, inv, element, identity, receipt, current
+    ) -> dict:
+        _, occ, att = current()
+        if (occ["occurrence"], att["attempt"]) != (identity["occurrence"], identity["attempt"]):
+            raise MomoError("stale-attempt", f"{akey}: the claim changed")
+        adir = self.attempt_dir(akey)
+        saved = self._read_occ_settlement(akey, receipt, adir)
+        if saved is not None:
+            if saved["identity"] != identity:
+                raise MomoError("stale-attempt", f"{akey}: saved settlement names a different claim")
+            if json.dumps(saved["input"], sort_keys=True) != json.dumps(res, sort_keys=True):
+                raise MomoError("stale-attempt", f"{akey}: a different result was already prepared")
+        else:
+            if att["status"] != "running":
+                raise MomoError("stale-attempt", f"{akey} is {att['status']}; no saved settlement")
+            node, key, spec_dir = self._occ_spec(step, step_props, inv, element, n)
+            if key != akey:
+                raise MomoError("unknown-attempt", f"{akey} does not name occurrence {key}")
+            contract = self._contract(node, spec_dir)
+            self._write_result(contract, res)
+            checks = self._checks(node, contract)
+            kind, payload = self._occ_settlement_payload(res, checks, contract["artifact_dir"])
+            saved = {"identity": identity, "input": res, "kind": kind, "payload": payload, "checks": checks}
+            try:
+                L.atomic_write(receipt, (json.dumps(saved) + "\n").encode())
+            except OSError as e:
+                raise MomoError("settlement-invalid", f"{akey}: cannot persist settlement: {e}") from e
+
+        with self._step_settlement_lock(step):
+            return self._commit_occ_settlement(akey, claimant, inv, identity, saved, current)
+
+    def _commit_occ_settlement(self, akey, claimant, inv, identity, saved, current) -> dict:
         for _ in range(MAX_RACE):
             frontier, occ, att = current()
+            if (occ["occurrence"], att["attempt"]) != (identity["occurrence"], identity["attempt"]):
+                raise MomoError("stale-attempt", f"{akey}: the claim changed")
             try:
-                if res["status"] == "succeeded" and not failed:
-                    out = doc(
-                        "run-complete",
-                        f,
-                        occ["occurrence"],
-                        attempt=att["attempt"],
-                        by=claimant,
-                        frozen=fz,
-                        expected_frontier=frontier,
-                        outputs=res["outputs"],
-                        result={
-                            "status": res["status"],
-                            "summary": res["summary"],
-                            "artifacts": res["artifacts"],
-                            "artifact_dir": contract["artifact_dir"],
-                            "checks": summary_checks,
-                        },
-                    )["result"]
+                out = self._process_doc(
+                    inv["process"],
+                    saved["kind"],
+                    occ["occurrence"],
+                    attempt=att["attempt"],
+                    by=claimant,
+                    expected_frontier=frontier,
+                    **saved["payload"],
+                )["result"]
+                if saved["kind"] == "run-complete":
                     decision = "accept"
+                elif out.get("replayed"):
+                    # Replay returns current occurrence state, which may have changed since
+                    # failure. The attempt records whether the original failure exhausted it.
+                    decision = "exhausted" if att.get("exhausted") else "retry"
                 else:
-                    out = doc(
-                        "run-fail",
-                        f,
-                        occ["occurrence"],
-                        attempt=att["attempt"],
-                        reason=why,
-                        by=claimant,
-                        frozen=fz,
-                        expected_frontier=frontier,
-                    )["result"]
                     decision = "retry" if out.get("status") == "pending" else "exhausted"
                 return {
                     "result": "ok",
                     "attempt": akey,
-                    "status": res["status"],
-                    "checks": checks,
+                    "status": saved["input"]["status"],
+                    "checks": saved["checks"],
                     "decision": decision,
                     "pim": out,
                 }
             except MomoError as e:
-                if not _conflict(e):
+                if not _conflict(e) or e.detail.get("pim", {}).get("contract_code"):
                     raise
         raise MomoError("pim-contended", f"{akey}: the run kept changing; retry the submit")
 
@@ -1631,7 +2077,7 @@ class Workspace:
             )
             if ok:
                 att["state"] = "succeeded"
-                return {"set": [f"momotron_attempts={edn(attempts)}"]}, "accept"
+                return {"set": [f"momotron_attempts={self._prop_value(attempts)}"]}, "accept"
             att.update(state="failed", reason=why)
             # The decision and its status change are one write: a retry (status open) or an
             # exhausted step (status blocked) never sits claimed with a failed attempt.
@@ -1640,13 +2086,16 @@ class Workspace:
                 # worker take it.
                 return (
                     {
-                        "set": [f"momotron_attempts={edn(attempts)}"],
+                        "set": [f"momotron_attempts={self._prop_value(attempts)}"],
                         "set_str": ["status=open"],
                         "unset": ["assignee"],
                     },
                     "retry",
                 )
-            return {"set": [f"momotron_attempts={edn(attempts)}"], "set_str": ["status=blocked"]}, "exhausted"
+            return {
+                "set": [f"momotron_attempts={self._prop_value(attempts)}"],
+                "set_str": ["status=blocked"],
+            }, "exhausted"
 
         decision = self._update_step(step, decide, claimant)
         if decision == "accept":
@@ -1760,10 +2209,9 @@ class Workspace:
         self._plan_write("set", step, expected_frontier, by=new, **kw)
         return info
 
-    @staticmethod
-    def _takeover_record(p: dict, old: str, new: str) -> str:
+    def _takeover_record(self, p: dict, old: str, new: str) -> str:
         log = [*(p.get("takeovers") or []), {"from": old, "to": new, "at": _now_ms()}]
-        return f"takeovers={edn(log)}"
+        return f"takeovers={self._prop_value(log)}"
 
     def _takeover_plan_task(self, step: str, old: str, new: str, expected_frontier: str | None) -> dict:
         def move(p: dict) -> tuple[dict, dict]:
@@ -1779,7 +2227,10 @@ class Workspace:
             info["attempt"] = f"{step}#{att['n']}"
             return (
                 {
-                    "set": [f"momotron_attempts={edn([*attempts, att])}", self._takeover_record(p, old, new)],
+                    "set": [
+                        f"momotron_attempts={self._prop_value([*attempts, att])}",
+                        self._takeover_record(p, old, new),
+                    ],
                     "set_str": [f"assignee={new}"],
                 },
                 info,
@@ -1817,12 +2268,14 @@ class Workspace:
                 (inv, running),
             )
 
-        inv, running = self._commit_takeover(step, move, new, expected_frontier)
+        # Once reassigned, the previous worker fails the locked settlement ownership
+        # check. The subsequent native abandonment remains recoverable as before.
+        with self._step_settlement_lock(step):
+            inv, running = self._commit_takeover(step, move, new, expected_frontier)
         info: dict[str, Any] = {"reassigned": True}
         if running is None:
             return info
         o, a = running
-        f, fz = self.process_file(inv["process"])
         aid = f"{_momo_id(step, inv, o['element'])}#{a['n']}"
         try:
             for _ in range(MAX_RACE):
@@ -1832,14 +2285,13 @@ class Workspace:
                     info["note"] = f"{aid} was already settled; no retry budget spent"
                     return info
                 try:
-                    r = doc(
+                    r = self._process_doc(
+                        inv["process"],
                         "run-fail",
-                        f,
                         o["occurrence"],
                         attempt=a["attempt"],
                         reason=f"abandoned: takeover by {new}",
                         by=new,
-                        frozen=fz,
                         expected_frontier=frontier,
                     )["result"]
                     break
@@ -1971,11 +2423,17 @@ class Workspace:
                 row["attempts"] = [a.get("state") for a in props["momotron_attempts"]]
             steps.append(row)
         orphans = []
+        if self.shared:
+            # One native mount may be used by several configured process IDs.
+            shared_linked = set().union(*linked.values())
+            for pid in linked:
+                linked[pid] = shared_linked
         for pid in self.meta["processes"]:
-            f, fz = self.process_file(pid)
-            for m in doc("show", f, frozen=fz)["nodes"]:
+            for m in self._process_doc(pid, "show")["nodes"]:
                 if m["kind"] == "process-run" and m["id"] not in linked[pid]:
                     orphans.append({"process": pid, "run": m["id"], "status": m["status"]})
+                    if self.shared:
+                        linked[pid].add(m["id"])
         return {
             "result": "ok",
             "plan_id": self.meta["plan_id"],

@@ -38,6 +38,7 @@ def _args(p):
         "plan .edn; others: a PIM workspace",
     )
     p.add_argument("--out", help="init: workspace directory")
+    p.add_argument("--shared-store", action="store_true", help="init: use the v2 atomic shared EDN store")
     p.add_argument(
         "--process-dir",
         action="append",
@@ -136,6 +137,7 @@ def cmd_pim(args):
             cfg=cfg,
             process_dirs=_pairs(args.process_dir, "--process-dir"),
             bindings=_pairs(args.bind, "--bind"),
+            shared=args.shared_store,
         )
         return {"result": "ok", "workspace": str(ws.path), "ready": ws.ready_steps(), **ws.meta}
     ws = PB.Workspace(Path(args.target))

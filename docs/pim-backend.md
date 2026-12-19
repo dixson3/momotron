@@ -43,3 +43,24 @@ From the PIM checkout, run `uv run crates/pim-py/scripts/build_native.py --relea
 ## Separate EDN workspace interface
 
 Set `backend` to `pim` to use `momotron pim validate`, `init`, `run`, `next`, `submit`, `status`, `freeze`, `provenance` and `takeover`. Run `momotron pim --help` for arguments. Concurrent workspace workers use distinct claimants. `submit` validates ownership and rebuilds the worker result contract from PIM state. The [graph runtime guide](graph-runtime.md) describes the graph plan lifecycle.
+
+### Retrying a process submission
+
+If a `pim submit` reply is lost, submit the same worker result for the same attempt and claimant. Momotron saves the original check results and exact PIM submission in controller-owned `.settlements/` before sending it. PIM can acknowledge the latest settled attempt again, so a retry can return the original decision without running acceptance checks a second time. A changed result, a superseded attempt, or a claimant who no longer holds the work is refused. A historical attempt settled before Momotron began saving this record retains its previous stale-attempt behavior. In v1 document and frozen workspaces, Momotron also coordinates final process settlement and takeover with a step lock across its separate plan and process stores. Concurrent writes from direct native PIM clients that bypass Momotron's workspace coordination are unsupported.
+
+### Workspace formats
+
+`momotron pim init plan.edn --out work --set backend=pim` creates a version 1 workspace by default. Add `--shared-store` to create a version 2 workspace with atomic child invocation. Both formats support the same work, submission, status, takeover and provenance commands. The manifest `pim-workspace.json` selects the format when reopening an existing workspace. There is no in-place upgrade between versions.
+
+| Schema | Durable state | Freeze |
+| --- | --- | --- |
+| `momotron-pim-workspace/1` | `plan.inst.edn` and `processes/<pid>.inst.edn` | `pim freeze` converts each document instance to its own Ladybug store (`plan.db`, `processes/<pid>.db`). |
+| `momotron-pim-workspace/2` | `workspace.edn`, one native EDN store with plan and process definition namespaces and mounts recorded in the manifest | `pim freeze` returns `pim-gap`. Native conversion of the shared store is unsupported. |
+
+Both formats retain the copied plan and process definitions, assets and `attempts/` artifacts. In version 2 the manifest also maps local definition aliases to the mounted node IDs. Distinct process definitions can share a process-app namespace and their mount and node IDs distinguish them. Configured process IDs with the same semantic definition share its native mount, while each step keeps its own invocation owner and its configured executor directory.
+
+For version 1, `pim provenance` reads the invocation recorded in the plan step's properties and the process run's definition provenance. A crash or competing writer between run creation and recording the invocation can leave an orphan or abandoned run, which `pim status` reports. These records stay readable after freezing.
+
+For version 2, Momotron calls native `Pim.invoke` with the mounted plan task's persistent node ID as owner, the plan mount, hook `process`, the owner's current generation (initially 1), and the step parameters. PIM commits the run and its invocation binding together and ensures the same child on replay. Separate plan steps have distinct owner IDs even when invoking the same process definition. `pim provenance` reconstructs the invocation from PIM's owner lookup and reports its binding and the child's pinned definition provenance. No separate parent-step invocation write is needed.
+
+Version 2 coordinates Momotron writers through the advisory `.momotron-workspace.lock` in the workspace. Under this lock, a writer compares the expected native store head, performs the write, and reads the new head. Starting a child rechecks the current step assignee under the same lock before invoking PIM. Takeover competes with other writers through this boundary. The lock is held only during coordination and native operations, with worker execution and acceptance checks outside it. Direct PIM clients do not take Momotron's workspace lock, so coordinate any external writes separately.
