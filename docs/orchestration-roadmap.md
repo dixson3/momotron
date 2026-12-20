@@ -1,0 +1,56 @@
+# Momotron and Gas City orchestration
+
+**Design direction · 20 December 2026** · [Delivery tracker #54](https://github.com/dixson3/momotron/issues/54)
+
+Build and test independent supervision, workforce management and operator tools in Momotron first. Keep direct local execution available. Use Gas City as a reference for operating many concurrent objectives. Once the team can measure comparable behavior, a separate Gas City delivery pack can adopt the proven workflows on its own runtime.
+
+The two systems should be able to select the same kind of issue store, **bpim in server mode**, with full Beads Protocol (BDP) compliance and versioned Casefile operations. Each deployment selects its own orchestrator. A given run has one execution owner and one authoritative store for work. Neither orchestrator has to run inside the other.
+
+## What exists today
+
+The comparison uses [Momotron 69d09a4](https://github.com/dixson3/momotron/tree/69d09a4), [PIM 98a48af](https://github.com/dixson3/pim/tree/98a48af), [bpim c7cb878](https://github.com/dixson3/bpim/tree/c7cb878), [Gas City 1.5.3](https://github.com/gastownhall/gascity/blob/v1.5.3/README.md), [Beads 1.4.0](https://github.com/gastownhall/beads/releases/tag/v1.4.0) and the [Gas City build pack](https://github.com/gastownhall/gascity-packs/blob/3b3b89f2011e06d84459aa7bea1552382f13930a/gascity/README.md). These are architectural observations. The comparative delivery trial is still open.
+
+| Question | Gas City | PIM and Momotron |
+| --- | --- | --- |
+| Who turns a request into work? | A human, Mayor or planning workflow can create work beads. A convoy groups related work. | The foreground session develops a plan and drives validation. Reviewer and red-team packets evaluate the same revision. |
+| What defines the procedure? | A [v2 formula](https://github.com/gastownhall/gascity/blob/v1.5.3/docs/reference/specs/formula-spec-v2.md) compiles into a workflow graph. The workflow can act on an existing work item or convoy. | A plan describes the proposed work. PIM mounts reusable process definitions and records invocations, occurrences, attempts and outcomes. EDN can represent several of these objects. |
+| Who runs it? | A machine supervisor reconciles city sessions. A deterministic dispatcher advances control steps. Workers claim routed tasks. Packs supply roles and methods. | The [execution runtime](graph-runtime.md#execution-controller-worker-and-observer) launches persistent acpx controller and worker sessions per run. The foreground session observes and relays human decisions. |
+| How does it scale? | Role pools and dependency-driven dispatch can run independent assignments concurrently. Session providers include tmux and ACP. | Independent work can be ready together. The standard graph runner uses one worker per run. Native PIM processes currently reject parallel splits. |
+| What happens after a crash? | Reconciliation and [orders](https://github.com/gastownhall/gascity/tree/5618ef7125124542c1765d6cfe50dfcd975b126a/internal/bootstrap/packs/core/orders) can restart sessions, recover abandoned claims and flag repeated failures. Recovering uncommitted work needs separate handling. | Controller leases fence old owners. Pending submissions and saved replies support replay. A stopped controller still needs a new prompt. Observation by itself does not restart it. |
+| What can a human verify? | Operators can inspect queues, sessions, events, mail, gates and costs across projects. Evidence quality depends on the chosen workflow. | A reviewer can inspect the HTML plan and comments, policy decisions, generation-specific completion guards and a [verifiable run archive](graph-runtime.md#record-results-and-replayable-provenance). Local comment attribution alone establishes no approval authority. |
+
+The operational difference is easiest to see when a worker finishes just before its controller dies. Someone has to notice the stopped controller and replace it. The replacement also needs to know whether the work already succeeded. Gas City gives us a model for the first problem. Momotron’s attempt records and PIM’s replay checks address the second. If the worker opened a pull request, the replacement must inspect the remote before trying again. One accepted result alone cannot guarantee one external effect.
+
+## Proposed responsibilities
+
+A **Casefile** identifies the original request across revised plans, execution runs and handoffs. A plan can change after a failed test without erasing the evidence that justified the change. A new approval must identify the revision it covers.
+
+| Component | Responsibility |
+| --- | --- |
+| Optional Momotron service | Track registered runs, reconcile desired and observed state, recover controllers within a retry budget, schedule workers, notify operators and respect deliberate stops. |
+| Per-run controller and workers | Select the next legal step, issue attempt-scoped assignments, execute tools, reconcile external effects and submit evidence. Keep execution decisions with the run controller. |
+| PIM | Define executable plan and process semantics, valid results, invocation identity, replay and guarded closure. Supply fixtures an adapter can run against different stores. |
+| bpim | Authorize work and human decisions, recheck eligibility during claim, fence stale acquisitions and commit accepted outcomes with their evidence. Serve versioned Casefiles and verified archives. |
+| Gas City, in its own deployment | Use its supervisor, dispatcher, roles and formulas. Bind the rig to a qualified bpim server through the supported storage interface. City-internal coordination can remain local. |
+
+### Three separate compatibility checks
+
+1. **BDP conformance.** Prove the mandatory protocol and every advertised capability against a pinned specification and independent wire tests. Publish the coverage and exclusions.
+2. **Casefile semantics.** Prove that revisions, access grants, decisions, results, receipts and archives survive races and restarts. The [prototype](https://github.com/dixson3/bpim/blob/c7cb878/README.md) currently offers a subset of Core reads and its own workflow routes. Its [adapted task fixture](https://github.com/dixson3/bpim/blob/c7cb878/docs/issue-3-definitions.md#momotron-adaptation) omits the original result schema and output projection. Acceptance requires the original behavior.
+3. **Gas City server compatibility.** Test the actual client and provider versions. The [Beads HTTP and BDP surfaces](https://github.com/gastownhall/beads/blob/d021f43ba/engdocs/design/bdp.md) differ. Discover the supported interface when this work starts. Fail early when an operation is missing and never silently create a second issue store.
+
+## Delivery order
+
+| Stage | Work and exit condition |
+| --- | --- |
+| 1 · Recover local runs | Start the [optional service](https://github.com/dixson3/momotron/issues/49) alongside the [PIM contract fixtures](https://github.com/dixson3/pim/issues/126). Close the initiating chat, kill the controller and restart the service. Preserve a deliberate stop and recover a saved worker result once. |
+| 2 · Prove shared storage | Run the [original story](https://github.com/dixson3/bpim/issues/5) through the [Momotron adapter](https://github.com/dixson3/momotron/issues/50). Track [BDP conformance](https://github.com/dixson3/bpim/issues/6) and [Casefile extensions](https://github.com/dixson3/bpim/issues/7) independently. Verify the evidence after removing the worktree. |
+| 3 · Manage a workforce | Exercise [role pools](https://github.com/dixson3/momotron/issues/51) across projects, [native joins](https://github.com/dixson3/pim/issues/127) and [serialized integration](https://github.com/dixson3/momotron/issues/52). A failed branch can retry without repeating successful siblings. Review the actual integrated revision. |
+| 4 · Support a second operator | Deliver the [run view and decision inbox](https://github.com/dixson3/momotron/issues/53). A teammate can locate a stalled case, inspect the subject and evidence, and make an authorized decision without the initiating chat. |
+| 5 · Compare and transfer | Publish the [matched trial](https://github.com/dixson3/momotron/issues/54). Use the measured gaps to decide when to prioritize [server qualification](https://github.com/dixson3/bpim/issues/8) and the independent Gas City pack. |
+
+## How to judge parity
+
+Give both systems the same request, source revision, acceptance checks and comparable model and concurrency budgets. Run two independent changes that fail together. Require a human-approved amendment, retest, integrate and inspect the final evidence offline. Include local Momotron, supervised Momotron on bpim and Gas City on its native store. Repeat with Gas City on bpim once qualified.
+
+Measure time to recovery, unattended completions, throughput, cost per accepted change, human interventions and the time a second operator needs to identify the next safe action. Set thresholds before running the comparison. Report each injected failure separately, including competing claims, a stale answer, a lost acknowledgment and a service restart. A run that accepts stale evidence, repeats an external effect, bypasses approval or loses the deciding evidence fails the exercise regardless of its speed.
