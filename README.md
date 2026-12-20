@@ -2,6 +2,8 @@
 
 Momotron plans, reviews and executes work as an EDN graph. Each run has a PIM store with pinned inputs, durable attempts and recorded human decisions. By default the store is one EDN file in the run directory; set `pim.store` to `"ladybug"` for a Ladybug store ([run store backends](docs/graph-runtime.md#run-store-backends)). For an overview of the lifecycle, see [How Momotron works](docs/how-momotron-works.md) or the [standalone HTML edition](docs/how-momotron-works.html).
 
+[Compare Momotron with Gas City](docs/orchestration-roadmap.md) and follow the work on independent supervision, worker pools, operator handoff and shared Casefile storage.
+
 ## Install
 
 Use uv-managed Python 3.12 or newer and install the native PIM binding separately. Momotron requires `pim-plan-contract` v3 and the capabilities and binding features checked by `momotron graph binding`. The binding handles publication and restore without a `pim` executable on PATH. See the [PIM installation guide](docs/pim-backend.md#using-an-installed-pim-release-supported) and [upgrade instructions](docs/pim-backend.md#upgrading-pim).
