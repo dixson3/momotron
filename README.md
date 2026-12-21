@@ -8,9 +8,9 @@ Momotron plans, reviews and executes work as an EDN graph. Each run has a PIM st
 
 Use uv-managed Python 3.12 or newer and install the native PIM binding separately. Momotron requires `pim-plan-contract` v3 and the capabilities and binding features checked by `momotron graph binding`. The binding handles publication and restore without a `pim` executable on PATH. See the [PIM installation guide](docs/pim-backend.md#using-an-installed-pim-release-supported) and [upgrade instructions](docs/pim-backend.md#upgrading-pim).
 
-Install the skill from a checkout with `npx --yes --package=skills@1.8.1 skills add /path/to/momotron --skill momotron --agent claude-code --copy -y`. Add `--global` for user scope. Use the installed skill's `scripts/momotron.py` with `uv run`, or install a standalone CLI with `uv tool install --from /path/to/momotron momotron`.
+Install both skills from a checkout with `npx --yes --package=skills@1.8.1 skills add /path/to/momotron --skill momotron momorun --agent claude-code --copy -y`. Add `--global` for user scope. Use the installed Momotron skill's `scripts/momotron.py` with `uv run`, or install a standalone CLI with `uv tool install --from /path/to/momotron momotron`.
 
-For isolated milestone delivery with Astra reviewers, a Sol implementation worker and progress reports, install the [Momorun companion skill](skills/momorun/SKILL.md) alongside Momotron. Select both in the same command with `--skill momotron momorun`. Momorun adds a delivery workflow to the existing graph runtime.
+The [Momorun companion skill](skills/momorun/SKILL.md) adds isolated milestone delivery with Astra reviewers, a Sol implementation worker and progress reports to the existing graph runtime.
 
 Run `momotron selftest` to check the installed CLI and PIM binding on both backends.
 

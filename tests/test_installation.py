@@ -373,6 +373,7 @@ def test_global_installs_run_selftest_and_continue(tmp_path, request):
                 str(ROOT),
                 "--skill",
                 "momotron",
+                "momorun",
                 "--agent",
                 "claude-code",
                 "--copy",
@@ -384,6 +385,10 @@ def test_global_installs_run_selftest_and_continue(tmp_path, request):
             proc = subprocess.run(cmd, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
             assert proc.returncode == 0, proc.stdout + proc.stderr
         assert skill.is_file() and cli.is_file()
+        companion = skill.parent.parent.parent / "momorun"
+        assert (companion / "SKILL.md").is_file()
+        for helper in ("execute", "progress", "transport/acpx"):
+            assert os.access(companion / "scripts" / helper, os.X_OK)
         previous = ["--continue-from", PREVIOUS_RELEASE, "--checkout", str(ROOT)] if base_has_release else []
         for name, cmd in (
             ("skill", ["uv", "run", "--no-project", "--quiet", str(skill), "selftest"]),
