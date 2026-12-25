@@ -1,0 +1,58 @@
+---
+name: momorun
+description: Deliver an issue or a sequence of milestones in isolated Git worktrees with Astra planning and independent reviews, Sol implementation, and progress reports to the overseeing session. Use when the operator requests this delivery workflow.
+compatibility: Requires the Momotron skill and its compatible PIM binding, Git, Bash, uv, pi, acpx, and access to the selected models.
+---
+
+# Momorun
+
+Use the installed `momotron` skill for the plan lifecycle, packet contracts, operator gates, recovery and archive verification. Resolve the helpers below relative to this `SKILL.md`. They use the sibling `momotron/scripts/momotron.py`; set `MOMOTRON_CLI` to its absolute path for a different install layout.
+
+## Assign the work
+
+- Start each delivery on a named branch in a linked worktree based on the fetched target. Give every agent the absolute worktree path. Resume an existing delivery in its original worktree so its live run store is available.
+- Set `MOMORUN_DIR` to this installed skill's absolute directory. For each new planning assignment, each revision, each independent review and each red-team assignment, run `astra_model=$("$MOMORUN_DIR/scripts/select-model" astra) || exit 1`. Set pi's `model` explicitly to the exact returned ID (`$astra_model` after expansion) and record it with the assignment before dispatch. Reuse that ID on retry or resume. Resolve afresh for each new assignment. Stop on selection failure or an unavailable pin.
+- Plan one milestone at a time. Pin prerequisite milestones by commit and run ID. For a design decision, put the proposed answer and supporting source evidence in the plan for review.
+- Give the review and red-team packets to separate, fresh Astra sessions. In pi, set `model` explicitly and leave `inherit_context` off. Give each reviewer its own packet and pinned revision; keep the other verdict private until both are submitted. Record the reviewing model in each result summary.
+- Once Momotron reports the revision validated, launch from the delivery worktree with `"$MOMORUN_DIR/scripts/execute" PLAN "$PWD"`, using a fresh linked worktree for each new delivery. After checking the worktree, the launcher calls `"$MOMORUN_DIR/scripts/select-model" sol` once and passes the returned ID as `--model` to graph execute for both pi controller and worker. A failed selection stops dispatch. Record the ID from the worktree Git directory’s `momorun-sol-<plan hash>` file with the run. Repeat the same command with the same plan name in that worktree for recovery. It reuses the saved ID even if the catalog changes. Use a fresh worktree for a new assignment reusing a plan name. Its transport records the prompt exit status and discards raw prompt output, including stderr. Structured results and acknowledgements remain available in the run.
+
+For example, if `"$MOMORUN_DIR/scripts/execute" demo "$PWD"` pauses and a newer Sol appears, rerun `"$MOMORUN_DIR/scripts/execute" demo "$PWD"` in the original worktree. The saved ID still applies to both sessions. For a new validated plan in its own delivery worktree, `"$MOMORUN_DIR/scripts/execute" next "$PWD"` selects the newer Sol.
+
+## Report to the overseeing session
+
+The session that accepted the delivery owns progress reporting. When periodic monitoring is requested, use the requested cadence, defaulting to five minutes. In pi, schedule one read-only, one-shot agent from that session. Before a run exists, report a concrete planning or review checkpoint. During execution, have the agent call:
+
+```sh
+"$MOMORUN_DIR/scripts/progress" WORKTREE PLAN RUN_ID
+```
+
+The helper passes through `graph observe --compact --expect-run RUN_ID` JSON. Both normal progress and blocked-human observations exit successfully. Superseded runs exit 13 with expected and actual run IDs, and observation errors retain their CLI status.
+
+Relay the current owner, closed-task count, controller health and pending decisions. Keep the run ID and timer ID with the delivery so a resumed session can find the existing timer. Rearm after each report while work continues. Stop at completion, cancellation or an operator gate. Discard late reports from superseded runs. If the host cannot schedule a session notification, tell the operator which updates it can deliver.
+
+## Post-implementation review
+
+Immediately after independent public verification of every delivery, including a single issue, the overseeing session answers two questions before choosing or dispatching further work.
+
+1. What did implementation or testing leave unfinished? Compare the actual diff, public behavior, tests, review findings, workarounds and limitations against the original issue and pinned plan. Keep unmet criteria on the current delivery, hold completion and fix and retest them. Record discoveries fixed during delivery without filing them again. Evaluate remaining gaps separately.
+2. How does the evidence change the value, order or approach of open work? Inspect the delivered project's live upstream issues, milestones, dependencies and maintained roadmap. Search even unlinked issues for shared assumptions. Check which approaches became viable or invalid, prerequisites changed, work became redundant, priorities shifted or successors became necessary.
+
+Before writing, search for equivalents. On retry or resume reread issues, comments and relationships, including partially published changes. Update matching work once and add only missing links. For each uncovered gap create one linked issue with origin issue, verified commit, run ID, sanitized evidence, impact, proposed outcome and testable criteria. Keep private evidence local.
+
+Follow project conventions and operator authority. Explain and link authorized changes to scope, options, priority, milestones, dependencies and successors. Align the maintained local roadmap with confirmed changes. Preserve work pending approval, explicitly marking proposals such as retirement or closure. Offline or read-only, save proposals for retry and list unpublished items. Withhold readiness until live confirmation. If integration changes the implementation, repeat public checks and reassess affected conclusions against the integrated commit.
+
+Report links to every created or updated issue, reasons for changes in priority and order, pending decisions and the next ready issue or why none qualifies. If nothing changed, say so and identify any remaining blockers. Recheck live issue state and blockers immediately before dispatch.
+
+### Fictional importer walkthrough
+
+At `abc1234` in run `demo-01`, the public importer accepts a file missing a required header. Keep [#40](https://example.org/importer/issues/40) open until the fix passes the missing-header test and a valid file still imports. Record the quoting defect and passing regression test in the delivery report. It needs no ticket. Library tests demonstrate built-in conversion, so post the test results on [#41](https://example.org/importer/issues/41) and propose retiring the redundant converter. Leave it open for operator approval.
+
+A synthetic malformed third row reaches [consumer #43](https://example.org/importer/issues/43). The operator authorized reprioritizing open issues, changing milestones and adding dependencies. Add the reproduction to deferred [validation #42](https://example.org/importer/issues/42), raise it from normal to high and move it into the current milestone because consumers receive invalid data. Add one dependency making #43 wait for #42. Update the roadmap to put validation before consumption.
+
+Search finds no diagnostics equivalent. File [#44](https://example.org/importer/issues/44) once and link it to [#40](https://example.org/importer/issues/40). Record “Importer #40, commit abc1234, run demo-01. A synthetic malformed third row produced no row number. Users cannot locate the error. Report the failing row safely. Verify that a malformed third row reports row 3 and that neither output nor logs expose input values.”
+
+After confirming the fixes and live tracker state, report “[#40](https://example.org/importer/issues/40) passed header and quoting retests. [#41](https://example.org/importer/issues/41) remains open pending retirement approval because conversion is built in. Invalid rows raised [#42](https://example.org/importer/issues/42) to high priority this milestone, ahead of [#43](https://example.org/importer/issues/43), which now depends on it. The roadmap reflects that order. Filed [#44](https://example.org/importer/issues/44) for safe row diagnostics. Live checks confirm #42 is unblocked and ready next.”
+
+## Deliver the milestone
+
+Independently exercise the changed behavior through its public entry points. Complete the post-implementation review above before claiming completion or selecting any next milestone. Publish with `--refuse-drift`, verify the archive and record the commit and run ID before starting a dependent milestone. Follow the project's authorized PR or direct-push workflow. For direct integration, test the merge against the fetched target in a separate detached worktree. If the target advances, integrate and verify again. Confirm the remote commit and issue state, then remove this delivery's clean worktrees and merged branch.

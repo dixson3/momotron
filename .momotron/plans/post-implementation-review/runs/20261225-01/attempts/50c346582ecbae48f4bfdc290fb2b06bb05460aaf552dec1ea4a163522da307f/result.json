@@ -1,0 +1,13 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momorun/SKILL.md",
+   "skills/momorun/scripts/execute",
+   "skills/momorun/scripts/select-model",
+   "tests/test_installation.py"
+  ],
+  "summary": "Implemented the Momorun checkpoint, fictional importer example, shared numeric model selector and per-worktree plan pin for Sol. Installed sandbox helper test passed. Commands: uv run python -m pytest -q tests/test_installation.py::test_installed_momorun_helpers (1 passed), git diff --check and bash -n skills/momorun/scripts/execute (both passed). Dry walkthrough only, no live tracker or model service. Single issue #40 stays open for the missing header until retest, quoting fix recorded once. Sequence demo-01 at abc1234 leaves #41 open pending retirement, advances #42 before dependent #43 under authority, aligns roadmap and files sanitized #44 once. Replaying after filing #44 and linking #43 finds existing work and applies only missing updates. Read-only retry reports unpublished proposals and no confirmed readiness. Changed integration repeats public checks and reassesses affected findings. With no gaps or tracker impact report no changes and no new work. Reconfirm #42 unblocked before dispatch. Planning, revision, isolated review and red-team each explicitly pin a fresh Astra result, retaining private verdicts. Execute shares one Sol ID across controller and worker. Fake catalog changes preserve the original retry pin and new assignments select newer IDs. Selection failures prevent dispatch. Pin scope is plan name within a linked worktree, so reuse of a plan name for new work requires a fresh worktree."
+ },
+ "status": "succeeded",
+ "summary": "Implemented the Momorun checkpoint, fictional importer example, shared numeric model selector and per-worktree plan pin for Sol. Installed sandbox helper test passed."
+}

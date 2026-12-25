@@ -1,0 +1,24 @@
+{
+ "attempt": "6d592905224725919bc160d3f55c00330d8f342719a3703e1ffec3249872f81f",
+ "element": "plan-validation#round/red-team",
+ "kind": "complete",
+ "occurrence": "9d2f1cec90d57a50ee644493cb31959f0b2539b456d40dd018f09a164539a18b",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "c58fd8736109947accaca820dbfdc9529efcfdf213c067984e9fc48624b89088",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "The instructions task and its acceptance walkthrough cover the review checkpoint and tracker cases only. Search the pinned plan for Astra, Sol or model selection. There are no matches. All five #56 checks can pass with unchanged, version-pinned model instructions. Add a requirement to skills/momorun/SKILL.md and a dry check that planning work uses the latest available Astra and implementation workers use the latest available Sol, selecting by class without hardcoded versions. Check both the instructions and any model selection examples."
+    }
+   ],
+   "verdict": "revise"
+  },
+  "status": "succeeded",
+  "summary": "Independent red team (codex/gpt-6.3-astra). Revision e1fc2eb0 covers issue #56 but omits the post-pin operator requirement for model selection. One blocking finding."
+ }
+}

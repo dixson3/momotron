@@ -1,0 +1,37 @@
+{
+ "accepted_seq": 1,
+ "attempt": "50c346582ecbae48f4bfdc290fb2b06bb05460aaf552dec1ea4a163522da307f",
+ "claimant": "worker",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "namespace": "plan-task",
+ "occurrence": "0059689b54b1351107a9aa4ef48e86c2c81101aef1c7c88c42e241e83c19825c",
+ "outputs": {
+  "artifacts": [
+   "skills/momorun/SKILL.md",
+   "skills/momorun/scripts/execute",
+   "skills/momorun/scripts/select-model",
+   "tests/test_installation.py"
+  ],
+  "summary": "Implemented the Momorun checkpoint, fictional importer example, shared numeric model selector and per-worktree plan pin for Sol. Installed sandbox helper test passed. Commands: uv run python -m pytest -q tests/test_installation.py::test_installed_momorun_helpers (1 passed), git diff --check and bash -n skills/momorun/scripts/execute (both passed). Dry walkthrough only, no live tracker or model service. Single issue #40 stays open for the missing header until retest, quoting fix recorded once. Sequence demo-01 at abc1234 leaves #41 open pending retirement, advances #42 before dependent #43 under authority, aligns roadmap and files sanitized #44 once. Replaying after filing #44 and linking #43 finds existing work and applies only missing updates. Read-only retry reports unpublished proposals and no confirmed readiness. Changed integration repeats public checks and reassesses affected findings. With no gaps or tracker impact report no changes and no new work. Reconfirm #42 unblocked before dispatch. Planning, revision, isolated review and red-team each explicitly pin a fresh Astra result, retaining private verdicts. Execute shares one Sol ID across controller and worker. Fake catalog changes preserve the original retry pin and new assignments select newer IDs. Selection failures prevent dispatch. Pin scope is plan name within a linked worktree, so reuse of a plan name for new work requires a fresh worktree."
+ },
+ "persisted_at": "2026-12-25T19:10:56+00:00",
+ "pid": "plan-task",
+ "process_run": "18e05c10ba33217a6d4d4a4ce538ef2c3a597c6a945f586aaead698dad1062b1",
+ "reason": null,
+ "result": {
+  "agent": {
+   "path": "processes/plan-task/agents/worker.md",
+   "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400"
+  },
+  "artifacts": {
+   "skills/momorun/SKILL.md": "164d896eae86aee218d063931a9b7c4651517f12804b753848d66fa5b278cf80",
+   "skills/momorun/scripts/execute": "9b133181fa148442c05fc586e778c9978ed548624523995222c3eff63f14c293",
+   "skills/momorun/scripts/select-model": "510c16fe8e0a6a02534d3f1d706aff0895d73550056382de7a0e76e1c85935a1",
+   "tests/test_installation.py": "69a47b4bad5f088e55e263d6004e9fda8679be619fa7f065db65507a3c73834e"
+  },
+  "summary": "Implemented the Momorun checkpoint, fictional importer example, shared numeric model selector and per-worktree plan pin for Sol. Installed sandbox helper test passed."
+ },
+ "result_sha256": "f5589afec6ce82cebeafd1f80f8835b537eda22c584d905fe497879107e9daef",
+ "schema": "momotron-graph-pending/1"
+}

@@ -103,6 +103,43 @@ def test_skills_cli_discovers_the_skill(installed):
 
 
 @pytest.mark.req("REQ-MOMO-012")
+def check_model_catalog(selector, launcher, env, catalog, lookups, dispatch, astra, sol):
+    rows = [astra, "magpie codex/gpt-6.9-sol", sol, "magpie codex/gpt-7.99-astra"]
+    for family in ("astra", "sol"):
+        rows.extend(
+            [
+                f"other codex/gpt-99-{family}",
+                f"magpie other/gpt-99-{family}",
+                f"magpie codex/gpt-99-{family}-preview",
+                f"magpie codex/gpt-99x-{family}",
+            ]
+        )
+
+    def reject(command, diagnostic):
+        result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
+        assert result.returncode and not result.stdout and diagnostic in result.stderr
+        assert not dispatch.exists()
+
+    for arguments in ([], ["other"], ["sol", "astra"]):
+        reject([selector, *arguments], "Usage")
+    assert not lookups.exists()
+    for contents, status in [(astra, "0"), (sol, "0"), ("", "0"), (astra + "\n" + sol, "7")]:
+        catalog.write_text(contents + "\n")
+        env["CATALOG_STATUS"] = status
+        for family in ("astra", "sol"):
+            if status != "0" or not contents.endswith(family):
+                reject([selector, family], "--list-models" if status != "0" else family)
+        if status != "0" or not contents.endswith("sol"):
+            reject(launcher, "--list-models" if status != "0" else "sol")
+    env["CATALOG_STATUS"] = "0"
+    for table in (rows, rows[::-1]):
+        catalog.write_text("provider model context\n" + "".join(f"{row} 1000\n" for row in table))
+        for family, winner in [("astra", astra), ("sol", sol)]:
+            assert subprocess.check_output([selector, family], env=env, text=True, timeout=30) == (
+                winner.replace(" ", "/") + "\n"
+            )
+
+
 def test_installed_momorun_helpers(installed, tmp_path):
     helpers = installed["dest"].parent / "momorun" / "scripts"
     env = installed["env"].copy()
@@ -129,9 +166,22 @@ def test_installed_momorun_helpers(installed, tmp_path):
     )
     delivery = tmp_path / "delivery tree"
     subprocess.run(["git", "worktree", "add", "-b", "delivery", delivery], cwd=proj, env=env, check=True)
-    # Substitute only the model transport and CLI. Exercise the installed wrappers as executables.
+    selector = helpers / "select-model"
+    assert os.access(selector, os.X_OK)
+    catalog = tmp_path / "catalog"
+    lookups = tmp_path / "lookups"
+    dispatch = tmp_path / "dispatch"
+    pi = tmp_path / "pi"
+    pi.write_text(
+        '#!/bin/sh\n[ "$#" = 1 ] && [ "$1" = --list-models ] || exit 64\n'
+        'echo lookup >> "$LOOKUPS"\ncat "$CATALOG"\nexit "$CATALOG_STATUS"\n'
+    )
+    pi.chmod(0o755)
+    env.update(CATALOG=str(catalog), LOOKUPS=str(lookups), DISPATCH=str(dispatch), CATALOG_STATUS="0")
     acpx = tmp_path / "acpx"
-    acpx.write_text('#!/bin/sh\necho "raw output"\necho "raw diagnostic" >&2\nexit 17\n')
+    acpx.write_text(
+        '#!/bin/sh\necho transport >> "$DISPATCH"\necho "raw output"\necho "raw diagnostic" >&2\nexit 17\n'
+    )
     acpx.chmod(0o755)
     cli = tmp_path / "fixture.py"
     cli.write_text(
@@ -148,12 +198,19 @@ def test_installed_momorun_helpers(installed, tmp_path):
         '    print(json.dumps({"result":"blocked-human", "plan":"demo", "run_id":"r1", '
         '"closed_tasks":0, "total_tasks":1, "interventions":[{"request_id":"gate"}]}))\n'
         "    sys.exit(11)\n"
+        'open(os.environ["DISPATCH"], "a").write("cli\\n")\n'
         'p = subprocess.run(["acpx", "pi", "prompt"], capture_output=True, text=True)\n'
         's = subprocess.run(["acpx", "pi", "sessions", "show"], capture_output=True, text=True)\n'
         "print(json.dumps([sys.argv[1:], os.getcwd(), p.stdout, p.stderr, p.returncode, s.stdout]))\n"
     )
     env.update(MOMOTRON_CLI=str(cli), PATH=f"{tmp_path}:{env['PATH']}")
-    out = subprocess.check_output([helpers / "execute", "demo", delivery], env=env, text=True, timeout=30)
+    launcher = [helpers / "execute", "demo", delivery]
+    astra = "magpie codex/gpt-8-astra"
+    sol = "magpie codex/gpt-6.10-sol"
+    check_model_catalog(selector, launcher, env, catalog, lookups, dispatch, astra, sol)
+    lookups.write_text("")
+    out = subprocess.check_output(launcher, env=env, text=True, timeout=30)
+    assert lookups.read_text() == "lookup\n"
     args, cwd, stdout, stderr, exit_code, session = json.loads(out)
     assert args == [
         "graph",
@@ -164,12 +221,24 @@ def test_installed_momorun_helpers(installed, tmp_path):
         "--acpx-agent",
         "pi",
         "--model",
-        "magpie/codex/gpt-6.2-sol",
+        sol.replace(" ", "/"),
         "--timeout",
         "3600",
     ]
     assert cwd == str(delivery)
     assert (stdout, stderr, exit_code, session) == ("acpx prompt exit 17\n", "", 17, "raw output\n")
+    catalog.write_text("magpie codex/gpt-9-astra\nmagpie codex/gpt-10-sol\n")
+    assert subprocess.check_output(launcher, env=env, text=True, timeout=30) == out
+    assert lookups.read_text() == "lookup\n"
+    assert (
+        subprocess.check_output([selector, "astra"], env=env, text=True, timeout=30)
+        == "magpie/codex/gpt-9-astra\n"
+    )
+    next_args = json.loads(
+        subprocess.check_output([helpers / "execute", "next", delivery], env=env, text=True, timeout=30)
+    )[0]
+    assert next_args == [*args[:2], "next", *args[3:8], "magpie/codex/gpt-10-sol", *args[9:]]
+    assert lookups.read_text() == "lookup\n" * 3
     progress = [helpers / "progress", delivery, "demo"]
     status = json.loads(subprocess.check_output([*progress, "r1"], env=env, text=True, timeout=30))
     assert status["interventions"] == [{"request_id": "gate"}] and status["result"] == "blocked-human"
@@ -387,7 +456,7 @@ def test_global_installs_run_selftest_and_continue(tmp_path, request):
         assert skill.is_file() and cli.is_file()
         companion = skill.parent.parent.parent / "momorun"
         assert (companion / "SKILL.md").is_file()
-        for helper in ("execute", "progress", "transport/acpx"):
+        for helper in ("execute", "select-model", "progress", "transport/acpx"):
             assert os.access(companion / "scripts" / helper, os.X_OK)
         previous = ["--continue-from", PREVIOUS_RELEASE, "--checkout", str(ROOT)] if base_has_release else []
         for name, cmd in (

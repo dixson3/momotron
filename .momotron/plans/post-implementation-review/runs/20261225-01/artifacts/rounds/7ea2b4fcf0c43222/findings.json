@@ -1,0 +1,28 @@
+{
+ "reviews": [
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "The instructions task and its acceptance walkthrough cover the review checkpoint and tracker cases only. Search the pinned plan for Astra, Sol or model selection. There are no matches. All five #56 checks can pass with unchanged, version-pinned model instructions. Add a requirement to skills/momorun/SKILL.md and a dry check that planning work uses the latest available Astra and implementation workers use the latest available Sol, selecting by class without hardcoded versions. Check both the instructions and any model selection examples."
+    }
+   ],
+   "role": "red-team",
+   "verdict": "revise"
+  },
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "plan",
+     "text": "The epic restricts changes to skills/momorun/SKILL.md and the instructions task has no model-selection criteria. At b520331, skills/momorun/SKILL.md lines 14\u201316 pin Astra and describe pinned Sol, skills/momorun/scripts/execute:22 passes magpie/codex/gpt-6.2-sol, and tests/test_installation.py:167 requires that literal. Completing the walkthrough would leave the worker on a fixed version. Expand scope to the launcher and its tests. Require latest available Astra for planning and independent reviews and latest available Sol for worker implementation, selected by class without hardcoded versions. Verify selection with supported class aliases or a controlled model list that includes newer versions, and check that unavailable classes are reported before dispatch."
+    }
+   ],
+   "role": "review",
+   "verdict": "revise"
+  }
+ ],
+ "round": "7ea2b4fcf0c4322245b58a3660f2638d6f6210b0330003b7575b222a89e9bfc1"
+}

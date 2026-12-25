@@ -1,0 +1,61 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "50c346582ecbae48f4bfdc290fb2b06bb05460aaf552dec1ea4a163522da307f",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "Walk through a fictional example in the skill with clickable issue links. For importer #40 at abc1234, run demo-01, a missing required header check keeps #40 open until fixed and retested. A quoting defect fixed during delivery needs no ticket. Library tests prove conversion is built in. Record evidence on #41 and propose retiring it, leaving it open pending approval. Malformed rows reach consumer #43. Update deferred validation #42 with the evidence, raise its priority and move it into the current milestone under stated authority. Make #43 depend on #42 once, align the roadmap and recommend unblocked #42 next after live confirmation. An uncovered gap in diagnostics creates linked #44 once. Include origin, commit, run, sanitized evidence, impact and a check that a malformed third row reports row 3 without exposing input. Show the completion report with links, changed order and pending #41 decision.\n\nVerify the edited instructions against all five criteria in #56 using a dry walkthrough only. Check a single issue and a sequence, replay after partial publication with no duplicate issues or links, read-only retry with no invented updates, changed integration requiring reassessment and a no-change report with no new work. Confirm the recommended order matches the example's confirmed dependencies and proposals remain distinct. Do not exercise the example against a real tracker.\n\nDry-check every model instruction and example from the installed skill. Trace planning, revision, review and red-team assignments to explicit Astra selections and implementation to the shared Sol selection via execute. Confirm no model version is hardcoded, changed catalog entries affect new assignments only, and resolution failures stop dispatch.\n\nExtend tests/test_installation.py to verify the new helper installs executable and exercise it and execute in the sandbox with a fake pi first on PATH that checks --list-models. Use the existing fake CLI and acpx and a linked worktree. Feed unsorted then reversed provider/model tables with different winners per class, major-only versions, 6.10 against 6.9, and higher unrelated entries from other providers, namespaces and near-match suffixes. Assert both exact full IDs, then add a newer candidate and confirm the next assignment selects it. Replace the fixed launcher assertion with the expected fixture winner. Verify one Sol lookup and the exact graph execute arguments. Cover each class absent with the other present, empty output and a failing catalog command even with partial rows. Assert nonzero status, useful stderr, no selection and no CLI or transport dispatch on launcher failure. Use no real model service. Run the installed helper tests and git diff --check. Report commands, results, changed paths and walkthrough evidence.",
+  "alias": "instructions",
+  "description": "Place the checkpoint immediately after independent public verification for every delivery, including a single issue, before selecting or dispatching any next milestone. Have the overseeing session answer what implementation or testing left to do and how the evidence changes the value, order or approach of open work. Compare the actual diff, public behavior, tests, review findings, workarounds and limitations with the original issue and pinned plan. Keep unmet criteria on the current delivery and prevent a false completion. Record discoveries already fixed without refiling them. Assess remaining new work separately.\n\nInspect the delivered project's live upstream issues, milestones, dependencies and maintained roadmap. Search for shared assumptions even across unlinked issues. Identify newly viable or invalid approaches, changed prerequisites, priorities, redundancy and possible successors. Search for equivalents before filing and reread existing issues and relationships on resume or retry. Update matching work once. For each uncovered gap, create a linked issue with shareable evidence, impact, proposed outcome, testable criteria and relevant source issue, verified commit and run ID. Keep private evidence out of public trackers.\n\nFollow project conventions and existing operator authority. Explain and link authorized changes to scope, options, priority, milestones, dependencies and successors. Keep any maintained local roadmap aligned with confirmed changes. Mark unapproved changes, including proposed closure or retirement, for decision and preserve the work. If offline or read-only, retain proposals for retry, report unpublished items and avoid claiming unverified readiness. Revisit affected conclusions if integration changes the implementation. Recheck the live tracker and blockers before dispatch. Report links to all created and updated issues, reasons for priority or order changes, pending decisions and the next ready issue or why none can be selected. Explicitly report a no-change outcome when appropriate.\n\nUse one shared executable, skills/momorun/scripts/select-model, for both classes. Accept exactly one argument, astra or sol. Read pi --list-models and match provider magpie and the entire model field codex/gpt-<version>-<class> for the requested class only. Compare dot-separated integer components numerically, including major-only versions. Select the highest version independently of row order and print only its full magpie/codex/... identifier on stdout. Reject invalid arguments, failed or unavailable catalogs, and missing matching classes with a clear stderr diagnostic and nonzero status before assignment or dispatch. Never fall back to another model or a fixed version.\n\nIn the skill, show how to invoke the installed helper relative to MOMORUN_DIR with astra for each new planning assignment, including revisions and each independent review and red-team assignment. Pin the concrete returned identifier explicitly as model for that assignment and record it. Preserve fresh isolated reviewers and private verdicts. For implementation, keep the documented execute command. After the existing worktree checks, have execute call the same sibling helper once with sol and pass its concrete result as --model to graph execute for both controller and worker. Keep each selection stable across retries or resume of the same assignment. Resolve again for new assignments. Remove version pins from instructions, examples and launcher. Preserve the pi agent, timeout, workspace checks, transport and progress behavior.",
+  "title": "Document the #56 checkpoint and importer example, then select and verify Astra and Sol by class"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "0059689b54b1351107a9aa4ef48e86c2c81101aef1c7c88c42e241e83c19825c",
+ "owner": "instructions",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r2-red-team-1",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "instructions",
+   "text": "Exercise the same-assignment retry alongside the new-assignment catalog test. graph_execute.py derives session names from the run, store and role, while each launch builds the dispatch command from the supplied model. A fresh launcher invocation could therefore select a newer Sol for the same session. With the fake catalog, record the first Sol selection, add a newer Sol, and verify the documented recovery path reuses the original ID for that assignment. Verify a new assignment selects the newer ID. The plan already requires stability but leaves this half of the comparison to a walkthrough."
+  },
+  {
+   "id": "g1-r2-review-1",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "instructions",
+   "text": "Make the same-assignment retry path explicit in the walkthrough. The launcher resolves Sol on invocation, and verbs_graph.py passes the supplied model into Sessions. Show how a retry reuses the recorded ID after the catalog changes, then show a new assignment selecting the newer ID."
+  }
+ ],
+ "process_run": "18e05c10ba33217a6d4d4a4ce538ef2c3a597c6a945f586aaead698dad1062b1",
+ "result_path": "{{momotron:run}}/attempts/50c346582ecbae48f4bfdc290fb2b06bb05460aaf552dec1ea4a163522da307f/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261225-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "{{momotron:project}}"
+}

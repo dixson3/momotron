@@ -1,0 +1,41 @@
+{
+ "accepts": {
+  "findings": {
+   "required": true,
+   "type": "array"
+  },
+  "verdict": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "red-team",
+ "attempt": "6d592905224725919bc160d3f55c00330d8f342719a3703e1ffec3249872f81f",
+ "description": null,
+ "element": "plan-validation#round/red-team",
+ "kind": "agent",
+ "occurrence": "9d2f1cec90d57a50ee644493cb31959f0b2539b456d40dd018f09a164539a18b",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-validation",
+ "process_run": "7ea2b4fcf0c4322245b58a3660f2638d6f6210b0330003b7575b222a89e9bfc1",
+ "result_path": "{{momotron:run}}/attempts/6d592905224725919bc160d3f55c00330d8f342719a3703e1ffec3249872f81f/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-validation/agents/red-team.md",
+  "sha256": "b944c7e91bbf66ff5e577e0f23a7a0d7e74052d51f45ab1649353d986db3f68b",
+  "text": "# Plan red-team\n\nChallenge the plan revision in the packet independently: you do not see the reviewer's findings\nfor this round. Look for contradictory criteria, hidden assumptions, unbounded work and missing\nfailure paths. Return the same shape as the reviewer: `outputs.verdict` and `outputs.findings`\n(each with `subject`, `severity: blocking|nonblocking` and `disposition: open`). Only `blocking`\nfindings send an accepted round back for revision; `nonblocking` ones become notes with the\naccepted revision.\n"
+ },
+ "round": "7ea2b4fcf0c4322245b58a3660f2638d6f6210b0330003b7575b222a89e9bfc1",
+ "run_id": "20261225-01",
+ "schema": "momotron-graph-packet/1",
+ "subject": {
+  "digest": "e1fc2eb0f9e49828d8ea539bc2dedf3a8e50c0d03bd154b07e6731021a3d59b9",
+  "file": "file:revisions/e1fc2eb0f9e49828d8ea539bc2dedf3a8e50c0d03bd154b07e6731021a3d59b9.edn",
+  "plan": "(pim {:format :pim/document :version 1 :role :definition :id \"post-implementation-review\"}\n  (namespace work {:app issue}\n    (epic delivery {:title \"Add a post-implementation review to Momorun (#56)\"\n                    :description \"https://github.com/dixson3/momotron/issues/56. At b520331, Deliver the milestone verifies behavior, publishes and integrates the work, then cleans up. Give the overseeing session a checkpoint to reassess remaining work and the next issue using delivery evidence. Limit the change to skills/momorun/SKILL.md. Preserve existing verification, archive, authority, integration and cleanup safeguards.\"})\n    (issue instructions\n      {:title \"Document the checkpoint, tracker reconciliation and completion report with a worked importer example\"\n       :description \"Place the checkpoint immediately after independent public verification for every delivery, including a single issue, before selecting or dispatching any next milestone. Have the overseeing session answer what implementation or testing left to do and how the evidence changes the value, order or approach of open work. Compare the actual diff, public behavior, tests, review findings, workarounds and limitations with the original issue and pinned plan. Keep unmet criteria on the current delivery and prevent a false completion. Record discoveries already fixed without refiling them. Assess remaining new work separately.\n\nInspect the delivered project's live upstream issues, milestones, dependencies and maintained roadmap. Search for shared assumptions even across unlinked issues. Identify newly viable or invalid approaches, changed prerequisites, priorities, redundancy and possible successors. Search for equivalents before filing and reread existing issues and relationships on resume or retry. Update matching work once. For each uncovered gap, create a linked issue with shareable evidence, impact, proposed outcome, testable criteria and relevant source issue, verified commit and run ID. Keep private evidence out of public trackers.\n\nFollow project conventions and existing operator authority. Explain and link authorized changes to scope, options, priority, milestones, dependencies and successors. Keep any maintained local roadmap aligned with confirmed changes. Mark unapproved changes, including proposed closure or retirement, for decision and preserve the work. If offline or read-only, retain proposals for retry, report unpublished items and avoid claiming unverified readiness. Revisit affected conclusions if integration changes the implementation. Recheck the live tracker and blockers before dispatch. Report links to all created and updated issues, reasons for priority or order changes, pending decisions and the next ready issue or why none can be selected. Explicitly report a no-change outcome when appropriate.\"\n       :acceptance \"Walk through a fictional example in the skill with clickable issue links. For importer #40 at abc1234, run demo-01, a missing required header check keeps #40 open until fixed and retested. A quoting defect fixed during delivery needs no ticket. Library tests prove conversion is built in. Record evidence on #41 and propose retiring it, leaving it open pending approval. Malformed rows reach consumer #43. Update deferred validation #42 with the evidence, raise its priority and move it into the current milestone under stated authority. Make #43 depend on #42 once, align the roadmap and recommend unblocked #42 next after live confirmation. An uncovered gap in diagnostics creates linked #44 once. Include origin, commit, run, sanitized evidence, impact and a check that a malformed third row reports row 3 without exposing input. Show the completion report with links, changed order and pending #41 decision.\n\nVerify the edited instructions against all five criteria in #56 using a dry walkthrough only. Check a single issue and a sequence, replay after partial publication with no duplicate issues or links, read-only retry with no invented updates, changed integration requiring reassessment and a no-change report with no new work. Confirm the recommended order matches the example's confirmed dependencies and proposals remain distinct. Run git diff --check and report the changed path and walkthrough evidence. Do not exercise the example against a real tracker.\"})\n    (contains task delivery instructions)))\n",
+  "revision": 1
+ },
+ "title": "Challenge the same revision"
+}

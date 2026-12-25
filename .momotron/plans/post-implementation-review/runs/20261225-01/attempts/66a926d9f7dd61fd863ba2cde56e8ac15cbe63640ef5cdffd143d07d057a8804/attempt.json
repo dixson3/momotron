@@ -1,0 +1,25 @@
+{
+ "attempt": "66a926d9f7dd61fd863ba2cde56e8ac15cbe63640ef5cdffd143d07d057a8804",
+ "element": "plan-validation#round/review",
+ "kind": "complete",
+ "occurrence": "27e9410b25998989a0cd8ac774adbc0425fe6d1d75227ec021d90688e46d94a8",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "115dfea660a2456b8b836bf61f3192ce10110aa438e8f7c221350f507a5a81cc",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "blocking",
+     "subject": "plan",
+     "text": "The epic restricts changes to skills/momorun/SKILL.md and the instructions task has no model-selection criteria. At b520331, skills/momorun/SKILL.md lines 14\u201316 pin Astra and describe pinned Sol, skills/momorun/scripts/execute:22 passes magpie/codex/gpt-6.2-sol, and tests/test_installation.py:167 requires that literal. Completing the walkthrough would leave the worker on a fixed version. Expand scope to the launcher and its tests. Require latest available Astra for planning and independent reviews and latest available Sol for worker implementation, selected by class without hardcoded versions. Verify selection with supported class aliases or a controlled model list that includes newer versions, and check that unavailable classes are reported before dispatch."
+    }
+   ],
+   "verdict": "revise"
+  },
+  "status": "succeeded",
+  "summary": "Reviewed by codex/gpt-6.3-astra. Revision 1 has one task with no dependency gaps or cycles. Its dry walkthrough covers all five criteria of #56. Revise for the operator\u2019s added model-selection requirement."
+ }
+}

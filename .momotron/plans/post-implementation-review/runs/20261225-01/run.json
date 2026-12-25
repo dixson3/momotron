@@ -1,0 +1,32 @@
+{
+ "created_at": "2026-12-25T18:55:45+00:00",
+ "inputs_manifest_sha256": "c8607b73deb01e8d2a6aed80990e044a1ee5a5c90c7410ca1064b4e9b4a67c00",
+ "pim": {
+  "contract": {
+   "compatible": [
+    3
+   ],
+   "name": "pim-plan-contract",
+   "version": 3
+  },
+  "manifest_sha256": "b06191f3f6954bce817731421bf66a471cf51896962f36da5d57e78bdff437f7",
+  "source_revision": "98a48af550f51aee5c66c7ef9280d3328e76fdf9"
+ },
+ "plan": {
+  "digest": "e1fc2eb0f9e49828d8ea539bc2dedf3a8e50c0d03bd154b07e6731021a3d59b9",
+  "inputs": "file:runs/20261225-01/inputs/plan.edn",
+  "mount": "plan",
+  "mount_sha256": "0d1f876ddc49d01f15c7af59ac3e971244129b88c251557e505701ec56839117",
+  "namespace": "work",
+  "revision": "file:revisions/e1fc2eb0f9e49828d8ea539bc2dedf3a8e50c0d03bd154b07e6731021a3d59b9.edn",
+  "source_sha256": "a60735e9028bcaec8a02a45a5ed60b67821b79b448666dc49b6876a200cb7bf4"
+ },
+ "plan_name": "post-implementation-review",
+ "rerun_of": null,
+ "run_id": "20261225-01",
+ "schema": "momotron-graph-run/1",
+ "store": {
+  "dsn": "edn:runs/20261225-01/store/store.edn",
+  "store_uuid": "36b336d2-a72b-4aa8-9e3a-b4797b2908e6"
+ }
+}

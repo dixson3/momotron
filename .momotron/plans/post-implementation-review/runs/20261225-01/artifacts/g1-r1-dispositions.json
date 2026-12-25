@@ -1,0 +1,10 @@
+{
+  "g1-r1-red-team-1": {
+    "disposition": "fixed",
+    "note": "The revised instructions task requires class selection for planning, revisions, independent reviews and implementation. A dry walkthrough covers all instructions and examples, assignment pinning and failure before dispatch."
+  },
+  "g1-r1-review-1": {
+    "disposition": "fixed",
+    "note": "Expanded the plan scope to the shared executable selector, execute and installed tests. Specified numeric Magpie codex selection, one Sol pin for controller and worker, and fake pi cases for ordering, unrelated models and unavailable classes or catalogs."
+  }
+}

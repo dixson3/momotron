@@ -1,0 +1,41 @@
+{
+ "accepts": {
+  "findings": {
+   "required": true,
+   "type": "array"
+  },
+  "verdict": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "reviewer",
+ "attempt": "66a926d9f7dd61fd863ba2cde56e8ac15cbe63640ef5cdffd143d07d057a8804",
+ "description": null,
+ "element": "plan-validation#round/review",
+ "kind": "agent",
+ "occurrence": "27e9410b25998989a0cd8ac774adbc0425fe6d1d75227ec021d90688e46d94a8",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-validation",
+ "process_run": "7ea2b4fcf0c4322245b58a3660f2638d6f6210b0330003b7575b222a89e9bfc1",
+ "result_path": "{{momotron:run}}/attempts/66a926d9f7dd61fd863ba2cde56e8ac15cbe63640ef5cdffd143d07d057a8804/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-validation/agents/reviewer.md",
+  "sha256": "546dff54eb16d4ec66434121e5c15520e2828cda370e9457d23a9926bcff0491",
+  "text": "# Plan reviewer\n\nReview only the plan revision in the packet (`subject.plan`, digest `subject.digest`). Check that\ndependencies are acyclic and complete, that acceptance criteria are testable and consistent with\neach other, and that the issues cover the objective.\n\nReturn `outputs.verdict` (`accept` or `revise`) and `outputs.findings`: a list of\n`{\"subject\": <issue alias or plan>, \"severity\": \"blocking|nonblocking\", \"text\": \u2026,\n\"disposition\": \"open\"}`. A finding without a subject, a severity of `blocking` or `nonblocking`,\nor a disposition fails the round check.\n\nMark a finding `blocking` only when the plan cannot be executed correctly as written. A round in\nwhich both reviews accept and no finding is `blocking` is accepted: its `nonblocking` findings are\nkept as notes with the accepted revision for the executor, and do not cause another revision.\n"
+ },
+ "round": "7ea2b4fcf0c4322245b58a3660f2638d6f6210b0330003b7575b222a89e9bfc1",
+ "run_id": "20261225-01",
+ "schema": "momotron-graph-packet/1",
+ "subject": {
+  "digest": "e1fc2eb0f9e49828d8ea539bc2dedf3a8e50c0d03bd154b07e6731021a3d59b9",
+  "file": "file:revisions/e1fc2eb0f9e49828d8ea539bc2dedf3a8e50c0d03bd154b07e6731021a3d59b9.edn",
+  "plan": "(pim {:format :pim/document :version 1 :role :definition :id \"post-implementation-review\"}\n  (namespace work {:app issue}\n    (epic delivery {:title \"Add a post-implementation review to Momorun (#56)\"\n                    :description \"https://github.com/dixson3/momotron/issues/56. At b520331, Deliver the milestone verifies behavior, publishes and integrates the work, then cleans up. Give the overseeing session a checkpoint to reassess remaining work and the next issue using delivery evidence. Limit the change to skills/momorun/SKILL.md. Preserve existing verification, archive, authority, integration and cleanup safeguards.\"})\n    (issue instructions\n      {:title \"Document the checkpoint, tracker reconciliation and completion report with a worked importer example\"\n       :description \"Place the checkpoint immediately after independent public verification for every delivery, including a single issue, before selecting or dispatching any next milestone. Have the overseeing session answer what implementation or testing left to do and how the evidence changes the value, order or approach of open work. Compare the actual diff, public behavior, tests, review findings, workarounds and limitations with the original issue and pinned plan. Keep unmet criteria on the current delivery and prevent a false completion. Record discoveries already fixed without refiling them. Assess remaining new work separately.\n\nInspect the delivered project's live upstream issues, milestones, dependencies and maintained roadmap. Search for shared assumptions even across unlinked issues. Identify newly viable or invalid approaches, changed prerequisites, priorities, redundancy and possible successors. Search for equivalents before filing and reread existing issues and relationships on resume or retry. Update matching work once. For each uncovered gap, create a linked issue with shareable evidence, impact, proposed outcome, testable criteria and relevant source issue, verified commit and run ID. Keep private evidence out of public trackers.\n\nFollow project conventions and existing operator authority. Explain and link authorized changes to scope, options, priority, milestones, dependencies and successors. Keep any maintained local roadmap aligned with confirmed changes. Mark unapproved changes, including proposed closure or retirement, for decision and preserve the work. If offline or read-only, retain proposals for retry, report unpublished items and avoid claiming unverified readiness. Revisit affected conclusions if integration changes the implementation. Recheck the live tracker and blockers before dispatch. Report links to all created and updated issues, reasons for priority or order changes, pending decisions and the next ready issue or why none can be selected. Explicitly report a no-change outcome when appropriate.\"\n       :acceptance \"Walk through a fictional example in the skill with clickable issue links. For importer #40 at abc1234, run demo-01, a missing required header check keeps #40 open until fixed and retested. A quoting defect fixed during delivery needs no ticket. Library tests prove conversion is built in. Record evidence on #41 and propose retiring it, leaving it open pending approval. Malformed rows reach consumer #43. Update deferred validation #42 with the evidence, raise its priority and move it into the current milestone under stated authority. Make #43 depend on #42 once, align the roadmap and recommend unblocked #42 next after live confirmation. An uncovered gap in diagnostics creates linked #44 once. Include origin, commit, run, sanitized evidence, impact and a check that a malformed third row reports row 3 without exposing input. Show the completion report with links, changed order and pending #41 decision.\n\nVerify the edited instructions against all five criteria in #56 using a dry walkthrough only. Check a single issue and a sequence, replay after partial publication with no duplicate issues or links, read-only retry with no invented updates, changed integration requiring reassessment and a no-change report with no new work. Confirm the recommended order matches the example's confirmed dependencies and proposals remain distinct. Run git diff --check and report the changed path and walkthrough evidence. Do not exercise the example against a real tracker.\"})\n    (contains task delivery instructions)))\n",
+  "revision": 1
+ },
+ "title": "Review dependencies, criteria and consistency"
+}

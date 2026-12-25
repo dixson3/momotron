@@ -1,0 +1,25 @@
+{
+ "attempt": "c0d276985331a63a6a0c2ee17a230335e87ebc9d814ba324713692b92382777c",
+ "element": "plan-validation#round/red-team",
+ "kind": "complete",
+ "occurrence": "92c7afc9a8ee29577cf59e905ff3a83602a7886c2e6a106e62513e1f23732174",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "0142b89650da7c97d5e077ca6e516b932f637ecde660316fa5614779e64a6db6",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "instructions",
+     "text": "Exercise the same-assignment retry alongside the new-assignment catalog test. graph_execute.py derives session names from the run, store and role, while each launch builds the dispatch command from the supplied model. A fresh launcher invocation could therefore select a newer Sol for the same session. With the fake catalog, record the first Sol selection, add a newer Sol, and verify the documented recovery path reuses the original ID for that assignment. Verify a new assignment selects the newer ID. The plan already requires stability but leaves this half of the comparison to a walkthrough."
+    }
+   ],
+   "verdict": "accept"
+  },
+  "status": "succeeded",
+  "summary": "Independent red team using magpie/codex/gpt-6.3-astra. Accept revision 2 (8254b89aeae8bf70351655ea59f7e12c10eff2b8336668d537ad3c1034bd56ba). The plan covers all five acceptance criteria in dixson3/momotron#56, including publication retries, tracker authority, integration changes and no-change reporting. The selector contract matches the live pi catalog and separates the latest Astra planning and review assignments from the latest Sol controller and worker selection. No blockers. One nonblocking test recommendation concerns resuming an assignment after a catalog change."
+ }
+}

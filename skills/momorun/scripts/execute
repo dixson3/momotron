@@ -15,8 +15,25 @@ if [[ "$git_dir" -ef "$common_dir" ]] || ! git symbolic-ref --quiet HEAD >/dev/n
     echo 'Momorun requires a linked worktree on a named delivery branch. Use git worktree add -b BRANCH PATH START_POINT.' >&2
     exit 2
 fi
+# A delivery has one plan assignment per linked worktree. Publish a complete pin atomically.
+plan_key=$(git hash-object --stdin <<< "$1")
+pin="$git_dir/momorun-sol-$plan_key"
+if [[ ! -e "$pin" ]]; then
+    model=$("$script_dir/select-model" sol)
+    temporary=$(mktemp "$pin.XXXXXX")
+    trap 'rm -f -- "$temporary"' EXIT
+    printf '%s\n' "$model" > "$temporary"
+    ln "$temporary" "$pin" || [[ -f "$pin" ]]
+    rm -f -- "$temporary"
+    trap - EXIT
+fi
+IFS= read -r model < "$pin"
+if [[ ! $model =~ ^magpie/codex/gpt-[0-9]+(\.[0-9]+)*-sol$ ]]; then
+    echo 'Invalid saved Sol model for this delivery' >&2
+    exit 1
+fi
 MOMORUN_ACPX=$(command -v acpx)
 export MOMORUN_ACPX
 export PATH="$script_dir/transport:$PATH"
 exec uv run "$cli" graph execute "$1" --workspace "$workspace" \
-    --acpx-agent pi --model magpie/codex/gpt-6.2-sol --timeout 3600
+    --acpx-agent pi --model "$model" --timeout 3600

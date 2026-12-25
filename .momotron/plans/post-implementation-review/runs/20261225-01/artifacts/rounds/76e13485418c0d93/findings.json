@@ -1,0 +1,29 @@
+{
+ "reviews": [
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "instructions",
+     "text": "Exercise the same-assignment retry alongside the new-assignment catalog test. graph_execute.py derives session names from the run, store and role, while each launch builds the dispatch command from the supplied model. A fresh launcher invocation could therefore select a newer Sol for the same session. With the fake catalog, record the first Sol selection, add a newer Sol, and verify the documented recovery path reuses the original ID for that assignment. Verify a new assignment selects the newer ID. The plan already requires stability but leaves this half of the comparison to a walkthrough."
+    }
+   ],
+   "role": "red-team",
+   "verdict": "accept"
+  },
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "instructions",
+     "text": "Make the same-assignment retry path explicit in the walkthrough. The launcher resolves Sol on invocation, and verbs_graph.py passes the supplied model into Sessions. Show how a retry reuses the recorded ID after the catalog changes, then show a new assignment selecting the newer ID."
+    }
+   ],
+   "role": "review",
+   "verdict": "accept"
+  }
+ ],
+ "round": "76e13485418c0d93ef0fa56647729830d44675a42db8a6208a283f80090cadbf"
+}
