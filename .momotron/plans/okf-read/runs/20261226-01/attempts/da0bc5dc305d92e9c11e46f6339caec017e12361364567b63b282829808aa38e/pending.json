@@ -1,0 +1,17 @@
+{
+ "accepted_seq": 13,
+ "attempt": "da0bc5dc305d92e9c11e46f6339caec017e12361364567b63b282829808aa38e",
+ "claimant": "worker",
+ "element": "plan-task#task/do",
+ "kind": "fail",
+ "namespace": "plan-task",
+ "occurrence": "3539503bc3d2c13eea7872c765bb29235998c4480f5f8f60a62f0e036fede7bb",
+ "outputs": null,
+ "persisted_at": "2026-12-26T19:12:23+00:00",
+ "pid": "plan-task",
+ "process_run": "816b31e173931249b564197f3e083b56cf61623d6b490dc56d15ea24566a48fd",
+ "reason": "agent reported failure: the worker wrote no result (acpx exit 1)",
+ "result": null,
+ "result_sha256": "d4a3594f9c5b3854ebf8fb9e44254d0874be9c1a9d995c2956c56630a4f62414",
+ "schema": "momotron-graph-pending/1"
+}

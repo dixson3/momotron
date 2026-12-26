@@ -1,0 +1,75 @@
+{
+ "artifacts": {
+  "README.md": "d86e12a6e8cc5f97c9e4860f9c7439e4348679b3857253971d8f640fbd444e24",
+  "docs/architecture.md": "7eaf47242b5d1b6670cc4b61a19940bf24bfd4ca56297751952abc8b79ea17e8",
+  "docs/graph-runtime.md": "701087fd56175750bbb855e672014f5ec2cfcb2e7616132bcfb0c35f9df516e8",
+  "docs/requirements-matrix.md": "cd82ad780c85661b96613cff3493c3cd6554656294e94416bd560348299ab0df",
+  "pyproject.toml": "f3be28c2ffd36a5b872e1ad6a785840fdd03aa668ec6f2c6c9a18922071fa29d",
+  "skills/momotron/SKILL.md": "c8b65321b9efd1360f3682b6b1b965115704cab01503a26045a91fa53b5bda04",
+  "tests/test_graph_feedback.py": "841e2f1698bb6badb959720ea1cdb6c0537528cd8e18a19ceeaa2d52313b99d9",
+  "tests/test_okf_boundary.py": "3cc15ae486c46cd1a2d83db30c7a4b9cffc73fef318a0b23aaf200cbb92f101a",
+  "tests/test_okf_env.py": "d164b98a3590966a6d46b72be0754748a4205b372aacd567fa791bfc0ccdf8bf",
+  "tests/test_okf_pins.py": "8cc8a4a756a48afec2c768e4dac1748ae27ab1603d710b80eb68e8408f62f438",
+  "tests/test_okf_portability.py": "2a055dc597fa47cb6b97e3547e073af834055b29c360126175209e0b803158de",
+  "tests/test_okf_protocol.py": "8a50cc393cba1f8ff87e20573a53b45ab6deca6700571a6a61cb0ed9b424a4b3",
+  "tests/test_okf_provider.py": "a777b6cacf9891d461fcca25a438b612839594561f47875c6ae5d1713b44c800"
+ },
+ "attempt": "3d3599b21e2d32d7fb97cc7729ba32662f95c9d6b337c91fd6f91055b9a5e261",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [
+    "tests/test_graph_feedback.py",
+    "tests/test_okf_env.py"
+   ],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "tests/test_graph_feedback.py",
+    "tests/test_okf_boundary.py",
+    "tests/test_okf_env.py",
+    "tests/test_okf_pins.py",
+    "tests/test_okf_portability.py",
+    "tests/test_okf_protocol.py",
+    "tests/test_okf_provider.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "4d012850378c4d72a33cb8d6b781891e5e59712bd4818443fb07d4d646d07cf4",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "c4e422fc0f25c9081d6b6b6edea250938968d243c919d2e45d6cbdf0ed2ee650",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "README.md",
+    "skills/momotron/SKILL.md",
+    "docs/graph-runtime.md",
+    "docs/architecture.md",
+    "docs/requirements-matrix.md",
+    "pyproject.toml",
+    "tests/test_graph_feedback.py",
+    "tests/test_okf_boundary.py",
+    "tests/test_okf_env.py",
+    "tests/test_okf_pins.py",
+    "tests/test_okf_portability.py",
+    "tests/test_okf_protocol.py",
+    "tests/test_okf_provider.py"
+   ],
+   "summary": "Updated operational and maintenance guidance, ADR and matrix for REQ-MOMO-020. Added both feedback label assertions and corrected pytest checkout imports. Required real PIM suite passed 157 tests in 325.87s with zero skips. Offline OKF suite passed 48 in 35.08s with zero skips. Skill, coverage and feedback rerun passed 11 in 0.41s. Installed CLI help verified eight commands, offline script lock check and git diff --check passed. Historical profile untouched. Optional cache was primed. No live agent or upstream upgrade was exercised."
+  },
+  "status": "succeeded",
+  "summary": "Updated operational and maintenance guidance, ADR and matrix for REQ-MOMO-020. Added both feedback label assertions and corrected pytest checkout imports. Required real PIM suite passed 157 tests in 325.87s with zero skips. Offline OKF suite passed 48 in 35.08s with zero skips. Skill, coverage and feedback rerun passed 11 in 0.41s. Installed CLI help verified eight commands, offline script lock check and git diff --check passed. Historical profile untouched. Optional cache was primed. No live agent or upstream upgrade was exercised."
+ }
+}

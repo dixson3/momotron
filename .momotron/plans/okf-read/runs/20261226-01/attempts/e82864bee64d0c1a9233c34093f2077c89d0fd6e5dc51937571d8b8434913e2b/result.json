@@ -1,0 +1,13 @@
+{
+ "outputs": {
+  "artifacts": [
+   "tests/test_graph_planning.py",
+   "skills/momotron/scripts/momotron_lib/graph_planning.py",
+   "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+   "skills/momotron/scripts/momotron_lib/okf_research.py"
+  ],
+  "summary": "Added explicit OKF options to graph research and Planner, bounded content-addressed evidence, revision-scoped replay and drift verification. Real PIM requires a dot separator for named research hooks. All 14 planning tests passed, and both OKF tests passed again after adding tamper and next-step drift coverage."
+ },
+ "status": "succeeded",
+ "summary": "Added explicit OKF options to graph research and Planner, bounded content-addressed evidence, revision-scoped replay and drift verification. Real PIM requires a dot separator for named research hooks. All 14 planning tests passed, and both OKF tests passed again after adding tamper and next-step drift coverage."
+}

@@ -1,0 +1,11 @@
+{
+  "status": "succeeded",
+  "summary": "Real PIM portable provider scenario passed offline with MOMOTRON_PIM_REQUIRE=1 and fake agents. Five provider modes matched citations, membership, counts and evidence hashes. Moved retrieval rejected drift and lock tampering, reused the frozen instant across time zones, and verified exactly two references. Standalone archive verified offline and rejected changed and missing locks. Recomputed the trusted adapter digest from the current approved adapter bytes after a mismatch.",
+  "outputs": {
+    "summary": "Real PIM portable provider scenario passed offline with MOMOTRON_PIM_REQUIRE=1 and fake agents. Five provider modes matched citations, membership, counts and evidence hashes. Moved retrieval rejected drift and lock tampering, reused the frozen instant across time zones, and verified exactly two references. Standalone archive verified offline and rejected changed and missing locks. Recomputed the trusted adapter digest from the current approved adapter bytes after a mismatch.",
+    "artifacts": [
+      "tests/test_okf_portability.py",
+      "skills/momotron/scripts/momotron_lib/okf_pins.py"
+    ]
+  }
+}

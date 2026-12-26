@@ -1,0 +1,10 @@
+{
+ "outputs": {
+  "artifacts": [
+   "tests/test_installation.py"
+  ],
+  "summary": "Verified approved OKF archive bytes, independent installed skill and wheel planning with empty optional caches, cold preflight and mandatory validation failure, explicit setup and matching offline official scan and validation reports. Four installation tests passed."
+ },
+ "status": "succeeded",
+ "summary": "Verified approved OKF archive bytes, independent installed skill and wheel planning with empty optional caches, cold preflight and mandatory validation failure, explicit setup and matching offline official scan and validation reports. Four installation tests passed."
+}

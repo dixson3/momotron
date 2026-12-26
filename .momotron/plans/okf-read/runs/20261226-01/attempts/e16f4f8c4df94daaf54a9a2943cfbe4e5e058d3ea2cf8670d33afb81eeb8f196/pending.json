@@ -1,0 +1,37 @@
+{
+ "accepted_seq": 4,
+ "attempt": "e16f4f8c4df94daaf54a9a2943cfbe4e5e058d3ea2cf8670d33afb81eeb8f196",
+ "claimant": "worker",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "namespace": "plan-task",
+ "occurrence": "9e3356f4520703938251eb8d05d705e4ee54a847e2735f53144eff6aafba841a",
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/okf_env.py",
+   "skills/momotron/scripts/momotron_lib/okf_protocol.py",
+   "skills/momotron/tools/okf_adapter.py",
+   "tests/test_okf_protocol.py"
+  ],
+  "summary": "Added fixed hash-verified isolated scan and validation execution, bounded process-group capture, policy and exit checks, and separate candidate metadata and safe evidence. All 40 offline OKF tests passed with the explicitly prepared cache, including both official provider locations."
+ },
+ "persisted_at": "2026-12-26T18:26:02+00:00",
+ "pid": "plan-task",
+ "process_run": "cc567de96454452ff473dead19eae55d8799a35b1c49a690b51e8bae9cb336b3",
+ "reason": null,
+ "result": {
+  "agent": {
+   "path": "processes/plan-task/agents/worker.md",
+   "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400"
+  },
+  "artifacts": {
+   "skills/momotron/scripts/momotron_lib/okf_env.py": "bc1605c334b56e7f2011cf6061b57e970c4d849bc2091a3fe5003fd9324ed37c",
+   "skills/momotron/scripts/momotron_lib/okf_protocol.py": "919dac91dff64c0c900000deadcdacefa9386a8f9715581bec0576b3162e44bb",
+   "skills/momotron/tools/okf_adapter.py": "0d29e86e69dbe5ed97c4680bcff0d49b5db61f65cbc50527d1235e6c9495affd",
+   "tests/test_okf_protocol.py": "34475b71db6b07289b66bc5899a891636d02546f20bb013a5be59840a59042e2"
+  },
+  "summary": "Added fixed hash-verified isolated scan and validation execution, bounded process-group capture, policy and exit checks, and separate candidate metadata and safe evidence. All 40 offline OKF tests passed with the explicitly prepared cache, including both official provider locations."
+ },
+ "result_sha256": "967bb1bc52e8446ee9377dd8091cb33de20c2487332e5703028011958ce0dd84",
+ "schema": "momotron-graph-pending/1"
+}

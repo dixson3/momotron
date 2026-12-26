@@ -1,0 +1,22 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/okf.py",
+   "skills/momotron/tools/okf/LICENSE.md",
+   "skills/momotron/tools/okf/manifest.json",
+   "skills/momotron/tools/okf/okf-consume/guide.md",
+   "skills/momotron/tools/okf/okf-consume/references/trust.md",
+   "skills/momotron/tools/okf/okf-consume/scripts/scan.py.txt",
+   "skills/momotron/tools/okf/okf-generate/guide.md",
+   "skills/momotron/tools/okf/okf-generate/references/attested-computations.md",
+   "skills/momotron/tools/okf/okf-generate/references/frontmatter.md",
+   "skills/momotron/tools/okf/okf-generate/references/migration.md",
+   "skills/momotron/tools/okf/okf-generate/references/templates.md",
+   "skills/momotron/tools/okf/okf-generate/scripts/validate.py.txt",
+   "tests/test_okf_provider.py"
+  ],
+  "summary": "Packaged nine official resources and upstream license with pinned manifest. Independent byte-only resolution passed eight offline tests."
+ },
+ "status": "succeeded",
+ "summary": "Packaged nine official resources and upstream license with pinned manifest. Independent byte-only resolution passed eight offline tests."
+}

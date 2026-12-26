@@ -91,6 +91,7 @@ class Planner:
 
     def __init__(self, run: G.Run, pim: Any, store: Any):
         self.run, self.pim, self.store = run, pim, store
+        self.research_workspace = run.plan.path.parents[2]
         self._handles: dict[str, Any] = {}
         base = T.Dispatcher(run, pim, store, workspace=run.path, claimant=OBSERVER)
         self.manifest = base.manifest
@@ -487,7 +488,12 @@ class Planner:
             packet["round"] = pr.run  # nothing from other reviews of this round
         else:
             show = d.show(pr)
-            packet["question"] = ((context or {}).get("params") or {}).get("question")
+            params = (context or {}).get("params") or {}
+            packet["question"] = params.get("question")
+            if pr.pid == RESEARCH and _local(step.element) == "retrieve" and params.get("okf"):
+                from . import okf_research
+
+                packet["okf"] = okf_research.retrieval(self.run, self.research_workspace, params)
             packet["upstream"] = {
                 _local(o["element"]): _accepted_outputs(o)
                 for o in show["occurrences"]
@@ -498,6 +504,39 @@ class Planner:
             packet["revision"] = (context or {}).get("revision")
         T._write_json(d.attempt_dir(attempt) / "packet.json", packet)
         return packet
+
+    @PB.read_scope()
+    def research_read(self, attempt: str, member: str) -> dict:
+        from . import okf_research
+
+        dispatcher = self._disp(self._actor("retrieve"))
+        for revision, invocation in self._aux_invocations():
+            key = invocation["binding"]["definition"]["process_key"]
+            if not key.startswith(RESEARCH + "#"):
+                continue
+            pr = T.ProcRun(RESEARCH, invocation["run"], self._ns(RESEARCH))
+            for occ in dispatcher.show(pr)["occurrences"]:
+                if occ.get("status") != "running" or _local(occ["element"]) != "retrieve":
+                    continue
+                if attempt not in [item["attempt"] for item in occ.get("attempts") or []]:
+                    continue
+                dispatcher.require_current(pr, occ["occurrence"], attempt)
+                if revision["id"] != self.latest()["id"]:
+                    raise MomoError("stale-subject", "Research belongs to an older revision")
+                context = self._aux_context(RESEARCH, pr.run)
+                if not context["params"].get("okf"):
+                    raise MomoError("okf-unbound", "This retrieval has no OKF source")
+                from . import okf_citations
+
+                params = context["params"]
+                response = okf_research.read_member(self.research_workspace, params, member)
+                data = okf_research.verify(self.run, self.research_workspace, params)
+                if data["reports"]["okf-scan"]["verdict"] == "manual" or any(
+                    candidate["path"] == member for candidate in data["candidates"]
+                ):
+                    response["okf"] = okf_citations.citation(self.run, data, member, response)
+                return response
+        raise MomoError("unknown-attempt", "An active OKF retrieval attempt is required")
 
     @PB.read_scope()
     def submit(self, attempt: str, result: Any) -> dict:
@@ -528,6 +567,24 @@ class Planner:
         else:
             context = self._aux_context(pid, pr.run)
         packet = self._packet(d, pr, step, attempt, subject, context)
+        if (
+            pid == RESEARCH
+            and context["params"].get("okf")
+            and isinstance(result, dict)
+            and result.get("status") == "succeeded"
+        ):
+            from . import okf_citations
+
+            local = _local(step.element)
+            if local in ("retrieve", "publish"):
+                prior = packet["upstream"]["retrieve"]["sources"] if local == "publish" else None
+                okf_citations.validate(
+                    self.run,
+                    self.research_workspace,
+                    context["params"],
+                    (result.get("outputs") or {}).get("sources"),
+                    prior,
+                )
         out = d.submit_agent(step, packet, result)
         if pid != VALIDATION:
             self._attach_if_done(pid, pr.run)
@@ -824,8 +881,60 @@ class Planner:
         kind = "research" if pid == RESEARCH else "experiments"
         return self.run.path / "artifacts" / kind / run[:16]
 
-    def research(self, question: str, name: str | None = None) -> dict:
-        return self._invoke_aux(RESEARCH, "research", name, {"question": question})
+    def research(
+        self,
+        question: str,
+        name: str | None = None,
+        *,
+        okf_root=None,
+        okf_validation=None,
+        okf_strict=False,
+        okf_now=None,
+        workspace=None,
+    ) -> dict:
+        from . import okf_research
+
+        if okf_root is None and (okf_validation is not None or okf_strict or okf_now is not None):
+            raise MomoError("usage", "OKF settings require --okf-root")
+        secrets.refuse_input("research", question=question, name=name)
+        rev = self.latest()
+        hook = f"research.{name}" if name else "research"
+        params = {"question": question}
+        previous = next(
+            (
+                inv["binding"]["params"]
+                for owner, inv in self._aux_invocations()
+                if owner["id"] == rev["id"] and inv["binding"]["hook"] == hook
+            ),
+            None,
+        )
+        if okf_root is None:
+            if previous and "okf" in previous:
+                raise MomoError("okf-conflict", "Use a different research name for a different source")
+            return self._invoke_aux(RESEARCH, "research", name, params, revision=rev)
+        if okf_validation not in (None, "optional", "required") or type(okf_strict) is not bool:
+            raise MomoError("usage", "Invalid OKF validation settings")
+        secrets.refuse_input("research", root=okf_root)
+        old = (previous or {}).get("okf", {})
+        settings = dict(
+            root=okf_root,
+            validation=okf_validation or "optional",
+            strict=okf_strict,
+            now=old.get("now") if old and okf_now is None else okf_research.instant(okf_now),
+        )
+        ws = Path(workspace or self.research_workspace).resolve()
+        self.research_workspace = ws
+        if previous:
+            if previous["question"] != question or any(old.get(k) != v for k, v in settings.items()):
+                raise MomoError("okf-conflict", "Use a different research name for changed settings")
+            reports = okf_research.verify(self.run, ws, previous)["reports"]
+            params = previous
+        else:
+            params["okf"], reports = okf_research.prepare(
+                self._disp(OBSERVER, ws), settings, rev["digest"], hook
+            )
+        out = self._invoke_aux(RESEARCH, "research", name, params, revision=rev)
+        return dict(out, okf=params["okf"], reports=reports)
 
     def experiment(self, question: str, input_text: str, name: str | None = None) -> dict:
         out = self._invoke_aux(EXPERIMENT, "experiment", name, {"question": question, "input": "input.txt"})
@@ -835,9 +944,9 @@ class Planner:
             L.atomic_write(ws / "input.txt", input_text.encode())
         return out
 
-    def _invoke_aux(self, pid: str, hook: str, name: str | None, params: dict) -> dict:
+    def _invoke_aux(self, pid: str, hook: str, name: str | None, params: dict, *, revision=None) -> dict:
         secrets.refuse_input(hook, question=params["question"], name=name)
-        rev = self.latest()
+        rev = revision or self.latest()
         h = self._h(self._ns(pid))
         r = self._call(
             "invoke",
@@ -845,7 +954,7 @@ class Planner:
             f"{pid}#{'research' if pid == RESEARCH else 'experiment'}",
             owner=rev["id"],
             owner_namespace=self.pns,
-            hook=f"{hook}:{name}" if name else hook,
+            hook=(f"research.{name}" if pid == RESEARCH else f"{hook}:{name}") if name else hook,
             plan=PLAN,
             params=params,
             by=OBSERVER,
@@ -875,6 +984,10 @@ class Planner:
         h = self._h(self._ns(pid))
         binding = self._call("caller", h.invocation_caller, run)["binding"] or {}
         rev = next((r for r in self.revisions() if r["id"] == binding.get("owner")), None)
+        if pid == RESEARCH and (binding.get("params") or {}).get("okf"):
+            from . import okf_research
+
+            okf_research.verify(self.run, self.research_workspace, binding["params"])
         return {
             "params": binding.get("params") or {},
             "revision": rev and rev["digest"],
@@ -910,6 +1023,16 @@ class Planner:
         where = f"{pid} run {run}"
         if pid == RESEARCH:
             publish = _require_outputs(outs, "publish", where)
+            if ctx["params"].get("okf"):
+                from . import okf_citations
+
+                okf_citations.validate(
+                    self.run,
+                    self.research_workspace,
+                    ctx["params"],
+                    publish["sources"],
+                    _require_outputs(outs, "retrieve", where)["sources"],
+                )
             files["report.md"] = publish["report"].encode()
             files["sources.json"] = (json.dumps(publish["sources"], indent=1, sort_keys=True) + "\n").encode()
         else:
@@ -936,6 +1059,8 @@ class Planner:
             if not f.exists():
                 L.atomic_write(f, data)
             digest = rewrites.evidence_digest(self.run.path, f)
+            if ctx["params"].get("okf") and (f.is_symlink() or digest != T.sha256_bytes(data)):
+                raise MomoError("okf-artifact-drift", "Published research differs from accepted outputs")
             rel = f.relative_to(self.run.plan.path).as_posix()
             target = f"file:{rel}#sha256={digest}"
             if target not in have:

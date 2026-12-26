@@ -1,0 +1,20 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/graph/processes/plan-research/agents/retriever.md",
+   "skills/momotron/graph/processes/plan-research/agents/assessor.md",
+   "skills/momotron/graph/processes/plan-research/agents/synthesizer.md",
+   "skills/momotron/graph/processes/plan-research/agents/critic.md",
+   "skills/momotron/graph/processes/plan-research/agents/publisher.md",
+   "tests/test_graph_planning.py",
+   "skills/momotron/tools/okf_adapter.py",
+   "skills/momotron/scripts/momotron_lib/okf_citations.py",
+   "skills/momotron/scripts/momotron_lib/graph_planning.py",
+   "skills/momotron/scripts/momotron_lib/okf_pins.py",
+   "skills/momotron/scripts/momotron_lib/okf_protocol.py"
+  ],
+  "summary": "Validated concept digests, scanner provenance and footnote lineage at retrieval, publication and attachment. Updated research guidance and the pinned adapter. Offline graph planning, tool and OKF suites passed 94 tests, including both routes, later revision attachment and idempotent evidence."
+ },
+ "status": "succeeded",
+ "summary": "Validated concept digests, scanner provenance and footnote lineage at retrieval, publication and attachment. Updated research guidance and the pinned adapter. Offline graph planning, tool and OKF suites passed 94 tests, including both routes, later revision attachment and idempotent evidence."
+}

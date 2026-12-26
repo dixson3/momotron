@@ -1,0 +1,53 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "c1cdf13f53d27cb4b60f976b359cc29532234f3c210e05dab006addac840975a",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "Update tests/test_graph_tools.py's exact registry assertion. Drive real process calls and a read-only check with tightened limits. Verify membership evidence, provider and tool/reference digests, time, policy and deterministic results. _run_tool drops failed outputs from the accepted result, so retain safe structured negative evidence in the attempt and expose the verdict to the caller while failing the check. Inspect attempt, streams, packet, result and journal for leaks. Test hostile path/script arguments, cold cache, changed pinned script, lock or reference, and verify no unauthorized spawn or acceptance. Existing tool semantics and replay tests pass.",
+  "alias": "dispatch",
+  "description": "Add okf-scan and okf-validate to tools/registry.json with fixed modes, typed root, evaluation time, validator strictness, output shapes and limits. Share one verified call path between process tools, checks and research. Preserve Dispatcher._tool_call's pre-claim digest protections and verify the pinned registry, helper files and lock before launch. Resolve approved code only from pins. Invoke uv offline with the frozen script lock and no project configuration, builds or downloads. Pass a private staged root without exposing its path in recorded argv.",
+  "title": "Register both read-only tools and enforce their verdicts in the dispatcher"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "7aeac90a5827ec41f21e25aaca1b3beb16700f6e79d457e787ccfb15c12a1c39",
+ "owner": "dispatch",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r1-red-team-1",
+   "role": "red-team",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "boundary and portability \u2014 directory membership on resume",
+   "text": "The boundary task preserves directories for link checks but specifies hashes for file bytes. A file-only digest could miss the removal of an empty directory referenced by a local link. Include directory paths and entry types in the membership digest wherever directory presence affects a result. Test resuming after removing only that directory, with all Markdown and asset bytes unchanged, and require drift detection before further reads."
+  }
+ ],
+ "process_run": "4e446763c6fc6b2a80b4a6292bf02f4c4c9c7957ea469f3df0b755d2ac1ce99b",
+ "result_path": "{{momotron:run}}/attempts/c1cdf13f53d27cb4b60f976b359cc29532234f3c210e05dab006addac840975a/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261226-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "{{momotron:project}}"
+}

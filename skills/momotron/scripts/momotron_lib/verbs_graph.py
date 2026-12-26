@@ -25,6 +25,7 @@ PLANNING = (
     "interventions",
     "answer",
     "research",
+    "research-read",
     "experiment",
     "provenance",
     "policy-resolve",
@@ -85,7 +86,8 @@ def _args(p):
         help="start/rerun: process directory holding process.edn (default: resolved config)",
     )
     p.add_argument("--template", help="new: start from this plan.edn instead of the bundled example")
-    p.add_argument("--attempt", help="plan-submit: the attempt id of the packet")
+    p.add_argument("--attempt", help="plan-submit or research-read: active packet attempt id")
+    p.add_argument("--member", help="research-read: exact bundle-relative Markdown path")
     p.add_argument("--result", help="plan-submit: the result JSON file (default: the packet's result_path)")
     p.add_argument(
         "--dispositions",
@@ -98,6 +100,10 @@ def _args(p):
     p.add_argument("--actor", help="answer: the human operator answering")
     p.add_argument("--note", help="answer: a note recorded with the answer")
     p.add_argument("--question", help="research/experiment: the question")
+    p.add_argument("--okf-root", help="research: workspace-relative bundle directory (use .okf when present)")
+    p.add_argument("--okf-validation", choices=("optional", "required"))
+    p.add_argument("--okf-strict", action="store_true")
+    p.add_argument("--okf-now", help="research: RFC3339 evaluation instant")
     p.add_argument("--input", help="experiment: the input file measured in the bounded workspace")
     p.add_argument("--name", help="research/experiment: distinguishes several runs for one revision")
     p.add_argument("--policy", help="policy-resolve: the policy file (default: .momotron/policy.json)")
@@ -154,6 +160,15 @@ def _pairs(items: list[str]) -> dict[str, str]:
 def cmd_graph(args):
     from . import graph_layout as G
 
+    if args.member is not None and args.action != "research-read":
+        raise MomoError("usage", "--member requires research-read")
+    if args.action != "research" and (
+        args.okf_root is not None
+        or args.okf_validation is not None
+        or args.okf_strict
+        or args.okf_now is not None
+    ):
+        raise MomoError("usage", "OKF options require graph research")
     if args.action != "observe" and (args.compact or args.expect_run is not None):
         raise MomoError("usage", "--compact and --expect-run require graph observe")
     if args.expect_run is not None and args.run is not None:
@@ -248,6 +263,8 @@ def _planning(args, pd, pim) -> dict:
     run = pd.run(selected)
     with G.open_run_store(pim, run) as store:
         pl = P.Planner(run, pim, store)
+        if args.workspace:
+            pl.research_workspace = Path(args.workspace).resolve()
         a = args.action
         if a == "plan-next":
             out = {**pl.next(), **secrets.report(run.path)}
@@ -270,10 +287,22 @@ def _planning(args, pd, pim) -> dict:
             if not (args.request and args.generation is not None and args.choice and args.actor):
                 raise MomoError("usage", "answer needs --request, --generation, --choice and --actor")
             out = pl.answer(args.request, args.generation, args.choice, args.actor, args.note)
+        elif a == "research-read":
+            if not args.attempt or not args.member:
+                raise MomoError("usage", "research-read needs --attempt and --member")
+            out = pl.research_read(args.attempt, args.member)
         elif a == "research":
             if not args.question:
                 raise MomoError("usage", "research needs --question")
-            out = pl.research(args.question, args.name)
+            out = pl.research(
+                args.question,
+                args.name,
+                okf_root=args.okf_root,
+                okf_validation=args.okf_validation,
+                okf_strict=args.okf_strict,
+                okf_now=args.okf_now,
+                workspace=Path(args.workspace) if args.workspace else None,
+            )
         elif a == "experiment":
             if not (args.question and args.input):
                 raise MomoError("usage", "experiment needs --question and --input FILE")

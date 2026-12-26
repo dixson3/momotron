@@ -1,0 +1,55 @@
+{
+ "artifacts": {
+  "skills/momotron/scripts/momotron_lib/graph_planning.py": "27d16f759e9ce4db13f626b97ba4e7f10b37104e62ce30d49cb780b131935a33",
+  "skills/momotron/scripts/momotron_lib/okf_research.py": "32e95f045fa47862a3ab8e04807c232c3f38c794e79504ddde610fc7f4e53ad4",
+  "skills/momotron/scripts/momotron_lib/verbs_graph.py": "0e53bb7e4cf43eb244dd809f22487d2117cd8e4658599825803f8fdefa95401f",
+  "tests/test_graph_planning.py": "144eb77f076e1f58c3a2f1afa304734a2fb9e36d45b732e2379c9dd7badb2cdd"
+ },
+ "attempt": "e8adbeec38d438b1143bae694e82cae2002ef4344f9e6a09ef18ffc28e5707e3",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [
+    "tests/test_graph_planning.py",
+    "skills/momotron/scripts/momotron_lib/graph_planning.py",
+    "skills/momotron/scripts/momotron_lib/okf_research.py"
+   ],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "tests/test_graph_planning.py",
+    "skills/momotron/scripts/momotron_lib/graph_planning.py",
+    "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+    "skills/momotron/scripts/momotron_lib/okf_research.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "1ee5d98c65e7fa053f698363d69e8f6ba1d52e1a27eab6e091ba006e8e100505",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "81bbd81665cf3f552fe675455f005b01308dcfecbdd3957000ba5fcb88ea4d2c",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "tests/test_graph_planning.py",
+    "skills/momotron/scripts/momotron_lib/graph_planning.py",
+    "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+    "skills/momotron/scripts/momotron_lib/okf_research.py"
+   ],
+   "summary": "Added retrieval-only OKF discovery and safe pinned guidance, plus graph research-read scoped to live PIM retrieval attempts. Verified private snapshot membership and member hashes before bounded Markdown reads. All 62 planning and OKF tests passed offline."
+  },
+  "status": "succeeded",
+  "summary": "Added retrieval-only OKF discovery and safe pinned guidance, plus graph research-read scoped to live PIM retrieval attempts. Verified private snapshot membership and member hashes before bounded Markdown reads. All 62 planning and OKF tests passed offline."
+ }
+}

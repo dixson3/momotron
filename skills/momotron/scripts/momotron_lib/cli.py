@@ -45,6 +45,17 @@ def cmd_version(args):
     return {"result": "ok", "version": __version__, "skill_root": str(skill_root())}
 
 
+def _configure_okf(parser):
+    parser.add_argument("operation", choices=["setup", "preflight"])
+
+
+@command("okf", "prepare or check the optional OKF environment", _configure_okf)
+def cmd_okf(args):
+    from .okf_env import probe
+
+    return probe(setup=args.operation == "setup")
+
+
 def _register_all() -> None:
     # Import verb modules for their @command side effects.
     from . import commands, verbs_bundle, verbs_graph, verbs_pim, verbs_plan, verbs_run, verbs_selftest  # noqa: F401

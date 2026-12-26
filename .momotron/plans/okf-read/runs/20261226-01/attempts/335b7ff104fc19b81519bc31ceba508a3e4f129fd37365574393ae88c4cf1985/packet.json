@@ -1,0 +1,53 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "335b7ff104fc19b81519bc31ceba508a3e4f129fd37365574393ae88c4cf1985",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "Test graph layout, tools and record handling. Removal or replacement of user skills after start cannot change selection. Verify manifest, safe member paths and file hashes on resume, before use and before publication. Detect changed or missing files even before an archive index could bless the change. Include every dependency in archive membership and ignored-record checks, exclude stray files and caches. Read, resume and verify pre-feature runs without new fields or retrofitting pins. Refuse a new OKF request on an unpinned run with a clear remedy. No optional dependency resolution, network or bundle access on unrelated runs.",
+  "alias": "pins",
+  "description": "graph_layout.start seals inputs/manifest.json in run.json before research is requested. Extend graph_tools.pin_tools to snapshot both capabilities without running uv or scanning any bundle. Record per-capability selection, fallback reason, source, versions, logical paths and hashes for scripts, guides, references, attribution, manifest, adapter, lock and any supporting files. Reuse existing process role pins. Verify copied bytes against trusted distribution approvals. Extend graph_record.pinned_inputs explicitly because _index_paths excludes unnamed inputs. Keep the manifest immutable after start.",
+  "title": "Pin the approved dependency sets at run start and include them in archives"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "80b6346c1cc71e90c3fb969412ed63db30995e937fa2b0c8ad31b7e2a16c7dcd",
+ "owner": "pins",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r1-red-team-1",
+   "role": "red-team",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "boundary and portability \u2014 directory membership on resume",
+   "text": "The boundary task preserves directories for link checks but specifies hashes for file bytes. A file-only digest could miss the removal of an empty directory referenced by a local link. Include directory paths and entry types in the membership digest wherever directory presence affects a result. Test resuming after removing only that directory, with all Markdown and asset bytes unchanged, and require drift detection before further reads."
+  }
+ ],
+ "process_run": "c64426d52d6e228b04a62de254e2c1920b5b0c2429410c84c8408adcc5df3bb0",
+ "result_path": "{{momotron:run}}/attempts/335b7ff104fc19b81519bc31ceba508a3e4f129fd37365574393ae88c4cf1985/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261226-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "{{momotron:project}}"
+}

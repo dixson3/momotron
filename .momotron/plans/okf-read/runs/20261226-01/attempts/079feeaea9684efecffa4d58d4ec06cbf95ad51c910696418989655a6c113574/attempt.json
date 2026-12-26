@@ -1,0 +1,45 @@
+{
+ "artifacts": {
+  "skills/momotron/scripts/momotron_lib/okf_pins.py": "e07bd1715d845d75f8d6ebf3ef0f0acbefe7679a3c540f5386450faa597a86f6",
+  "tests/test_okf_portability.py": "8ab8a1bd3263927db58bc0b874021ad63442286544c03cb7fa11b8d2ff6e7753"
+ },
+ "attempt": "079feeaea9684efecffa4d58d4ec06cbf95ad51c910696418989655a6c113574",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "tests/test_okf_portability.py",
+    "skills/momotron/scripts/momotron_lib/okf_pins.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "70c63a569df1c5bfa4e1c97b1871795a5f6f9c6cf1c5d849c22609ff07e2075f",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "f6780fdcbeff8ab17aeb4129a650e1e8189e99a8aac580bfe86bd04e03e8bda3",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "tests/test_okf_portability.py",
+    "skills/momotron/scripts/momotron_lib/okf_pins.py"
+   ],
+   "summary": "Real PIM portable provider scenario passed offline with MOMOTRON_PIM_REQUIRE=1 and fake agents. Five provider modes matched citations, membership, counts and evidence hashes. Moved retrieval rejected drift and lock tampering, reused the frozen instant across time zones, and verified exactly two references. Standalone archive verified offline and rejected changed and missing locks. Recomputed the trusted adapter digest from the current approved adapter bytes after a mismatch."
+  },
+  "status": "succeeded",
+  "summary": "Real PIM portable provider scenario passed offline with MOMOTRON_PIM_REQUIRE=1 and fake agents. Five provider modes matched citations, membership, counts and evidence hashes. Moved retrieval rejected drift and lock tampering, reused the frozen instant across time zones, and verified exactly two references. Standalone archive verified offline and rejected changed and missing locks. Recomputed the trusted adapter digest from the current approved adapter bytes after a mismatch."
+ }
+}

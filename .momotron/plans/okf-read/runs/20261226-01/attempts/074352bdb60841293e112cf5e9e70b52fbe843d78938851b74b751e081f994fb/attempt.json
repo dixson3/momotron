@@ -1,0 +1,58 @@
+{
+ "artifacts": {
+  "skills/momotron/scripts/momotron_lib/cli.py": "897a9716b93fe8aef7ca1fef72237566bee087eaa5a200c0d887ebed75fe4f79",
+  "skills/momotron/scripts/momotron_lib/okf_env.py": "c8ee8c6a6e8558b3b7aa16ffed56c3c879a25df6a5a212d3fde1f37743bf73c4",
+  "skills/momotron/tools/okf_adapter.py": "2e234e86e42357e74ff9fed478e56a8ec12759bcae0380fc7022e34feeff5a19",
+  "skills/momotron/tools/okf_adapter.py.lock": "e7fb6a0699d1ebe1f63cecf1366ba4c5ba16abfff049e614baa3391299fdd653",
+  "tests/test_okf_env.py": "f05169561bb6fccd2e1862fdf87bbd0b3fa1369dd3867e8bf5f01c8f9a29350b"
+ },
+ "attempt": "074352bdb60841293e112cf5e9e70b52fbe843d78938851b74b751e081f994fb",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [
+    "skills/momotron/scripts/momotron_lib/cli.py",
+    "skills/momotron/scripts/momotron_lib/okf_env.py",
+    "skills/momotron/tools/okf_adapter.py",
+    "tests/test_okf_env.py"
+   ],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "skills/momotron/scripts/momotron_lib/cli.py",
+    "skills/momotron/scripts/momotron_lib/okf_env.py",
+    "skills/momotron/tools/okf_adapter.py",
+    "tests/test_okf_env.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "a49be80bf2ec1c5bbb20f5ae1be675edb64f7049c34593cae341fcf21481476d",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "64c4b674f2610d43048bd710191d59db1749b83062e9320016547a7790432284",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/scripts/momotron_lib/cli.py",
+    "skills/momotron/scripts/momotron_lib/okf_env.py",
+    "skills/momotron/tools/okf_adapter.py",
+    "skills/momotron/tools/okf_adapter.py.lock",
+    "tests/test_okf_env.py"
+   ],
+   "summary": "Added locked optional PyYAML 6.0.5 setup and offline preflight. Cold and explicitly primed relocated tests both passed. Verified skill and extracted wheel preflight and all 39 lock artifact hash entries."
+  },
+  "status": "succeeded",
+  "summary": "Added locked optional PyYAML 6.0.5 setup and offline preflight. Cold and explicitly primed relocated tests both passed. Verified skill and extracted wheel preflight and all 39 lock artifact hash entries."
+ }
+}

@@ -281,6 +281,8 @@ def test_installed_tree_is_complete_and_independent(installed):
 def test_installed_copy_creates_a_graph_plan_without_the_checkout(installed):
     dest, proj, env = installed["dest"], installed["proj"], installed["env"]
     env = dict(env, PATH=":".join(p for p in env["PATH"].split(":") if str(ROOT) not in p))
+    for name, data in approved_okf_files().items():
+        assert (dest / name).read_bytes() == data
     momo = Momo(dest / "scripts" / "momotron.py", proj, env)
     _, out = momo("version", expect=0)
     assert out["skill_root"] == str(dest)
@@ -359,6 +361,17 @@ def test_source_and_wheel_ship_only_graph_runtime(tmp_path):
     )
     assert not any("/.momotron/plans/" in p for p in source_paths + wheel_paths)
     assert b"pyyaml" not in metadata.lower()
+    with (
+        tarfile.open(next(tmp_path.glob("*.tar.gz"))) as source,
+        zipfile.ZipFile(next(tmp_path.glob("*.whl"))) as wheel,
+    ):
+        for rel, data in approved_okf_files().items():
+            member = next(name for name in source_paths if name.endswith("/skills/momotron/" + rel))
+            assert source.extractfile(member).read() == data
+            assert wheel.read("momotron_lib/_skill/" + rel) == data
+    for names in (source_paths, wheel_paths):
+        assert not any(name.endswith("/SKILL.md") and "/tools/" in name for name in names)
+        assert not any("/yaml/" in name for name in names)
 
 
 def _scratch_tool_env(tmp_path, pim_binding):
@@ -492,3 +505,114 @@ def test_global_installs_run_selftest_and_continue(tmp_path, request):
         pytest.skip(
             f"scratch-home installs passed; continuation needs {PREVIOUS_RELEASE} in the checkout history"
         )
+
+
+def approved_okf_files():
+    import hashlib
+
+    root = SKILL / "tools/okf"
+    manifest = json.loads((root / "manifest.json").read_bytes())
+    names = [
+        "tools/okf/manifest.json",
+        "tools/okf_adapter.py",
+        "tools/okf_adapter.py.lock",
+        "tools/registry.json",
+    ]
+    for row in manifest["files"].values():
+        assert hashlib.sha256((root / row["path"]).read_bytes()).hexdigest() == row["sha256"]
+        names.append("tools/okf/" + row["path"])
+    return {name: (SKILL / name).read_bytes() for name in names}
+
+
+@pytest.mark.req("REQ-MOMO-012")
+def test_okf_clean_install_parity(tmp_path, pim_binding):
+    import hashlib
+
+    home, env = _scratch_tool_env(tmp_path, pim_binding)
+
+    def launch(argv, cwd, environment, expected=0):
+        proc = subprocess.run(argv, cwd=cwd, env=environment, capture_output=True, text=True, timeout=180)
+        assert proc.returncode == expected, (argv, proc.stdout, proc.stderr)
+        return proc.stdout
+
+    launch(["uv", "build", "--wheel", "--out-dir", tmp_path, ROOT], tmp_path, env)
+    launch(["uv", "tool", "install", "--from", next(tmp_path.glob("*.whl")), "momotron"], tmp_path, env)
+    standalone = home / "skills/momotron"
+    shutil.copytree(SKILL, standalone, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    forms = {
+        "wheel": [home / ".local/bin/momotron"],
+        "skill": [sys.executable, "-I", standalone / "scripts/momotron.py"],
+    }
+    decisions = []
+    for label, command in forms.items():
+        project = tmp_path / label
+        project.mkdir()
+        offline = dict(
+            env,
+            UV_CACHE_DIR=str(project / "empty-cache"),
+            UV_OFFLINE="1",
+            UV_PYTHON_DOWNLOADS="never",
+            PYTHONNOUSERSITE="1",
+            PYTHONDONTWRITEBYTECODE="1",
+        )
+
+        def cli(*args, expected=0):
+            return json.loads(launch([*command, *args], project, offline, expected))
+
+        root = Path(cli("version")["skill_root"])
+        assert root.resolve().is_relative_to(home)
+        assert [p.relative_to(root).as_posix() for p in root.rglob("SKILL.md")] == ["SKILL.md"]
+        assert not (home / ".agents/skills").exists()
+        for name, data in approved_okf_files().items():
+            assert (root / name).read_bytes() == data
+        cli("init")
+        cli("new", "basic", "--objective", "Basic planning")
+        cli("status", "basic")
+        cli("graph", "start", "basic")
+        assert not (project / ".okf").exists()
+        assert not Path(offline["UV_CACHE_DIR"]).exists()
+        assert cli("okf", "preflight", expected=2)["code"] == "setup-required"
+        bundle = project / ".okf"
+        bundle.mkdir()
+        (bundle / "index.md").write_text('---\nokf_version: "0.3"\n---\n# Index\n')
+        cold = cli(
+            "graph",
+            "research",
+            "basic",
+            "--question",
+            "Cold?",
+            "--okf-root",
+            ".okf",
+            "--okf-validation",
+            "required",
+            expected=2,
+        )
+        assert cold["error"]["code"] == "okf-blocked"
+        # Only this explicit setup phase can populate the optional dependency cache.
+        setup_env = dict(offline)
+        setup_env.pop("UV_OFFLINE")
+        assert json.loads(launch([*command, "okf", "setup"], project, setup_env))["available"]
+        assert cli("okf", "preflight")["version"] == "6.0.5"
+        (bundle / "page.md").write_text(
+            "---\ntype: concept\ntitle: Page\ndescription: Example\n---\n# Page\n"
+        )
+        result = cli(
+            "graph",
+            "research",
+            "basic",
+            "--question",
+            "What is indexed?",
+            "--okf-root",
+            ".okf",
+            "--okf-now",
+            "2026-12-26T00:00:00Z",
+            "--okf-validation",
+            "required",
+        )
+        registry = hashlib.sha256((root / "tools/registry.json").read_bytes()).hexdigest()
+        for report in result["reports"].values():
+            assert report["verdict"] == "pass" and report["registry_sha256"] == registry
+            assert report["provider"]["source"] == "packaged"
+        assert result["reports"]["okf-scan"]["counts"]["concepts"] == 1
+        decisions.append(result["reports"])
+    assert decisions[0] == decisions[1]

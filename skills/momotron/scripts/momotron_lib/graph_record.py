@@ -102,7 +102,11 @@ def pinned_inputs(run_dir: Path) -> set[str]:
         m = json.loads((run_dir / "inputs" / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise MomoError("archive-invalid", f"the inputs manifest of {run_dir} cannot be read: {e}") from e
+    from . import okf_pins
+
+    pins = okf_pins.verify(run_dir)
     out = {"inputs/manifest.json", "inputs/tools/registry.json"}
+    out.update(f"inputs/okf/{name}" for name in pins.get("files", {}))
     for key in ("plan", "planning"):
         if (m.get(key) or {}).get("file"):
             out.add(f"inputs/{m[key]['file']}")
@@ -848,6 +852,12 @@ def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = Tru
 
         return graph_sanitize.verify(run_dir)
     problems: list[dict] = []
+    from . import okf_pins
+
+    try:
+        okf_pins.verify(run_dir)
+    except MomoError as error:
+        problems.append({"dsn": "file:inputs/manifest.json", "problem": error.code})
     entries: list[dict] = []
     rf = run_dir / RESULT_FILE
     res = read_edn(rf.read_text(encoding="utf-8")) if rf.is_file() else None

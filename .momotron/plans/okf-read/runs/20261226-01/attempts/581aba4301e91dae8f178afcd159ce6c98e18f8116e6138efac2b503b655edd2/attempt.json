@@ -1,0 +1,71 @@
+{
+ "artifacts": {
+  "skills/momotron/graph/processes/plan-research/agents/assessor.md": "f51c0da1e7cf125951272cccbc90a83c2a9c8a6c1d42857bfc9f67a64d7dc8bb",
+  "skills/momotron/graph/processes/plan-research/agents/critic.md": "db112442d1b279bcdf328e36a4b5e1aae2300bd89a6bbc0a67c5119b1c71c73b",
+  "skills/momotron/graph/processes/plan-research/agents/publisher.md": "c1fcc5bb6c2271c3cd946b8e270c8de04284a9cad63801350e946874c8aba707",
+  "skills/momotron/graph/processes/plan-research/agents/retriever.md": "56a0353659eae5a308cba793606c7ce970a95b8e5331ab448c451cfd7bf866ee",
+  "skills/momotron/graph/processes/plan-research/agents/synthesizer.md": "c9bd5f37d9f00cc31b7c3d8621491892530ea557821f6b2d402e418721e577fb",
+  "skills/momotron/scripts/momotron_lib/graph_planning.py": "4230aeff2d9f477ce970863809dc3b1574c1a589d081be687550c4ee67d0b299",
+  "skills/momotron/scripts/momotron_lib/okf_citations.py": "d775504f4c34f396b3fa818e9c3dfdcb8922c31693162c8bf620ec8a2008d619",
+  "skills/momotron/scripts/momotron_lib/okf_pins.py": "99cca65b6d326d8d299f1aaee5dfa801581b6cca602d2475755730e6444e2f67",
+  "skills/momotron/scripts/momotron_lib/okf_protocol.py": "a0e8a578335bab097996af31599e110bb78a97018ca60f2d48e7d72374f5312e",
+  "skills/momotron/tools/okf_adapter.py": "6058a7b447d16d5aa05fad2223406737a68af920cd2990ae9bf085da109322a7",
+  "tests/test_graph_planning.py": "c7c807be245ee5fac89cc77c89e3e8103151840bf6dd3f68f4fef7941b676d78"
+ },
+ "attempt": "581aba4301e91dae8f178afcd159ce6c98e18f8116e6138efac2b503b655edd2",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [
+    "skills/momotron/tools/okf_adapter.py",
+    "skills/momotron/scripts/momotron_lib/okf_citations.py",
+    "skills/momotron/scripts/momotron_lib/graph_planning.py"
+   ],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "tests/test_graph_planning.py",
+    "skills/momotron/tools/okf_adapter.py",
+    "skills/momotron/scripts/momotron_lib/okf_citations.py",
+    "skills/momotron/scripts/momotron_lib/graph_planning.py",
+    "skills/momotron/scripts/momotron_lib/okf_pins.py",
+    "skills/momotron/scripts/momotron_lib/okf_protocol.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "1c0014ec336da909943124d7d339a705d5043ab3a8f7d4854d00b893ffd6c5a0",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "5a0386ac2bed1694fb1f5c3ebb3a4700430e3112ee144ddb1447cd238a3a3ccd",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/graph/processes/plan-research/agents/retriever.md",
+    "skills/momotron/graph/processes/plan-research/agents/assessor.md",
+    "skills/momotron/graph/processes/plan-research/agents/synthesizer.md",
+    "skills/momotron/graph/processes/plan-research/agents/critic.md",
+    "skills/momotron/graph/processes/plan-research/agents/publisher.md",
+    "tests/test_graph_planning.py",
+    "skills/momotron/tools/okf_adapter.py",
+    "skills/momotron/scripts/momotron_lib/okf_citations.py",
+    "skills/momotron/scripts/momotron_lib/graph_planning.py",
+    "skills/momotron/scripts/momotron_lib/okf_pins.py",
+    "skills/momotron/scripts/momotron_lib/okf_protocol.py"
+   ],
+   "summary": "Validated concept digests, scanner provenance and footnote lineage at retrieval, publication and attachment. Updated research guidance and the pinned adapter. Offline graph planning, tool and OKF suites passed 94 tests, including both routes, later revision attachment and idempotent evidence."
+  },
+  "status": "succeeded",
+  "summary": "Validated concept digests, scanner provenance and footnote lineage at retrieval, publication and attachment. Updated research guidance and the pinned adapter. Offline graph planning, tool and OKF suites passed 94 tests, including both routes, later revision attachment and idempotent evidence."
+ }
+}

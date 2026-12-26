@@ -1,0 +1,15 @@
+{
+ "outputs": {
+  "findings": [
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "boundary and portability \u2014 directory membership on resume",
+    "text": "The boundary task preserves directories for link checks but specifies hashes for file bytes. A file-only digest could miss the removal of an empty directory referenced by a local link. Include directory paths and entry types in the membership digest wherever directory presence affects a result. Test resuming after removing only that directory, with all Markdown and asset bytes unchanged, and require drift detection before further reads."
+   }
+  ],
+  "verdict": "accept"
+ },
+ "status": "succeeded",
+ "summary": "magpie/codex/gpt-6.3-astra independently reviewed revision e6194644185b5839ac8a3a428648b0a4c5bba4795e458957e2d12f3957b48953 against issue #66. No blocking findings. One nonblocking test recommendation concerns membership drift on resume."
+}

@@ -53,6 +53,7 @@ from . import graph_secrets as secrets
 from . import ledger as L
 from . import pim_backend as PB
 from . import skill_root
+from . import okf_dispatch
 from .errors import MomoError
 
 REGISTRY_DIR = skill_root() / "tools"
@@ -70,7 +71,6 @@ TYPES: dict[str, Any] = {
     "object": dict,
 }
 ARG_TYPES = ("path", "string", "integer", "boolean")
-
 
 # --------------------------------------------------------------------------- helpers
 
@@ -162,7 +162,13 @@ def pin_tools(inputs: Path, root: Path = REGISTRY_DIR) -> dict:
             "script_sha256": sha256_file(target),
             "spec_sha256": spec_digest(spec),
         }
-    return {"registry_sha256": sha256_file(dest / REGISTRY_FILE), "tools": pinned}
+    from . import okf_pins
+
+    return {
+        "registry_sha256": sha256_file(dest / REGISTRY_FILE),
+        "tools": pinned,
+        "okf": okf_pins.pin(inputs),
+    }
 
 
 # --------------------------------------------------------------------------- steps
@@ -286,6 +292,10 @@ class Dispatcher:
         if sha256_file(mf) != run.meta.get("inputs_manifest_sha256"):
             raise MomoError("inputs-tampered", f"{mf} no longer matches the digest recorded in run.json")
         self.manifest = json.loads(mf.read_text(encoding="utf-8"))
+        if "okf" in self.manifest.get("bundled_tools", {}):
+            from . import okf_pins
+
+            okf_pins.verify(run.inputs_dir.parent)
         # One pim handle per namespace, shareable between dispatchers (`handles`): every write
         # names its actor with `by=`, and each open handle holds memory in the store owner, so
         # many handles on one store exhaust its buffer pool.
@@ -414,6 +424,8 @@ class Dispatcher:
             raise MomoError(
                 "tool-not-pinned", f"{where}: tool {tid!r} was not pinned when run {self.run.run_id} started"
             )
+        if tid in okf_dispatch.TOOLS:
+            okf_dispatch.check(self.run.inputs_dir, self.manifest["bundled_tools"], tid)
         spec = bundled[tid]
         copy = self.run.inputs_dir / "tools" / pinned["script"]
         digests = {
@@ -455,6 +467,9 @@ class Dispatcher:
                 if not isinstance(v, str) or not v:
                     problems.append(f"{k}: expected a relative path")
                     continue
+                if tid in okf_dispatch.TOOLS:
+                    out[k] = v
+                    continue
                 p = Path(v)
                 full = (self.workspace / p).resolve()
                 if p.is_absolute() or not full.is_relative_to(self.workspace):
@@ -468,6 +483,11 @@ class Dispatcher:
                 out[k] = v
             else:
                 problems.append(f"{k}: expected {t}, got {type(v).__name__}")
+        if not problems and tid in okf_dispatch.TOOLS:
+            try:
+                okf_dispatch.validate_args(out)
+            except ValueError:
+                problems.append("expected a relative bundle root and UTC evaluation time")
         if problems:
             raise MomoError("tool-args-invalid", f"{where}: invalid arguments for {tid!r}", problems=problems)
         return out
@@ -582,6 +602,18 @@ class Dispatcher:
     def _run_tool(self, step: Step, call: ToolCall) -> tuple[dict | None, str | None, dict]:
         """Execute one tool call; returns (outputs, failure reason, evidence)."""
         ev: dict[str, Any] = {"tool": call.tool, "mode": call.spec["mode"], "limits": call.limits}
+        if call.tool in okf_dispatch.TOOLS:
+            try:
+                report = okf_dispatch.run_pinned(
+                    self.run.inputs_dir, self.manifest["bundled_tools"], self.workspace, call
+                )
+                evidence = report.evidence
+            except (ValueError, OSError, MomoError):
+                evidence = {"verdict": "fail", "code": "okf-input-invalid"}
+            ev["okf"] = evidence
+            outputs = {key: evidence.get(key, {}) for key in ("verdict", "code", "counts")}
+            why = None if evidence["verdict"] == "pass" else f"{call.tool}: {evidence['code']}"
+            return (outputs if why is None else None), why, ev
         if call.spec["mode"] == "read-only":
             rec = self._invoke(call, self._argv(call, None))
             ev["runs"] = [rec]
@@ -618,6 +650,8 @@ class Dispatcher:
     def _path_digests(self, calls: list[ToolCall]) -> dict[str, str | None]:
         out: dict[str, str | None] = {}
         for c in calls:
+            if c.tool in okf_dispatch.TOOLS:
+                continue
             for k, a in c.spec["args"].items():
                 if a["type"] == "path" and k in c.args:
                     f = self.workspace / c.args[k]
@@ -651,6 +685,11 @@ class Dispatcher:
             "args": call.args,
             "checks": [{"name": c["name"], "tool": c["tool"], "ok": c["ok"]} for c in checks],
         }
+        if "okf" in ev:
+            result["okf"] = ev["okf"]
+        for entry, check in zip(result["checks"], checks):
+            if "okf" in check["evidence"]:
+                entry["okf"] = check["evidence"]["okf"]
         if "operation_key" in ev:
             result["operation_key"] = ev["operation_key"]
         oc = Outcome("complete", outputs, result) if why is None else Outcome("fail", reason=why)
@@ -702,7 +741,9 @@ class Dispatcher:
                 "outputs": call.spec["outputs"],
             },
             "checks": [{"name": c.name, "tool": c.tool, "args": c.args} for c in step.checks],
-            "workspace": str(self.workspace),
+            "workspace": "."
+            if any(c.tool in okf_dispatch.TOOLS for c in [call, *step.checks])
+            else str(self.workspace),
         }
 
     # -- submission ----------------------------------------------------------------------
@@ -743,7 +784,10 @@ class Dispatcher:
             raise MomoError("usage", f"{step.element} is not a tool step")
         attempt = self.claim(pr, step.occurrence)["attempt"]
         oc = self.execute(step, attempt)
-        return {"attempt": attempt, "outcome": oc.kind, **self.submit(step, attempt, oc)}
+        response = {"attempt": attempt, "outcome": oc.kind, **self.submit(step, attempt, oc)}
+        if "okf" in oc.evidence["tool"] or any("okf" in c["evidence"] for c in oc.evidence["checks"]):
+            response["tool_result"] = oc.evidence["result"]
+        return response
 
     # -- agents --------------------------------------------------------------------------
 
