@@ -4,7 +4,6 @@ import json
 import re
 from datetime import UTC, datetime
 from hashlib import sha256
-from pathlib import Path
 
 from . import okf_dispatch
 from .errors import MomoError

@@ -367,7 +367,8 @@ def test_source_and_wheel_ship_only_graph_runtime(tmp_path):
     ):
         for rel, data in approved_okf_files().items():
             member = next(name for name in source_paths if name.endswith("/skills/momotron/" + rel))
-            assert source.extractfile(member).read() == data
+            stream = source.extractfile(member)
+            assert stream is not None and stream.read() == data
             assert wheel.read("momotron_lib/_skill/" + rel) == data
     for names in (source_paths, wheel_paths):
         assert not any(name.endswith("/SKILL.md") and "/tools/" in name for name in names)
@@ -556,7 +557,7 @@ def test_okf_clean_install_parity(tmp_path, pim_binding):
             PYTHONDONTWRITEBYTECODE="1",
         )
 
-        def cli(*args, expected=0):
+        def cli(*args, expected=0, command=command, project=project, offline=offline):
             return json.loads(launch([*command, *args], project, offline, expected))
 
         root = Path(cli("version")["skill_root"])

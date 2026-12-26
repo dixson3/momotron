@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from . import okf_env
@@ -38,6 +38,7 @@ def capture(argv, cwd, env, timeout, stdout_limit=4 << 20, stderr_limit=65536):
         ) as child,
     ):
         try:
+            assert child.stdout is not None and child.stderr is not None
             selector.register(child.stdout, selectors.EVENT_READ, stdout_limit)
             selector.register(child.stderr, selectors.EVENT_READ, stderr_limit)
             while selector.get_map():
@@ -144,7 +145,7 @@ def normalize(operation, tree, process, strict, evidence):
 
 def run(operation, tree, now, *, strict=False, provider=None, timeout=60, adapter=None, limit=4 << 20):
     capability, script = {"scan": ("consume", "scan.py"), "validate": ("generate", "validate.py")}[operation]
-    if datetime.fromisoformat(now).utcoffset() != timezone.utc.utcoffset(None):
+    if datetime.fromisoformat(now).utcoffset() != UTC.utcoffset(None):
         raise ValueError("UTC required")
     policy = "strict" if strict and operation == "validate" else "default"
     evidence = {"operation": operation, "now": now, "policy": policy, "exit": None, "verdict": "fail"}

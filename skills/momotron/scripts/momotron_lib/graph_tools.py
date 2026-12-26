@@ -51,9 +51,8 @@ from typing import Any
 
 from . import graph_secrets as secrets
 from . import ledger as L
+from . import okf_dispatch, skill_root
 from . import pim_backend as PB
-from . import skill_root
-from . import okf_dispatch
 from .errors import MomoError
 
 REGISTRY_DIR = skill_root() / "tools"
@@ -687,7 +686,7 @@ class Dispatcher:
         }
         if "okf" in ev:
             result["okf"] = ev["okf"]
-        for entry, check in zip(result["checks"], checks):
+        for entry, check in zip(result["checks"], checks, strict=True):
             if "okf" in check["evidence"]:
                 entry["okf"] = check["evidence"]["okf"]
         if "operation_key" in ev:

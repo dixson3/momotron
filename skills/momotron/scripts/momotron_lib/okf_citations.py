@@ -5,12 +5,13 @@ import re
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Never
 
 from . import okf, okf_env, okf_pins, okf_protocol, okf_research
 from .errors import MomoError
 
 
-def reject(reason):
+def reject(reason: str) -> Never:
     raise MomoError("okf-citation-invalid", reason)
 
 
@@ -20,7 +21,7 @@ def provenance(data, path):
     if not member or not path.endswith(".md"):
         reject("Cite a verified Markdown concept")
     item = next((c for c in data["candidates"] if c["path"] == path), None)
-    info = dict(path=path, sha256=member["sha256"], evaluated_at=data["now"], caveats=[])
+    info: dict = dict(path=path, sha256=member["sha256"], evaluated_at=data["now"], caveats=[])
     if scan["verdict"] == "manual":
         info.update(
             status="unchecked",

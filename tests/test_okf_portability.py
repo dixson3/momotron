@@ -180,6 +180,7 @@ def test_provider_recovery_and_archive(tmp_path, pim_binding, fake_acpx, workspa
             pytest.fail(message)
         pytest.skip(message)
     modes = ["none", "consume generate", "consume", "generate", "wrong consume generate"]
+    control = None
     for i, mode in enumerate(modes):
         result = scenario(
             tmp_path / str(i), pim_binding, fake_acpx, workspace, mode, move=i == 1, publish=i == 1

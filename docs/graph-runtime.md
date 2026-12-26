@@ -10,7 +10,7 @@ The **graph runtime** is the execution engine. The normal verbs route graph plan
 `pim-plan-contract` v3 and the required capability versions and binding features. See the
 [installation guide](pim-backend.md#using-an-installed-pim-release-supported).
 
-## Plan Selection
+## Plan selection
 
 `momotron init` creates `.momotron/plans/`. `momotron new <plan>` creates `plan.edn` there.
 Graph discovery selects directories containing `plan.edn`. The same root also holds archived
@@ -120,7 +120,7 @@ keeps its pinned manifest and digest. While a run is unpublished, its controller
 packets, prompts and logs can contain absolute paths. Publication rewrites those files in
 place. The legacy bundle engine is outside this graph archive format.
 
-## Run Store Backends
+## Run store backends
 
 A run keeps its graph in one PIM store under `runs/<run-id>/store/`. There are two backends.
 
@@ -180,7 +180,7 @@ A repeated verb is safe after `store-write-unknown`. A submission replays by its
 - Momotron `108364d` and earlier cannot open an EDN run (`dsn-unsupported`) and refuse a config
   that sets `pim.store`.
 
-## EDN Read Sessions
+## EDN read sessions
 
 A PIM read session loads one committed store view and answers reads across namespaces. Momotron uses one session at a time during a graph verb for node and reference queries, mounts, readiness, guards, rounds, invocations, `run show` and `run ready`. It derives the run outcome from `run show`. The same session serves those queries in layout, policy and provenance code.
 
@@ -193,7 +193,7 @@ Momotron discards the session before a write, subprocess, worker call, acpx prom
 | Command | Effect |
 | :-- | :-- |
 | `momotron graph list` | plans found at `<project>/.momotron/plans/*/plan.edn`, with their runs |
-| `momotron graph new <plan> [--template FILE]` | create the plan directory with an initial `plan.edn` ([example](../skills/momotron/examples/graph-plan/plan.edn)) |
+| `momotron graph new <plan> [--template FILE]` | create the plan directory with a starting `plan.edn` ([example](../skills/momotron/examples/graph-plan/plan.edn)) |
 | `momotron graph validate <plan>` | capability gate, `doc validate`, snapshot `revisions/<digest>.edn` |
 | `momotron graph start <plan> [--revision current\|DIGEST] [--guidance FILE --rationale TEXT] [--process-dir ID=DIR]` | create the plan's first run and store |
 | `momotron graph resume <plan> [--run ID]` | reopen the latest (or named) run's same store; report ready nodes |
@@ -236,7 +236,7 @@ The self-test runs in a temporary directory with a fake controller and worker. U
 `start` refuses with `run-exists` when the plan already has a run: reopen it with `resume`, or
 ask for a new one with `rerun`.
 
-## Resume and Rerun
+## Resume and rerun
 
 `resume` passes the same gate for the backend in `run.json`, reopens the recorded store, checks
 that its `store_uuid` matches `run.json` and that the pinned plan mount is present, then reports the issue-app ready nodes.
@@ -247,7 +247,7 @@ pinned plan revision; `--revision current` uses the edited `plan.edn` and a dige
 validated revision. `run.json` records `rerun_of` (`run_id`, `plan_digest`, `store_uuid` of the
 source). Earlier runs and stores are left untouched.
 
-## Stores After a PIM Upgrade
+## Stores after a PIM upgrade
 
 This section applies to Ladybug run stores. An EDN run store has no native graph and no store
 schema version, and `graph rebuild` refuses it.
@@ -266,7 +266,7 @@ not modified, the run keeps its `store_uuid`, and PIM keeps the previous native 
 The rebuild is one-way: an older PIM cannot read the rebuilt store. Rebuild only the runs to be
 continued under the new PIM. `run.json` keeps the build that created the run.
 
-## Steps: Bundled Tools and Agents
+## Steps: bundled tools and agents
 
 A process task names who does it. The process EDN owns sequencing, routes, repetition
 (`:rework {:max_cycles N}`), roles or instructions, tool ids, arguments and accepted outputs;
@@ -338,7 +338,7 @@ operation key, checks, sha256 of every path argument after the step, outputs, re
 `stdout-N.txt` and `stderr-N.txt`; `ack.json` (pim's acknowledgement and `replayed`); and for
 agents `result.json`.
 
-## Planning and Validation (Foreground)
+## Planning and validation (foreground)
 
 The calling session drives planning one packet at a time
 ([`graph_planning`](../skills/momotron/scripts/momotron_lib/graph_planning.py)). Every run store
@@ -365,7 +365,7 @@ packet, then a red-team packet that does not include the reviewer's output, then
 cannot route, when a finding has no subject, no disposition, or a severity other than `blocking`
 or `nonblocking`. The round routes accept when both reviews accept and no open finding is
 `blocking`; it routes revise when either review says `revise` or a blocking finding is open.
-After acceptance, open findings that do not block approval become notes. `plan-status` shows them as
+The open nonblocking findings of an accepted round are notes: `plan-status` shows them as
 `deferred` (`noted: true`), they are written beside the accepted revision as
 `revisions/<digest>.notes.json`, and every execution agent packet carries them as `plan_notes`.
 They need no plan edit and no further round. After a revise verdict the
@@ -389,7 +389,7 @@ digest, observations, interpretation, `supported`), under `artifacts/`. Each fil
 from the revision node as `file:<path>#sha256=<digest>`. A negative experiment result is still
 evidence.
 
-## Policy: ADR and Documentation Hooks
+## Policy: ADR and documentation hooks
 
 [`graph_policy`](../skills/momotron/scripts/momotron_lib/graph_policy.py) resolves project
 guidance and explicit plan selections into completion hooks. It seals them on pim completion
@@ -446,7 +446,7 @@ that ended without success. On success it publishes `artifacts/hooks/<hook>/<own
 owner. `Policy.close` surfaces pim's `close_guarded` as `close-guarded`. A failed hook blocks only
 its owner's close, and the owner's dependents stay not ready.
 
-## Execution: Controller, Worker and Observer
+## Execution: controller, worker and observer
 
 [`graph_execute`](../skills/momotron/scripts/momotron_lib/graph_execute.py) drives a validated
 plan. Three roles, each with its own identity:
@@ -575,7 +575,7 @@ proceeds. Planning (`plan-next`) is not blocked by execution requests.
 executing mount from pim. The tests check that each accepted result's `pim.result_digest`
 equals the persisted `result_sha256`, which gives one accepted result per attempt.
 
-## Formatting Declared Artifacts
+## Formatting declared artifacts
 
 A worker declares the files it changed as `artifacts`, and the controller records the sha256 of
 each when it accepts the reply. A formatter that runs afterwards changes the bytes behind an
@@ -600,8 +600,9 @@ optional `timeout` gives seconds (default 30, at most 50, so that a formatter fi
 the 60-second controller lease). A malformed entry is a `policy-invalid` error when the policy
 is loaded. With no policy file or no `format` key nothing runs.
 
-- **When it runs.** The runtime runs each entry once when it first accepts a reply. It checks the declared paths,
-  appends matching artifacts to the command, and runs it in the packet’s workspace before hashing. A repeated reply for an accepted attempt and a reply for
+- **When it runs.** Once per entry, when a reply is first accepted, after the declared paths
+  are checked and before any digest is taken. The command gets the matching artifacts appended
+  and runs in the packet's workspace. A repeated reply for an accepted attempt and a reply for
   a superseded attempt do not run it.
 - **What is never formatted.** A file under `.momotron/` is plan data, and a file that matches
   no pattern is left alone. Both keep the digest of the bytes the worker wrote.
@@ -629,7 +630,7 @@ for files inside a published run directory. A file under `.momotron/`, such as a
 worker saves under a run's `evidence/`, is never formatted, so an editor that formats it after
 publish still breaks that file's digest and `graph verify` names it.
 
-## Record: Results and Replayable Provenance
+## Record: results and replayable provenance
 
 [`graph_record`](../skills/momotron/scripts/momotron_lib/graph_record.py) publishes a finished
 run and verifies it anywhere.
@@ -712,7 +713,11 @@ The rules are checked in this order, and the first that applies decides:
 
 Git is consulted during the credential preflight and when selecting the final index. The
 publisher runs `git check-ignore` from the run directory, which honours negated patterns.
-The cache and pinned-input rules suffice in three cases. Git may be unavailable (`no-git`), or the run may sit outside a working tree (`not-a-work-tree`). Git may also ignore the run directory or its `run.json` (`run-ignored`). In that case, the project excludes the run from clones. Any other Git failure, such as a repository Git refuses to read, fails publication
+The cache and pinned-input rules are sufficient in three cases: there is no `git` executable
+(`no-git`), the run directory is outside a work tree (`not-a-work-tree`), or Git ignores the
+run directory itself or its
+`run.json` (`run-ignored`: the project does not track its runs, so there is no clone to
+protect). Any other Git failure, such as a repository Git refuses to read, fails the publish
 with `git-check-failed` and Git's message; the index is never built from a guess. The variables
 `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` are not passed to Git, so the run directory's
 own repository is the one consulted.
@@ -738,15 +743,13 @@ rules existed therefore verify unchanged, and an interrupted publish that is res
 index it stored. Run start also no longer copies `.clj-kondo`, `.lsp` or `.DS_Store` from a
 process source directory into `inputs/`.
 
-**`result.edn`** uses EDN with string keys. It records the format, version, plan, run ID, outcome, and reason. The following fields identify the evidence.
-
-- `graph` records `file:graph.edn`, its SHA-256 digest, head ID and sequence, store and journal IDs, and command count.
-- `graph.snapshot_seq` and `graph.from_genesis` describe the snapshot and whether the export includes every command from genesis.
-- `store` records `file:store`, the backend, UUID, and retention flag. `index` records the index DSN and digest. `artifacts` records each indexed file’s DSN and digest.
-- `redactions`, credential `findings`, and `absolute_paths` record content checks.
-- `sessions` records controller and worker names, `acpx` records, ACP and agent session IDs, receipt DSNs, the prompt event log, and controller prompt receipts.
-
-The file also identifies the terminal node and the PIM build. Its `file:` DSNs resolve against its own directory (the run
+**`result.edn`** (EDN, string keys): format and version, plan, run id, outcome and reason;
+`graph` (`file:graph.edn`, sha256, head id and sequence, store and journal ids, command count);
+`graph.snapshot_seq` and `graph.from_genesis` (whether the export holds every command from
+genesis); `store` (`file:store`, backend, uuid, retained); `index` (DSN, sha256); `artifacts` (DSN and sha256 of every
+indexed file); `redactions`; credential `findings`; `absolute_paths`; `sessions` (controller and worker names with acpx record, ACP and
+agent session ids, receipt DSNs, the prompt event log and controller prompt receipts); the
+terminal node id; the pim build. Its `file:` DSNs resolve against its own directory (the run
 directory), so a moved plan directory verifies in place. Evidence refs written during execution
 are plan-relative (`file:runs/<id>/…`) and resolve against the plan directory.
 
@@ -763,7 +766,7 @@ archive is read or a store is created.
 reference to a rewritten file when the reference matches the recorded original digest and the
 file matches its indexed digest. They mark the evidence as `rewritten`.
 
-### Credential Handling
+### Credential handling
 
 Momotron recognizes two pattern classes. **Token** patterns match GitHub, OpenAI, Anthropic,
 AWS and Slack credentials and private key blocks. The **suspected** pattern matches
@@ -795,7 +798,7 @@ terminal node and export. The operator can start again with `graph rerun` or pub
 findings is unsuitable for sharing. Use `graph sanitize` to prepare a separate EDN copy.
 Ladybug runs have no sanitized archive support ([dixson3/pim#119](https://github.com/dixson3/pim/issues/119)).
 
-### Sanitized Copies
+### Sanitized copies
 
 ```bash
 momotron graph sanitize demo --dest ../shareable-run --values-file ../values.txt
@@ -834,7 +837,7 @@ digest in a redaction record or a result digest can help confirm a guessed value
 covers recognized patterns and exact named values. It does not detect arbitrary credentials,
 encoded or split values, or workspace files outside those selected for the archive.
 
-### Drift Since Acceptance
+### Drift since acceptance
 
 Publish compares each declared artifact in the workspace with the digest of the last accepted
 attempt that declared it. The same path can be declared by several attempts, and only the last
@@ -855,7 +858,7 @@ the files and the two remedies: restore the accepted bytes, or publish without t
 keep the report with the run. The option needs `--workspace`. An interrupted publish that
 already wrote its terminal record keeps the report in its stored index.
 
-## Store Owners (Ladybug)
+## Store owners (Ladybug)
 
 An EDN run store has no owner, and the owner operations refuse one (`owner-not-applicable`).
 
@@ -872,7 +875,7 @@ bundled planning and hook definitions exhausts. Momotron also keeps one `pim.Pim
 namespace and names the actor with `by=` on each write, because every open handle holds
 memory in the owner.
 
-## Step Cost by Store Backend
+## Step cost by store backend
 
 The benchmark ran on December 16, 2026 with PIM `b1ad0f6` on an arm64 Mac with macOS 26.7.1 and 10 logical CPUs. The one-minute system load averages at the start and end of the trials ranged from 5.37 to 6.96. The small run used three tasks and four hooks. The larger run used a generated plan of 255 independent tasks with the fake worker. Store size includes every file in the run's store directory.
 
@@ -893,7 +896,7 @@ The regression tests count native loads with `PIM_EDN_LOAD_TRACE=1`, including l
 
 [Benchmark script](../.momotron/plans/pim-surface/runs/20261216-01/evidence/step-cost.py) · [Raw output](../.momotron/plans/pim-surface/runs/20261216-01/evidence/step-cost.json)
 
-## Not Yet
+## Not yet
 
 A real-acpx smoke of the controller path is `tests/smoke/real_acpx_execute.py` (marker `real_acpx`, run explicitly with
 `MOMOTRON_REAL_ACPX=1`). `start` has no lock against two

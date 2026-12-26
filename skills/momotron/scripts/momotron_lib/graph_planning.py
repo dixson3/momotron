@@ -569,6 +569,7 @@ class Planner:
         packet = self._packet(d, pr, step, attempt, subject, context)
         if (
             pid == RESEARCH
+            and context is not None
             and context["params"].get("okf")
             and isinstance(result, dict)
             and result.get("status") == "succeeded"
@@ -899,7 +900,7 @@ class Planner:
         secrets.refuse_input("research", question=question, name=name)
         rev = self.latest()
         hook = f"research.{name}" if name else "research"
-        params = {"question": question}
+        params: dict = {"question": question}
         previous = next(
             (
                 inv["binding"]["params"]

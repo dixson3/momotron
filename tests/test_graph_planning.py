@@ -524,8 +524,8 @@ def test_a_step_without_accepted_outputs_is_refused_not_read_as_none():
 
 
 def test_okf_research_binding(planner, project, monkeypatch, tmp_path):
-    from tests.test_okf_env import CACHE
     from skills.momotron.scripts.momotron_lib import okf_dispatch
+    from tests.test_okf_env import CACHE
 
     pl = planner(plan_text(FAST, FAST))
     root = project / ".okf"
@@ -694,7 +694,10 @@ def test_verified_okf_sources(planner, project, monkeypatch, route):
         with pytest.raises(MomoError):
             pl.submit(
                 attempt,
-                {"status": "succeeded", "outputs": {"sources": [dict(src, okf=dict(src["okf"], **change))]}},
+                {
+                    "status": "succeeded",
+                    "outputs": {"sources": [dict(src, okf=dict(items["date"], **change))]},
+                },
             )
     pl.submit(attempt, {"status": "succeeded", "outputs": {"sources": [src, ordinary]}})
     actors = {**AGENTS, **RESEARCH_AGENTS}
