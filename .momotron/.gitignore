@@ -17,5 +17,6 @@ plans/**/.DS_Store
 # <<< momotron managed block
 
 # Keep this project's run artifacts local, including published archives.
-**/run/
-**/runs/
+/plans/*/run/
+/plans/*/runs/
+/state/*/run/
