@@ -1,0 +1,16 @@
+; title: Right-size plans, reviews and implementation follow-ups (#83)
+; objective: Use one worked example to show when to combine work, block delivery or accept with notes.
+(pim {:format :pim/document :version 1 :role :definition :id "right-size-reviews"}
+  (namespace work {:app issue}
+    (epic delivery
+      {:title "Apply #83 through existing planning, review and delivery guidance"
+       :description "One worker owns the guidance and its example because they share one acceptance decision. Preserve #11 routing, independent reviews, safety gates, scope approvals and validated pins. Keep run artifacts ignored. No new gate, workflow, runtime schema or task quota."})
+    (issue guidance
+      {:title "Align both skills and the reviewer, red-team and worker prompts around one #81/#82 walkthrough"
+       :description "Update skills/{momotron,momorun}/SKILL.md and relevant agents under skills/momotron/graph/processes/{plan-validation,plan-task}. Give both reviewers the original objective, criteria, operator limits, evidence and prior dispositions. Require a concrete failure, affected requirement or material risk and smallest sufficient fix for each blocker. Keep preferences and speculative hardening advisory. Reopen settled findings only on new evidence.
+
+Use .momotron/plans/plan-roots-and-names/plan.edn and #83's run 20261227-01 report. Combine work sharing behavior, fixtures and outcome. Map all ten original dispatches to the proposed groups. Share a root/state/archive lifecycle check and explain remaining boundaries, including #81 before #82. Compare dispatches and named check repetitions before and after. Label estimates and avoid inferring duplicates from overlapping suite totals or setting time targets.
+
+Fix and retest unmet criteria in place. Record evidence and impact before splitting for dependency, ownership, risk, independent outcome or recovery. Group optional discoveries with matching notes or existing issues in #56's review. Reuse valid evidence unless changes or risk warrant a rerun. Run tests/test_findings_check.py once for #11. Reserve tests/test_graph_planning.py::test_cli_foreground_loop_runs_a_round_through_subprocesses for the overseer's independent public integration check."
+       :acceptance "Following the guidance through the walkthrough yields consistent decisions. Hiding an authored run or runs plan blocks with a reproduction, threatened requirement and minimum fix. A failed criterion gets fixed and retested, and fresh evidence of material risk justifies escalation. With both verdicts accepting and no open blocker, a Git initialization preference stays visible as a note. A related optional discovery joins it without revision, new work or another review."})
+    (contains c1 delivery guidance)))
