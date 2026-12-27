@@ -92,6 +92,15 @@ def _accepted_outputs(occ: dict) -> dict | None:
     return None
 
 
+def _latest_accepted(rows: list[dict], element: str) -> tuple[dict, dict]:
+    """Return the latest matching occurrence with nonempty accepted outputs."""
+    return next(
+        (row, outputs)
+        for row in reversed(rows)
+        if row["element"] == element and (outputs := _accepted_outputs(row))
+    )
+
+
 class Planner:
     """The foreground planning loop of one graph run (store handle from ``open_store``)."""
 

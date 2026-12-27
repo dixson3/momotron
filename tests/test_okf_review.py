@@ -36,27 +36,24 @@ def submit(pl, ws, attempt, *, unchanged=False):
         outputs=dict(
             scope_sha256=view["scope_sha256"],
             destination_binding_sha256=view["destination_binding_sha256"],
-            route="update",
+            route="no-change" if unchanged else "update",
             compared_paths=[{"path": m["path"], "sha256": m["sha256"]} for m in view["comparison"]],
             evidence=[{"id": r["id"], "sha256": r["sha256"]} for r in view["sources"]],
-            rationale="Selected change is absent.",
-            proposed_changes=[
+            rationale="The selected statement is covered." if unchanged else "Selected change is absent.",
+            proposed_changes=[]
+            if unchanged
+            else [
                 dict(
-                    path="change.md",
+                    path=t["path"],
                     base_sha256=None,
                     intent="create",
                     claim="A supported claim.",
                     citations=["public"],
                 )
+                for t in view["targets"]
             ],
         ),
     )
-    change = reply["outputs"]["proposed_changes"][0]
-    reply["outputs"]["proposed_changes"] = [dict(change, path=t["path"]) for t in view["targets"]]
-    if unchanged:
-        reply["outputs"].update(
-            route="no-change", proposed_changes=[], rationale="The selected statement is covered."
-        )
     X.accept_reply(pl, attempt, reply)
     active = pl._disp(P.MOMOTRON, ws, d.params)
     active.sync_context = d.sync_context
@@ -197,9 +194,12 @@ def test_foreign_tool_and_spoofed_args():
                 ]
             }
         )
+    # A foreign tool must be rejected before any dispatcher state is consulted.
+    dispatcher = T.Dispatcher.__new__(T.Dispatcher)
     for role in ("fake", "okf-sync"):
-        with pytest.raises(MomoError):
-            T.Dispatcher._tool_call(None, "okf-sync-scope", {}, None, "fake#task/test", role)
+        with pytest.raises(MomoError) as problem:
+            dispatcher._tool_call("okf-sync-scope", {}, None, "fake#task/test", role)
+        assert problem.value.code == "tool-forbidden"
 
 
 @pytest.mark.parametrize("selected", [9], indirect=True)

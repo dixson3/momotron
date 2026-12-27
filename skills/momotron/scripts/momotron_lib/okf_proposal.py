@@ -19,9 +19,13 @@ ROLE = "agents/generator.md"
 LIMIT = 1 << 20
 
 
+def _invalid() -> MomoError:
+    return MomoError("okf-proposal-invalid", "Invalid or stale foreground comparison")
+
+
 def check(condition):
     if not condition:
-        raise MomoError("okf-proposal-invalid", "Invalid or stale foreground comparison")
+        raise _invalid()
 
 
 def protected(packet):
@@ -76,15 +80,10 @@ def current(controller, attempt=None, *, replay=False):
             mount = controller.pol.exec_mount()
             check(inv["binding"]["plan"] == mount["name"])
             controller._require_ready(alias, state)
-            scope = next(
-                (
-                    P._accepted_outputs(r)
-                    for r in reversed(rows)
-                    if r["element"] == PID + "#sync/scope" and P._accepted_outputs(r)
-                ),
-                None,
-            )
-            check(scope is not None)
+            try:
+                _, scope = P._latest_accepted(rows, PID + "#sync/scope")
+            except StopIteration:
+                raise _invalid() from None
             return alias, o, pr, row, scope, mount
     return None
 
@@ -141,7 +140,8 @@ def trusted(pl, attempt, workspace=None, *, replay=False):
     check(isinstance(attempt, str) and re.fullmatch("[0-9a-f]{64}", attempt))
     c = X.Controller(pl, pl.run.path, None)
     active = current(c, attempt, replay=replay)
-    check(active is not None)
+    if active is None:
+        raise _invalid()
     alias, o, pr, row, scope, mount = active
     ctx = dict(
         owner=o["id"],
@@ -310,9 +310,10 @@ def validate(view, reply):
     check(len(S.canonical(reply)) <= 65536 and not graph_secrets.scan_value(reply)[1])
     text(reply["summary"], 1024)
     out = reply["outputs"]
+    if type(out) is not dict:
+        raise _invalid()
     check(
-        type(out) is dict
-        and set(out)
+        set(out)
         == {
             "scope_sha256",
             "destination_binding_sha256",
@@ -336,11 +337,9 @@ def validate(view, reply):
     targets = {t["path"] for t in view["targets"]}
     hashes = {r["path"]: r["sha256"] for r in compared}
     ids = {r["id"] for r in evidence}
-    check(
-        type(changes) is list
-        and len(changes) <= len(targets)
-        and out["route"] == ("update" if changes else "no-change")
-    )
+    if type(changes) is not list:
+        raise _invalid()
+    check(len(changes) <= len(targets) and out["route"] == ("update" if changes else "no-change"))
     for change in changes:
         validate_change(change, targets, hashes, ids)
 
@@ -416,6 +415,8 @@ def verify_pending(pl, pending):
     attempt = pending["attempt"]
     d, _, packet, view = trusted(pl, attempt, replay=True)
     reply = X.rewrites.live_json(pl.run.path, d.attempt_dir(attempt) / "result.json")
+    if reply is None:
+        raise _invalid()
     validate(view, reply)
     oc = T.scan_outcome(d.agent_outcome(packet, reply))
     check(oc.kind == "complete" and not oc.evidence["redactions"] and oc.outputs == reply["outputs"])

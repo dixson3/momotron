@@ -434,6 +434,7 @@ def test_submit_boundary(tmp_path, pim_binding, point, damage):
     s = Session(tmp_path, pim_binding)
     reviewed(s)
     attempt = s.crash(point)
+    assert attempt is not None
     pending = attempt / "pending.json"
     receipt, proof = s.receipt()
     target = s.bundle / "change.md"
@@ -505,6 +506,7 @@ def test_exclusive_writer_and_reconciliation(tmp_path, pim_binding):
     assert a["destination_binding_sha256"] != b["destination_binding_sha256"]
     backup = inventory(first.bundle)
     attempt = first.crash("first")
+    assert attempt is not None
     log = first.bundle / "log.md"
     log.write_text("Human observation.\n")
     interrupted = inventory(first.bundle)
@@ -725,6 +727,7 @@ def test_recovery_answer_has_no_general_write_authority(tmp_path, pim_binding, f
     s = Session(tmp_path, pim_binding)
     reviewed(s)
     attempt = s.crash("first")
+    assert attempt is not None
     s.cli("resume")
     log = s.bundle / "log.md"
     log.write_text("An operator addition.\n")

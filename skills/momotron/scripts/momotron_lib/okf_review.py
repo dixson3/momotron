@@ -41,9 +41,13 @@ class Waiting(MomoError):
         self.request = request
 
 
+def _invalid() -> MomoError:
+    return MomoError("okf-review-invalid", "OKF work, approval or pinned evidence is stale or invalid")
+
+
 def check(ok):
     if not ok:
-        raise MomoError("okf-review-invalid", "OKF work, approval or pinned evidence is stale or invalid")
+        raise _invalid()
 
 
 def output(show, element):
@@ -376,13 +380,10 @@ def invocation(d, step):
     )
     record = output(rows, PID + "#sync/scope")
     check(S.checked_scope(d, step.pr, params, initial=False) == record)
-    compare = next(
-        r for r in reversed(rows["occurrences"]) if r["element"] == Q.COMPARE and P._accepted_outputs(r)
-    )
+    compare, doc = P._latest_accepted(rows["occurrences"], Q.COMPARE)
     attempt = compare["attempts"][-1]["attempt"]
     verified, pr, _, view = Q.trusted(d.planner, attempt, d.raw_workspace, replay=True)
     check(pr == step.pr and verified.sync_context == ctx)
-    doc = P._accepted_outputs(compare)
     Q.validate(view, dict(status="succeeded", summary="Verify accepted proposal", outputs=doc))
     with S.pinned(d, pr) as (folder, pin, bound):
         check(bound == doc["destination_binding_sha256"])
@@ -548,7 +549,8 @@ def revalidate_request(pl, iv):
     alias = binding["owner_alias"]
     owner = c.state()[alias]
     invocation = c._latest_work(alias, owner)
-    check(invocation and invocation["run"] == iv["run"])
+    if not invocation or invocation["run"] != iv["run"]:
+        raise _invalid()
     proc = T.ProcRun(PID, invocation["run"], pl._ns(PID))
     if iv["hook"] == HOOKS[2]:
         from . import okf_finish as F
@@ -624,9 +626,9 @@ def _verify_pending(pl, pending, workspace=None):
     check(X._require_attempt(pending["attempt"]) == pending["attempt"])
     adir = pl.run.path / "attempts" / pending["attempt"]
     logged = X.rewrites.live_json(pl.run.path, adir / "attempt.json")
-    check(
-        logged and logged["attempt"] == pending["attempt"] and logged["occurrence"] == pending["occurrence"]
-    )
+    if not logged:
+        raise _invalid()
+    check(logged["attempt"] == pending["attempt"] and logged["occurrence"] == pending["occurrence"])
     check(logged["result_sha256"] == pending["result_sha256"])
     check(
         logged["element"] == pending["element"]
@@ -653,8 +655,11 @@ def _verify_pending(pl, pending, workspace=None):
         destination = F.load(
             location, "binding.json", pending["result"]["args"]["destination_binding_sha256"]
         )["destination"]["workspace"]
-        check(workspace is not None and str(Path(workspace).absolute()) == destination)
-        d = pl._disp(P.MOMOTRON, Path(workspace), params)
+        if workspace is None:
+            raise _invalid()
+        path = Path(workspace)
+        check(str(path.absolute()) == destination)
+        d = pl._disp(P.MOMOTRON, path, params)
         d.raw_workspace = workspace
         bind(d, proc, alias, params, d.show(proc))
         step = d.resolve(proc, d.row(proc, pending["occurrence"]))

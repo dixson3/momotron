@@ -680,7 +680,8 @@ def installed_okf_example(project, root, invoke):
             self.root = Path(info["run_dir"])
             assert self.root.resolve().is_relative_to(project.resolve())
 
-        def cli(self, verb, *args, codes=(0,)):
+        def cli(self, verb, *args, codes=(0,), env=None, archive=None, inject=None):
+            assert env is None and archive is None and inject is None
             if verb in {"controller-step", "observe", "okf-context", "worker-reply", "close", "publish"}:
                 args = ("--workspace", self.ws, *args)
             return invoke("graph", verb, "sync-example", "--run", self.run_id, *args, expected=codes)

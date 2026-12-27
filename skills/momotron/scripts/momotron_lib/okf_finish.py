@@ -39,7 +39,7 @@ def checked_file(fd, name):
     with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd), "rb") as stream:
         require(os.path.samestat(info, os.fstat(stream.fileno())))
         raw = stream.read(S.MAX + 1)
-    require(len(raw) == info.st_size and os.path.samestat(info, present(fd, name)))
+    require(len(raw) == info.st_size and os.path.samestat(info, S.required(present(fd, name))))
     return raw, stat.S_IMODE(info.st_mode)
 
 
@@ -94,7 +94,7 @@ class Installation:
         self.backup = folder / ("backup-" + self.key)
         self.receipts = R.artifact_dir(d.run)
         self.receipt = self.receipts / (self.key + ".receipt.json")
-        self.proposal = R.output(d.show(step.pr), R.Q.COMPARE)
+        self.proposal = S.required(R.output(d.show(step.pr), R.Q.COMPARE))
         require(digest(canonical(self.proposal)) == self.args["proposal_sha256"])
         self.update = self.proposal["route"] == "update"
         self.manifest = load(self.stage, "manifest.json", self.stage.name) if self.update else {}
@@ -180,7 +180,7 @@ class Installation:
                 expect(path, record["installed"], sha(checked_file(fd, name)[0]))
                 expect(path, record["before"], sha(checked_file(fd, tmp)[0]))
                 names.add(str(Path(path).with_name(tmp)))
-        with B.snapshot(self.d.workspace, self.bundle, sync=True, owned_entries=names) as tree:
+        with B.snapshot(self.d.workspace, self.bundle, sync=True, owned_entries=frozenset(names)) as tree:
             return {m.name: m.sha256 for m in tree.members}, tree.digest
 
     def prepare(self, approval):
@@ -189,7 +189,7 @@ class Installation:
         require(base == self.scope["membership"] and members == self.base)
         S.private(self.backup)
         with ExitStack() as stack:
-            os.fsync(S.directory(stack, None, [self.folder]))
+            os.fsync(S.required(S.directory(stack, None, [self.folder])))
         saved = {}
         for path in self.paths:
             entry = self.entries[path]
@@ -200,7 +200,7 @@ class Installation:
                 with self.parent(path) as (fd, name):
                     raw, mode = checked_file(fd, name)
                     expect(path, before, sha(raw))
-                    require(mode <= 0o777)
+                    require(mode is not None and mode <= 0o777)
                     R.publish(self.backup, before, raw)
             saved[path] = dict(sha256=before, mode=mode)
         data = canonical(dict(owner=self.owner, approval=approval, saved=saved, directories=self.dirs))
@@ -269,7 +269,7 @@ class Installation:
                         require(digest(data.read(S.MAX + 1)) == expected)
                     self.recheck()
                     require(checked_file(self.root, INTENT)[0] == (self.backup / "intent.json").read_bytes())
-                    require(os.path.samestat(tmp, present(fd, marker)))
+                    require(os.path.samestat(tmp, S.required(present(fd, marker))))
                     if linked:
                         self.verify_install(path, fd, name)
                     else:
@@ -386,7 +386,7 @@ class Installation:
         require(self.inspect() == (observed, membership))
         self.recheck()
         artifacts = {self.bundle + "/" + p: observed[p] for p in self.paths}
-        proof = dict(
+        proof: dict[str, object] = dict(
             owner=self.owner,
             approval=approval,
             checks=checks,
@@ -454,7 +454,7 @@ class Installation:
 def locked(d, step, attempt):
     with ExitStack() as stack:
         ws = S.workspace_fd(stack, d.workspace)
-        root = S.directory(stack, ws, S.path_parts(d.params["bundle"]))
+        root = S.required(S.directory(stack, ws, S.path_parts(d.params["bundle"])))
         fcntl.flock(root, fcntl.LOCK_EX)
         with S.pinned(d, step.pr) as (folder, pin, bound):
             job = Installation(d, step, attempt, folder, pin, bound, ws, root)

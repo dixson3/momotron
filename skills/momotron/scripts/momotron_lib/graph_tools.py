@@ -47,13 +47,16 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import graph_secrets as secrets
 from . import ledger as L
 from . import okf_dispatch, okf_sync, skill_root
 from . import pim_backend as PB
 from .errors import MomoError
+
+if TYPE_CHECKING:
+    from .graph_planning import Planner
 
 REGISTRY_DIR = skill_root() / "tools"
 REGISTRY_FILE = "registry.json"
@@ -270,6 +273,9 @@ class Dispatcher:
     ``{param:NAME}`` in task arguments and is copied into agent packets.
     """
 
+    planner: Planner
+    sync_owner: str | None
+
     def __init__(
         self,
         run: Any,
@@ -284,7 +290,7 @@ class Dispatcher:
     ):
         self.run, self.pim, self.store = run, pim, store
         self.raw_workspace = workspace
-        self.sync_context = None
+        self.sync_context: dict[str, str | int] | None = None
         self.sync_inputs = None
         self.workspace = Path(workspace).resolve()
         if not self.workspace.is_dir():

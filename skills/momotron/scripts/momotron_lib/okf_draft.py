@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit
 
-from .okf_sync import canonical, digest, path_parts, require
+from .okf_sync import canonical, digest, path_parts, require, required
 
 ACTOR = "momotron/okf-sync-v1"
 MARKER = "<!-- momotron:definition -->"
@@ -17,11 +17,16 @@ LINK = re.compile(r"\[([^\[\]\n]+)\]\(([^()\s]+)\)")
 FRONT = re.compile(r"\A---\r?\n(.*?)^---(?:\r?\n|\Z)", re.S | re.M)
 
 
-def split(raw):
+def _front(raw: bytes) -> re.Match[str]:
     text = raw.decode("utf-8")
-    m = FRONT.match(text)
-    require(m is not None and "\x00" not in text)
-    return m[1], text[m.end() :], m.start(1), m.end(1)
+    m = required(FRONT.match(text))
+    require("\x00" not in text)
+    return m
+
+
+def split(raw):
+    m = _front(raw)
+    return m[1], m.string[m.end() :], m.start(1), m.end(1)
 
 
 def instant(value):
@@ -215,10 +220,11 @@ def render(path, base, parsed, target, edit, refs, now, change_id):
         require(title and len(claim) <= 512)
         fields.update(type="Concept", title=title, description=claim)
         body = f"# {title}\n\n## Definition\n\n{MARKER}\n{claim}{notes}\n{END}\n"
-        raw = ""
+        front = None
         semantic = True
     else:
-        raw, body, start, end = split(base)
+        front = _front(base)
+        body = front.string[front.end() :]
         if intent == "retire":
             require("x-momotron-retirement" not in meta and "superseded_by" not in meta)
             require(not re.search(r"(?im)^## Retirement\s*$", body))
@@ -252,13 +258,13 @@ def render(path, base, parsed, target, edit, refs, now, change_id):
     after = {**meta, **fields}
     if additions:
         after["sources"] = additions + meta.get("sources", [])
-    if new:
+    if front is None:
         yaml = "".join(f"{k}: {quote(v)}\n" for k, v in after.items())
         result = "---\n" + yaml + "---\n" + body
     else:
-        yaml = patch_metadata(raw, parsed, fields, additions)
-        text = base.decode()
-        result = text[:start] + yaml + text[end : FRONT.match(text).end()] + body
+        yaml = patch_metadata(front[1], parsed, fields, additions)
+        text = front.string
+        result = text[: front.start(1)] + yaml + text[front.end(1) : front.end()] + body
     require(result.encode() != base)
     return result.encode(), after, semantic
 
@@ -282,12 +288,13 @@ def plan_paths(edits):
 def index_document(name, raw, rows):
     if name == "index.md":
         if raw is None or not raw.startswith(b"---"):
-            prior = raw
-            raw = b'---\nokf_version: "0.3"\ntitle: "Concept index"\ndescription: "Use this index to locate the concepts in this bundle."\n---\n# Index\n'
-            if prior is not None:
-                raw = raw[: FRONT.match(raw.decode()).end()] + prior
-        header, body, _, _ = split(raw)
-        prefix = raw.decode()[: FRONT.match(raw.decode()).end()]
+            body_bytes = b"# Index\n" if raw is None else raw
+            raw = (
+                b'---\nokf_version: "0.3"\ntitle: "Concept index"\ndescription: "Use this index to locate the concepts in this bundle."\n---\n'
+                + body_bytes
+            )
+        front = _front(raw)
+        prefix, body = front.string[: front.end()], front.string[front.end() :]
     else:
         prefix = ""
         body = raw.decode() if raw is not None else "# Index\n"

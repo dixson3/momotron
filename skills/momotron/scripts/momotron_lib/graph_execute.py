@@ -324,6 +324,10 @@ class Driver:
     supplied agent. Every result is persisted (attempt id + result digest) before it is sent to
     pim, and a step left running by a crash is re-driven with its same attempt."""
 
+    controller: Controller
+    raw_workspace: str | Path
+    sync_context: dict[str, str | int]
+
     def __init__(
         self,
         pl: P.Planner,

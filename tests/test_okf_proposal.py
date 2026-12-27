@@ -53,19 +53,16 @@ def test_context(foreground, tmp_path):
     assert verbs._execution(args, pl.run.plan, pl.run, pl) == view
     assert str(ws) not in json.dumps(view)
     assert view["comparison"] and "Selected evidence" in str(view)
-    reply = dict(
-        status="succeeded",
-        summary="Reviewed",
-        outputs=dict(
-            scope_sha256=view["scope_sha256"],
-            destination_binding_sha256=view["destination_binding_sha256"],
-            route="no-change",
-            compared_paths=[{"path": m["path"], "sha256": m["sha256"]} for m in view["comparison"]],
-            evidence=[{"id": r["id"], "sha256": r["sha256"]} for r in view["sources"]],
-            rationale="The selected statement is covered.",
-            proposed_changes=[],
-        ),
+    good = dict(
+        scope_sha256=view["scope_sha256"],
+        destination_binding_sha256=view["destination_binding_sha256"],
+        route="no-change",
+        compared_paths=[{"path": m["path"], "sha256": m["sha256"]} for m in view["comparison"]],
+        evidence=[{"id": r["id"], "sha256": r["sha256"]} for r in view["sources"]],
+        rationale="The selected statement is covered.",
+        proposed_changes=[],
     )
+    reply = dict(status="succeeded", summary="Reviewed", outputs=good)
     assert "workspace" not in view and "session" not in view and "result_path" not in view
     assert all("SKILL.md" in content for content in view["guides"].values())
     adir = pl.run.path / "attempts" / attempt
@@ -80,19 +77,18 @@ def test_context(foreground, tmp_path):
         dict(reply, artifacts=["malicious.py"]),
         dict(reply, commands=["echo hello"]),
         dict(reply, summary="x" * 1025),
-        dict(reply, outputs={**reply["outputs"], "scope_sha256": "0" * 64}),
-        dict(reply, outputs={**reply["outputs"], "approved": True}),
-        dict(reply, outputs={**reply["outputs"], "artifacts": ["a.py"]}),
-        dict(reply, outputs={**reply["outputs"], "route": "invented"}),
-        dict(reply, outputs={**reply["outputs"], "compared_paths": []}),
-        dict(reply, outputs={**reply["outputs"], "evidence": []}),
-        dict(reply, outputs={**reply["outputs"], "rationale": " "}),
-        dict(reply, outputs={**reply["outputs"], "proposed_changes": [{"path": "../outside.md"}]}),
+        dict(reply, outputs={**good, "scope_sha256": "0" * 64}),
+        dict(reply, outputs={**good, "approved": True}),
+        dict(reply, outputs={**good, "artifacts": ["a.py"]}),
+        dict(reply, outputs={**good, "route": "invented"}),
+        dict(reply, outputs={**good, "compared_paths": []}),
+        dict(reply, outputs={**good, "evidence": []}),
+        dict(reply, outputs={**good, "rationale": " "}),
+        dict(reply, outputs={**good, "proposed_changes": [{"path": "../outside.md"}]}),
     ]:
         with pytest.raises(MomoError):
             X.accept_reply(pl, attempt, bad)
         assert not (adir / "result.json").exists() and not (adir / "pending.json").exists()
-    good = reply["outputs"]
     change = dict(
         path="change.md", base_sha256=None, intent="create", claim="A supported claim", citations=["public"]
     )
@@ -134,12 +130,10 @@ def test_context(foreground, tmp_path):
 def test_wrong_role_and_drift(foreground):
     pl, ws, attempt = foreground
     c = X.Controller(pl, ws, None)
-    row = X.Q.current(c, attempt)[3]
-    tool = next(
-        o
-        for o in pl._disp("worker").show(X.Q.current(c, attempt)[2])["occurrences"]
-        if o["element"].endswith("/scope")
-    )
+    active = X.Q.current(c, attempt)
+    assert active is not None
+    pr, row = active[2:4]
+    tool = next(o for o in pl._disp("worker").show(pr)["occurrences"] if o["element"].endswith("/scope"))
     tool_id = tool["attempts"][-1]["attempt"]
     with pytest.raises(MomoError):
         X.Q.context(pl, tool_id, ws)

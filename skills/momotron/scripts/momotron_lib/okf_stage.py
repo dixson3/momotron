@@ -62,7 +62,7 @@ def parser(d, call):
             with TemporaryFile() as stream:
                 stream.write(data)
                 stream.seek(0)
-                return okf_protocol.capture(argv, cwd, env, timeout, 8 << 20, 65536, stdin=stream)
+                return okf_protocol.capture(argv, cwd, env, timeout, 8 << 20, 65536, stdin=stream.fileno())
 
         with TemporaryDirectory() as temp:
             helper = Path(temp) / script.name
@@ -344,11 +344,10 @@ def attest(d, step, call):
         and row["attempts"][-1]["actor"] == d.claimant
     )
     rows = d.show(step.pr)["occurrences"]
-    compare = next(r for r in reversed(rows) if r["element"] == Q.COMPARE and P._accepted_outputs(r))
+    compare, proposal = P._latest_accepted(rows, Q.COMPARE)
     attempt = compare["attempts"][-1]["attempt"]
     authenticated, pr, packet, view = Q.trusted(d.planner, attempt, d.raw_workspace, replay=True)
     require(pr == step.pr and authenticated.sync_context == d.sync_context)
-    proposal = P._accepted_outputs(compare)
     require(proposal["route"] == "update")
     Q.validate(view, dict(status="succeeded", summary="Stage selected concepts", outputs=proposal))
     return proposal, attempt
@@ -461,7 +460,7 @@ def restore_missing(d, pr, folder, root, sha, manifest, proposal):
                         else:
                             os.link(other / rel, rel.name, dst_dir_fd=dest, follow_symlinks=False)
                             (other / rel).unlink()
-                        os.fsync(dest)
+                        os.fsync(S.required(dest))
             sync_private(root)
             with okf_boundary.snapshot(root, "tree", sync=True) as tree:
                 require(tree.digest == manifest["after"])
@@ -503,8 +502,7 @@ def accepted_stage(d, pr, sha):
         r for r in reversed(rows) if r["element"] == Q.PID + "#sync/stage" and P._accepted_outputs(r)
     )
     require(P._accepted_outputs(occurrence) == {"staged_manifest_sha256": sha})
-    compare = next(r for r in reversed(rows) if r["element"] == Q.COMPARE and P._accepted_outputs(r))
-    proposal = P._accepted_outputs(compare)
+    compare, proposal = P._latest_accepted(rows, Q.COMPARE)
     with S.pinned(d, pr) as (folder, pin, binding):
         root = folder / sha
         require(not root.is_symlink())
@@ -590,13 +588,11 @@ def before_finish(dispatcher, pr):
     """Enforce stage integrity and formatter refusal even on a recovered finish."""
     try:
         rows = dispatcher.show(pr)["occurrences"]
-        compare = next(r for r in reversed(rows) if r["element"] == Q.COMPARE and P._accepted_outputs(r))
-        if P._accepted_outputs(compare)["route"] == "no-change":
+        _, proposal = P._latest_accepted(rows, Q.COMPARE)
+        if proposal["route"] == "no-change":
             return
-        row = next(
-            r for r in reversed(rows) if r["element"] == Q.PID + "#sync/stage" and P._accepted_outputs(r)
-        )
-        accepted_stage(dispatcher, pr, P._accepted_outputs(row)["staged_manifest_sha256"])
+        _, outputs = P._latest_accepted(rows, Q.PID + "#sync/stage")
+        accepted_stage(dispatcher, pr, outputs["staged_manifest_sha256"])
     except (KeyError, ValueError, TypeError, StopIteration, OSError, AttributeError, IndexError):
         raise MomoError("okf-stage-blocked", "Unable to attest the accepted draft") from None
 

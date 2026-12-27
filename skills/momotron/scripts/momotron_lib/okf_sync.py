@@ -27,6 +27,12 @@ def require(condition):
         raise ValueError("invalid OKF scope")
 
 
+def required[T](value: T | None) -> T:
+    if value is None:
+        raise ValueError("invalid OKF scope")
+    return value
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -132,9 +138,10 @@ def workspace_path(workspace):
 def identity(fd):
     # Linux statx AT_EMPTY_PATH, STATX_BTIME. No ctime/mtime fallback on reuse.
     info = os.fstat(fd)
-    if hasattr(info, "st_birthtime_ns"):
-        require(info.st_birthtime_ns > 0)
-        return [info.st_dev, info.st_ino, str(info.st_birthtime_ns)]
+    birthtime = getattr(info, "st_birthtime_ns", None)
+    if birthtime is not None:
+        require(birthtime > 0)
+        return [info.st_dev, info.st_ino, str(birthtime)]
     buf = ctypes.create_string_buffer(256)
     statx = ctypes.CDLL(None).statx
     require(statx(fd, b"", 0x1000, 0x800, buf) == 0 and int.from_bytes(buf.raw[:4], "little") & 0x800)
@@ -335,7 +342,7 @@ def publish(path, data):
     finally:
         os.unlink(file.name)
     with ExitStack() as stack:
-        os.fsync(directory(stack, None, [path.parent]))
+        os.fsync(required(directory(stack, None, [path.parent])))
 
 
 def private(path):

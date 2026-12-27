@@ -45,6 +45,13 @@ def selected(request):
 def approved(request):
     pl, ws, attempt = request.getfixturevalue("foreground")
     d, pr, _, view = X.Q.trusted(pl, attempt, ws)
+    change = dict(
+        path="change.md",
+        base_sha256=None,
+        intent="create",
+        claim="A supported claim.",
+        citations=["public"],
+    )
     reply = dict(
         status="succeeded",
         summary="Reviewed",
@@ -55,19 +62,9 @@ def approved(request):
             compared_paths=[{"path": m["path"], "sha256": m["sha256"]} for m in view["comparison"]],
             evidence=[{"id": r["id"], "sha256": r["sha256"]} for r in view["sources"]],
             rationale="Selected change is absent.",
-            proposed_changes=[
-                dict(
-                    path="change.md",
-                    base_sha256=None,
-                    intent="create",
-                    claim="A supported claim.",
-                    citations=["public"],
-                )
-            ],
+            proposed_changes=[change],
         ),
     )
-    outcome = reply["outputs"]
-    change = outcome["proposed_changes"][0]
     if (ws / "bundle/change.md").exists():
         detail = next(item for item in view["comparison"] if item["path"] == "change.md")
         change.update(base_sha256=detail["sha256"], intent="definition")
@@ -90,6 +87,8 @@ def approved(request):
             {"op": "complete", "target": row["occurrence"]},
             by="momotron",
         )
+    else:
+        raise AssertionError("Expected stage to be actionable within three steps")
     step = actor.resolve(pr, row)
     return actor, step, ws
 
@@ -193,6 +192,7 @@ def test_blocked(approved, selected):
     with pytest.raises((ValueError, MomoError)) as problem:
         A.stage(d, step, step.call)
     if d.params["strict"]:
+        assert isinstance(problem.value, MomoError)
         assert problem.value.code == "okf-stage-validation"
         assert any(x["level"] == "warning" for x in problem.value.detail["findings"])
     assert before == {p: p.read_bytes() for p in ws.rglob("*") if p.is_file()}
@@ -269,6 +269,7 @@ def test_submit_stage(approved):
     result = d.dispatch_tool(step.pr, d.row(step.pr, step.occurrence))
     assert result["kind"] == "complete", result
     accepted = A.P._accepted_outputs(d.occurrence(step.pr, step.occurrence))
+    assert accepted is not None
     assert set(accepted) == {"staged_manifest_sha256"} and len(accepted["staged_manifest_sha256"]) == 64
     assert not (ws / "bundle/change.md").exists()
     root, manifest = A.accepted_stage(d, step.pr, accepted["staged_manifest_sha256"])
@@ -345,8 +346,8 @@ def test_helper_is_locked_and_cannot_be_substituted(approved, monkeypatch):
             assert kwargs["script"].with_suffix(".py.lock").read_bytes() == expected
             return capture(argv, cwd, env, timeout)
 
-        capture = kwargs["capture"]
-        return invoke(*args, **dict(kwargs, capture=check))
+        capture = kwargs.pop("capture")
+        return invoke(*args, capture=check, **kwargs)
 
     monkeypatch.setattr(A.okf_env, "invoke", audit)
     assert A.parser(d, step.call)(["type: Example\n"])[0]["values"] == {"type": "Example"}
