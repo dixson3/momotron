@@ -200,8 +200,9 @@ def test_a_configured_decision_gate_pauses_only_its_branch(setup, workspace):
     one_result_per_attempt(X.Controller(pl, workspace, w))
 
 
+@pytest.mark.parametrize("mode", ["native", "agent"])
 @pytest.mark.parametrize("choice", ["approve", "reject"])
-def test_plan_gate_blocks_dependent_work_across_resume(setup, workspace, tmp_path, fake_acpx, choice):
+def test_plan_gate_blocks_dependent_work_across_resume(setup, workspace, tmp_path, fake_acpx, choice, mode):
     text = """(pim {:format :pim/document :version 1 :role :definition :id "exec-plan"}
       (namespace work {:app issue}
         (issue decision {:title "Authorize release"
@@ -215,10 +216,19 @@ def test_plan_gate_blocks_dependent_work_across_resume(setup, workspace, tmp_pat
         (depends-on d2 announce release)))
     """
     pl = setup(text=text, pol=policy())
-    ws = ("--workspace", workspace)
+    ws = ("--controller", mode, "--workspace", workspace)
     code, waiting = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--wait")
     assert code == 11 and waiting["result"] == "blocked-human", waiting
-    (iv,) = waiting["observe"]["interventions"]
+    (iv,) = (waiting if mode == "native" else waiting["observe"])["interventions"]
+    if mode == "native":
+        assert iv["options"] == ["reject", "approve"] and waiting["receipt"]["reason"] == "Release now?"
+        assert not X._controller_doc(pl.run).get("lease")
+        code, seen = _x(tmp_path, pl, fake_acpx, "observe", "--workspace", workspace)
+        assert (
+            code == 11
+            and seen["interventions"] == waiting["interventions"]
+            and seen["controller"]["phase"] == "blocked-human"
+        )
     assert iv["owner"] == "decision" and iv["reason"] == "Release now?"
     assert [a["owner"] for a in X.Controller(pl, workspace, Worker()).attempts()] == ["independent"]
 
@@ -247,7 +257,7 @@ def test_plan_gate_blocks_dependent_work_across_resume(setup, workspace, tmp_pat
         return
 
     assert code == 11 and resumed["reason"] == "gate-rejected", resumed
-    assert resumed["observe"]["interventions"] == []
+    assert (resumed if mode == "native" else resumed["observe"])["interventions"] == []
     assert [g["request_id"] for g in resumed["rejected_gates"]] == [iv["request_id"]]
     code, replay = _x(tmp_path, pl, fake_acpx, "answer", *answer, "--choice", "approve")
     assert code == 2 and replay["error"]["code"] == "intervention-answered", replay
@@ -352,7 +362,7 @@ def test_reply_scan_redacts_invalid_keys_and_survives_interrupted_acceptance(
             X.accept_reply(pl, decision["attempt"], good)
     attempt_dir = Path(decision["packet"]).parent
     assert not (attempt_dir / "pending.json").exists()
-    code, reply = _x(tmp_path, pl, fake_acpx, "worker-reply", "--attempt", decision["attempt"])
+    code, reply = _agent(tmp_path, pl, fake_acpx, "worker-reply", "--attempt", decision["attempt"])
     assert code == 0 and reply["kind"] == "complete", reply
     assert "rotate" in reply["redaction_warning"]
     assert {row["class"] for row in reply["redactions"]} == {"token", "suspected"}
@@ -539,6 +549,12 @@ def test_a_malformed_format_entry_is_a_policy_error(setup, tmp_path):
 # ------------------------------------------------------------ CLI, acpx sessions, restarts
 
 
+def _agent(tmp_path, pl, fake, verb, *args, **kw):
+    if verb in ("execute", "run"):
+        args = ("--controller", "agent", *args)
+    return _x(tmp_path, pl, fake, verb, *args, **kw)
+
+
 def _x(tmp_path, pl, fake, verb, *args, env=None, historical=True) -> tuple[int, Any]:
     site = Path(pl.pim.__file__).resolve().parents[1]
     e = _env(tmp_path, site)
@@ -569,7 +585,7 @@ def _x(tmp_path, pl, fake, verb, *args, env=None, historical=True) -> tuple[int,
 @pytest.mark.parametrize("backend", ["edn", "ladybug"])
 def test_compact_progress(setup, workspace, tmp_path, fake_acpx, backend):
     pl = setup(backend=backend, pol=policy(EPIC_ADR, DOCS_MAY))
-    code, view = _x(
+    code, view = _agent(
         tmp_path, pl, fake_acpx, "observe", "--compact", "--expect-run", pl.run.run_id, historical=False
     )
     assert code == 0 and view["plan"] == "exec" and view["run_id"] == pl.run.run_id
@@ -577,7 +593,7 @@ def test_compact_progress(setup, workspace, tmp_path, fake_acpx, backend):
     assert view["controller"]["state"] == "stopped" and view["controller"]["health"] == "unknown"
     assert view["current_owner"] is None
     assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
-    code, view = _x(tmp_path, pl, fake_acpx, "observe", "--compact")
+    code, view = _agent(tmp_path, pl, fake_acpx, "observe", "--compact")
     assert code == 0 and (view["closed_tasks"], view["total_tasks"], view["all_owners_closed"]) == (
         3,
         3,
@@ -600,7 +616,7 @@ def test_compact_rejection_and_open_request(setup, workspace, tmp_path, fake_acp
         title="Retry",
         owner="t1",
     )
-    code, view = _x(tmp_path, pl, fake_acpx, "observe", "--compact")
+    code, view = _agent(tmp_path, pl, fake_acpx, "observe", "--compact")
     assert code == 11 and view["reason"] == "gate-rejected"
     assert view["rejected_gates"][0]["request_id"] == gate["request_id"]
     assert view["rejected_gates"][0]["action"] == "reject"
@@ -714,7 +730,7 @@ def test_execute_prompts_the_controller_session_which_alone_dispatches_the_worke
     env = {"FAKE_CONTROLLER_PAUSE": str(marker), "FAKE_GRAPH_HOOK_UPDATE": "e1:docs-sync"}
     ws = ("--workspace", workspace)
     # the operator's entry returns a receipt at once; it does not run the decision loop
-    code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws, env=env)
+    code, out = _agent(tmp_path, pl, fake_acpx, "execute", *ws, env=env)
     assert code == 0 and out["action"] == "launched", out
     rc = out["receipt"]
     assert rc["worker_timeout"] == rc["controller_timeout"] == 1800
@@ -738,28 +754,28 @@ def test_execute_prompts_the_controller_session_which_alone_dispatches_the_worke
         if doc.get("phase") == "decided":
             break
         time.sleep(0.1)
-    code, seen = _x(tmp_path, pl, fake_acpx, "observe")
+    code, seen = _agent(tmp_path, pl, fake_acpx, "observe")
     ctl = seen["controller"]
     assert ctl["state"] == "running" and ctl["health"] == "healthy", ctl
     assert ctl["prompt"]["pid"] == rc["pid"] and ctl["lease"]["owner"] == names["controller"]
     assert ctl["lease"]["pid"] == rc["pid"]
-    code, compact = _x(tmp_path, pl, fake_acpx, "observe", "--compact")
+    code, compact = _agent(tmp_path, pl, fake_acpx, "observe", "--compact")
     assert code == 0 and compact["controller"]["health"] == "healthy"
     assert compact["controller"]["state"] == "running"
     assert compact["current_owner"] in {"t1", "t2", "t3", "e1", "e2", "e3"}
-    code, busy = _x(tmp_path, pl, fake_acpx, "execute", *ws, env=env)  # one controller prompt at a time
+    code, busy = _agent(tmp_path, pl, fake_acpx, "execute", *ws, env=env)  # one controller prompt at a time
     assert code == 2 and busy["error"]["code"] == "controller-busy"
     marker.unlink()
     _wait_dead(rc["pid"])
 
-    code, seen = _x(tmp_path, pl, fake_acpx, "observe")
+    code, seen = _agent(tmp_path, pl, fake_acpx, "observe")
     assert seen["controller"]["state"] == "stopped" and seen["controller"]["phase"] == "blocked-human"
     closed = sorted(a for a, g in seen["graph"].items() if g["closed"])
     assert closed == ["e2", "t1", "t2"]  # e1's failed docs hook holds e1 and its dependent e3
     ivs = [i for i in seen["interventions"] if i["hook"] == X.EXHAUSTED_HOOK]
     assert [i["owner"] for i in ivs] == ["e1"] and "exhausted" in ivs[0]["reason"]
     # pim refuses e1's guarded close (only e1's): the controller's close verb surfaces it
-    code, refused = _x(tmp_path, pl, fake_acpx, "close", *ws, "--owner", "e1")
+    code, refused = _agent(tmp_path, pl, fake_acpx, "close", *ws, "--owner", "e1")
     assert code == 2 and refused["error"]["code"] == "close-guarded", refused
 
     db = _db(fake_acpx)
@@ -788,7 +804,7 @@ def test_concurrent_launch_pins_only_winner(setup, workspace, tmp_path, fake_acp
     marker.touch()
 
     def launch(seconds):
-        return _x(
+        return _agent(
             tmp_path,
             pl,
             fake_acpx,
@@ -816,7 +832,7 @@ def test_concurrent_launch_pins_only_winner(setup, workspace, tmp_path, fake_acp
 def test_stale_waiter_cannot_replace_new_launch(setup, workspace, tmp_path, fake_acpx, monkeypatch):
     pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
     ws = ("--workspace", workspace)
-    code, launched = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--timeout", "5400")
+    code, launched = _agent(tmp_path, pl, fake_acpx, "execute", *ws, "--timeout", "5400")
     assert code == 0
     first = launched["receipt"]
     directory = Path(first["packet"]).parent
@@ -824,12 +840,12 @@ def test_stale_waiter_cannot_replace_new_launch(setup, workspace, tmp_path, fake
     class LateWaiter:
         def wait(self, timeout):
             _wait_dead(first["pid"])
-            code, newer = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--timeout", "3600", "--wait")
+            code, newer = _agent(tmp_path, pl, fake_acpx, "execute", *ws, "--timeout", "3600", "--wait")
             assert code == 0, newer
             return 0
 
     monkeypatch.setattr(X, "_launch_prompt", lambda *args: (LateWaiter(), first, directory))
-    X.launch_controller(pl, Mock(spec=X.Sessions), workspace, wait=True)
+    X.launch_controller(pl, Mock(spec=X.Sessions), workspace, wait=True, controller="agent")
     doc = X._controller_doc(pl.run)
     assert doc["prompt"]["prompt_id"] != first["prompt_id"]
     assert doc["previous_worker_timeout"] == 5400 and doc["worker_timeout"] == 3600
@@ -838,7 +854,7 @@ def test_stale_waiter_cannot_replace_new_launch(setup, workspace, tmp_path, fake
 
 def test_run_waits_with_independent_budgets(setup, workspace, tmp_path, fake_acpx):
     pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
-    code, out = _x(
+    code, out = _agent(
         tmp_path,
         pl,
         fake_acpx,
@@ -862,9 +878,9 @@ def test_run_waits_with_independent_budgets(setup, workspace, tmp_path, fake_acp
 def test_invalid_launch_budgets(setup, workspace, tmp_path, fake_acpx):
     pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
     for value in ("0", "-1", "1.5", "abc", "99999999999999999999999999"):
-        code, out = _x(tmp_path, pl, fake_acpx, "execute", "--workspace", workspace, "--timeout", value)
+        code, out = _agent(tmp_path, pl, fake_acpx, "execute", "--workspace", workspace, "--timeout", value)
         assert code == 2, out
-    code, out = _x(tmp_path, pl, fake_acpx, "execute", "--workspace", workspace, "--wait-timeout", "2")
+    code, out = _agent(tmp_path, pl, fake_acpx, "execute", "--workspace", workspace, "--wait-timeout", "2")
     assert code == 2, out
     assert not (pl.run.path / "controller").exists()
 
@@ -874,7 +890,7 @@ def test_caller_wait_expiry_leaves_controller_live(setup, workspace, tmp_path, f
     marker = tmp_path / "pause"
     marker.touch()
     try:
-        code, out = _x(
+        code, out = _agent(
             tmp_path,
             pl,
             fake_acpx,
@@ -923,7 +939,7 @@ def test_a_decision_gate_through_the_controller_session(setup, workspace, tmp_pa
     ws = ("--workspace", workspace)
     before = X.state_digest(pl)
     assert X.observe(pl)["interventions"] == []
-    code, out = _x(
+    code, out = _agent(
         tmp_path, pl, fake_acpx, "execute", *ws, "--wait", "--timeout", "5400", "--controller-timeout", "2400"
     )
     assert code == 11 and out["result"] == "blocked-human", out
@@ -936,12 +952,12 @@ def test_a_decision_gate_through_the_controller_session(setup, workspace, tmp_pa
     assert out["observe"]["interventions"][0]["owner"] == "t2"
     assert out["observe"]["graph"]["e1"]["closed"]
     # no observer was running; a new observer process reads the persisted question
-    code, seen = _x(tmp_path, pl, fake_acpx, "observe")
+    code, seen = _agent(tmp_path, pl, fake_acpx, "observe")
     assert code == 11 and seen["controller"]["state"] == "stopped"
     assert seen["controller"]["phase"] == "blocked-human"
     iv = next(i for i in seen["interventions"] if i["hook"] == X.GATE_HOOK)
     assert iv["owner"] == "t2" and seen["graph"]["t2"]["closed"] is False and seen["graph"]["e1"]["closed"]
-    code, ans = _x(
+    code, ans = _agent(
         tmp_path,
         pl,
         fake_acpx,
@@ -956,7 +972,7 @@ def test_a_decision_gate_through_the_controller_session(setup, workspace, tmp_pa
         "operator",
     )
     assert code == 0, ans
-    code, done = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--wait", env={"FAKE_DISPATCH_PROBES": "1"})
+    code, done = _agent(tmp_path, pl, fake_acpx, "execute", *ws, "--wait", env={"FAKE_DISPATCH_PROBES": "1"})
     assert code == 0 and done["result"] == "completed", done
     assert done["receipt"]["prompt_id"] != first["prompt_id"]
     probes = [c for c in _db(fake_acpx)["controller"] if c["verb"] in ("conflict", "stale")]
@@ -964,7 +980,7 @@ def test_a_decision_gate_through_the_controller_session(setup, workspace, tmp_pa
     assert all(c["exit"] == 2 for c in probes)
     assert done["receipt"]["worker_timeout"] == 5400
     assert done["receipt"]["controller_timeout"] == 1800
-    code, seen = _x(tmp_path, pl, fake_acpx, "observe")
+    code, seen = _agent(tmp_path, pl, fake_acpx, "observe")
     assert code == 0 and seen["interventions"] == [] and all(g["closed"] for g in seen["graph"].values())
 
     # distinct, persistent, named controller and worker sessions of this plan run, with receipts
@@ -995,7 +1011,7 @@ def test_interrupted_prompt_keeps_original_deadline(setup, workspace, tmp_path, 
     )
     env = {"PYTHONPATH": str(tmp_path), "FAKE_INTERRUPT_DISPATCH": "yes"}
     options = [] if budget == 1800 else ["--timeout", str(budget)]
-    code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws, *options, env=env)
+    code, out = _agent(tmp_path, pl, fake_acpx, "execute", *ws, *options, env=env)
     assert code == 1, out
     first = next(p for p in _db(fake_acpx)["prompts"] if p["role"] == "worker")
     evidence = pl.run.path / "attempts" / first["attempt"] / "worker-deadline.json"
@@ -1004,7 +1020,7 @@ def test_interrupted_prompt_keeps_original_deadline(setup, workspace, tmp_path, 
     if elapsed == budget:
         late = tmp_path / "late.json"
         late.write_text(json.dumps({"status": "succeeded", "summary": "late", "outputs": {}}))
-        code, out = _x(
+        code, out = _agent(
             tmp_path,
             pl,
             fake_acpx,
@@ -1022,7 +1038,7 @@ def test_interrupted_prompt_keeps_original_deadline(setup, workspace, tmp_path, 
         evidence.with_name("result.json").write_text(
             json.dumps({"status": "succeeded", "summary": "late", "outputs": {}})
         )
-    code, out = _x(
+    code, out = _agent(
         tmp_path, pl, fake_acpx, "execute", *ws, "--timeout", "3600", env={"PYTHONPATH": str(tmp_path)}
     )
     assert code == 0, out
@@ -1040,7 +1056,7 @@ def test_interrupted_prompt_keeps_original_deadline(setup, workspace, tmp_path, 
 
 def test_manual_delivery_of_timely_result_after_deadline(setup, workspace, tmp_path, fake_acpx):
     pl = setup()
-    code, out = _x(
+    code, out = _agent(
         tmp_path,
         pl,
         fake_acpx,
@@ -1062,7 +1078,7 @@ def test_manual_delivery_of_timely_result_after_deadline(setup, workspace, tmp_p
         "time.monotonic=lambda: mono()+1900\ntime.time=lambda: wall()+1900\n"
     )
     for _ in range(2):
-        code, out = _x(
+        code, out = _agent(
             tmp_path, pl, fake_acpx, "worker-reply", "--attempt", attempt, env={"PYTHONPATH": str(tmp_path)}
         )
         assert code == 0, out
@@ -1105,10 +1121,10 @@ def test_detached_writer_prevents_redispatch(setup, workspace, tmp_path, fake_ac
     os.mkfifo(gate)
     ws = ("--workspace", workspace, "--wait")
     with gate.open("r+b", buffering=0) as release:
-        code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws, env={"FAKE_DETACHED_WRITER": str(gate)})
+        code, out = _agent(tmp_path, pl, fake_acpx, "execute", *ws, env={"FAKE_DETACHED_WRITER": str(gate)})
         assert code == 12, out
         first = next(p for p in _db(fake_acpx)["prompts"] if p["role"] == "worker")
-        code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws)
+        code, out = _agent(tmp_path, pl, fake_acpx, "execute", *ws)
         assert code == 12, out
         assert len([p for p in _db(fake_acpx)["prompts"] if p["role"] == "worker"]) == 1
         release.write(b"1")
@@ -1118,7 +1134,7 @@ def test_detached_writer_prevents_redispatch(setup, workspace, tmp_path, fake_ac
             break
         time.sleep(0.01)
     assert path.exists()
-    code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws)
+    code, out = _agent(tmp_path, pl, fake_acpx, "execute", *ws)
     assert code == 0, out
     assert len([p for p in _db(fake_acpx)["prompts"] if p.get("attempt") == first["attempt"]]) == 1
     one_result_per_attempt(X.Controller(pl, workspace, Worker()))
@@ -1191,7 +1207,9 @@ def test_a_controller_restart_resumes_with_the_same_attempts(setup, workspace, t
 
     def crash(spec):
         before = {p.name for p in attempts.iterdir()}
-        code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--wait", env={"FAKE_CONTROLLER_CRASH": spec})
+        code, out = _agent(
+            tmp_path, pl, fake_acpx, "execute", *ws, "--wait", env={"FAKE_CONTROLLER_CRASH": spec}
+        )
         assert code == 1 and out["result"] == "failed" and out["receipt"]["exit"] == 70, out
         return {p.name for p in attempts.iterdir()} - before
 
@@ -1213,7 +1231,7 @@ def test_a_controller_restart_resumes_with_the_same_attempts(setup, workspace, t
     # 3. it dies after claiming a tool step of e1's ADR hook
     crash("step=after-claim:verify:e1")
 
-    code, done = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--wait")
+    code, done = _agent(tmp_path, pl, fake_acpx, "execute", *ws, "--wait")
     assert code == 0 and done["result"] == "completed", done
     atts = one_result_per_attempt(X.Controller(pl, workspace, Worker()))
     by = {}
@@ -1249,7 +1267,7 @@ def test_a_reply_without_a_known_attempt_is_refused_and_changes_nothing(
         with pytest.raises(MomoError) as ei:
             X.Controller(pl, workspace, Worker()).dispatch(attempt)
         assert ei.value.code == code, attempt
-    code, out = _x(tmp_path, pl, fake_acpx, "worker-reply")  # the CLI without --attempt
+    code, out = _agent(tmp_path, pl, fake_acpx, "worker-reply")  # the CLI without --attempt
     assert code == 2 and out["error"]["code"] == "attempt-missing"
     assert ctl.attempts() == before  # pim holds the same attempts and results
     assert (

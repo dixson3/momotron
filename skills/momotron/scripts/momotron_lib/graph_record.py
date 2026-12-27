@@ -360,6 +360,7 @@ class Recorder:
         for directory, pattern in (
             ("attempts", "*/packet.json"),
             ("controller", "*/packet.json"),
+            ("controller", "*/receipt.json"),
             ("sessions", "*.json"),
         ):
             for f in sorted((run / directory).glob(pattern)):
@@ -372,6 +373,8 @@ class Recorder:
                 paths.add_base(
                     stage.bases, "workspace", doc.get("workspace") or doc.get("cwd"), outside=project
                 )
+                if doc.get("mode") == "native" and doc.get("protocol") == 1:
+                    paths.add_base(stage.bases, "python", doc.get("python"))
                 verbs = doc.get("verbs")
                 for argv in verbs.values() if isinstance(verbs, dict) else ():
                     if isinstance(argv, list) and argv and isinstance(argv[0], str):
@@ -617,8 +620,12 @@ class Recorder:
     def terminal_nodes(self) -> list[dict]:
         return [{"id": n["id"], **(n.get("props") or {})} for n in self.pl._nodes(RESULT_LABEL)]
 
+    def publish(self, **kwargs):
+        with X.launch_guard(self.run):
+            return self._publish(**kwargs)
+
     @PB.read_scope()
-    def publish(
+    def _publish(
         self,
         *,
         terminal: str | None = None,
@@ -627,7 +634,8 @@ class Recorder:
         allow_secrets: bool = False,
     ) -> dict:
         secrets.refuse_input("publish", reason=reason)
-        busy = X.active_prompt(self.run)
+        busy = X._active_prompt(X._controller_doc(self.run))
+        X.reject_native(X._controller_doc(self.run))
         if busy:
             raise MomoError("controller-busy", f"controller prompt {busy['prompt_id']} is still running")
         if refuse_drift and self.workspace is None:

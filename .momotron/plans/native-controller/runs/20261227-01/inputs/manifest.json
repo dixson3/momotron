@@ -1,0 +1,314 @@
+{
+ "bundled_tools": {
+  "okf": {
+   "capabilities": {
+    "consume": {
+     "paths": [
+      "okf-consume/SKILL.md",
+      "okf-consume/references/trust.md",
+      "okf-consume/scripts/scan.py"
+     ],
+     "reason": "approved",
+     "source": "user",
+     "version": "0.1.0"
+    },
+    "generate": {
+     "paths": [
+      "okf-generate/SKILL.md",
+      "okf-generate/references/attested-computations.md",
+      "okf-generate/references/frontmatter.md",
+      "okf-generate/references/migration.md",
+      "okf-generate/references/templates.md",
+      "okf-generate/scripts/validate.py"
+     ],
+     "reason": "approved",
+     "source": "user",
+     "version": "0.1.0"
+    }
+   },
+   "files": {
+    "LICENSE.md": "8c6db340475136df3c1201d458fa5755698eace76e510471ecc9d857d6083dac",
+    "adapter/okf_adapter.py": "6058a7b447d16d5aa05fad2223406737a68af920cd2990ae9bf085da109322a7",
+    "adapter/okf_adapter.py.lock": "e7fb6a0699d1ebe1f63cecf1366ba4c5ba16abfff049e614baa3391299fdd653",
+    "manifest.json": "8f71938c386467cda2c63d8707a37c3f0dfbe8c10f4b2c4344cf6e5e9a1290d7",
+    "okf-consume/SKILL.md": "52c247fb545ce0a5441afd6cd45d72410c7a71a0bd12372c9d2c2c23351eba7e",
+    "okf-consume/references/trust.md": "a98fdcd29f6255c497fa17f353e743fda8baea08b7b4a6538da27b32c815c12f",
+    "okf-consume/scripts/scan.py": "18b3d9914faa0248ad6d3dff255cd9c27959c819228ed099b5ffb41be7057e6d",
+    "okf-generate/SKILL.md": "ac0b0105b71b300c2c2a75d36846b0aeeb14630d5c4a2db98cec3563ee98d0af",
+    "okf-generate/references/attested-computations.md": "f5b850051dd162605f07efed162adcbd1e203a65105e16a65e94011d10d3a238",
+    "okf-generate/references/frontmatter.md": "09cf7e1c93faa98d4acb99101758b0f5c75a629706810be15e682e68dab187b1",
+    "okf-generate/references/migration.md": "3892182f93cfbf0457b3234ee09ed07c06fb2defc6360a1a4b1c84a913b09179",
+    "okf-generate/references/templates.md": "55ef992ec10fad7760131c7c6cdd5f9aa4d8c7d1eaea25b6f639f98807ca8f04",
+    "okf-generate/scripts/validate.py": "7f92df7d6a2118a5b7e5c388aa97de48f6ad31b942abc9e2fc7d344830661f49"
+   },
+   "origin": "https://github.com/open-knowledge-format/open-knowledge-format",
+   "pyyaml": "6.0.5",
+   "revision": "dfef2d1572aba0f9a1b7d305f6cf02836b62cce1"
+  },
+  "registry_sha256": "86a59ef857ae911a6d6cfae321a4bb0a34382e7214f905077d5181c4583cc489",
+  "tools": {
+   "adr-index-check": {
+    "mode": "read-only",
+    "script": "scripts/adr_index_check.py",
+    "script_sha256": "109f8b4af928a0c7b4d84df51ee277f27ed3d436b4973c36fc07eafc28dba369",
+    "spec_sha256": "b620a942fa5ff7672c0317f8618dca4425cae241beef77c21b8d7df158e93573",
+    "version": "1.0.0"
+   },
+   "findings-check": {
+    "mode": "read-only",
+    "script": "scripts/findings_check.py",
+    "script_sha256": "122aeab2c5363f69f8389b35e5bf1379cddeac9cae85618312d7396e575f8389",
+    "spec_sha256": "4e5288dfd8367c63784c33da25c766af6e32e5b0b0a7e476e238cfc32904cd25",
+    "version": "1.1.0"
+   },
+   "index-entry": {
+    "mode": "write",
+    "script": "scripts/index_entry.py",
+    "script_sha256": "b7952bbbf8c8e66738593a6996f3063a25b5c4b367f5435c9e4d84c5bfb6fcfd",
+    "spec_sha256": "4322a4c21ab5abf1a3fe16faee895aaef9d2896e722c391326db851f85b23be3",
+    "version": "1.0.0"
+   },
+   "md-link-check": {
+    "mode": "read-only",
+    "script": "scripts/md_link_check.py",
+    "script_sha256": "e59e414fb5f83ff565fe2dcee0884a04383b795acb3e2f3508d2afd0504e58d3",
+    "spec_sha256": "889b897d1e42ef594d0a48c7cb694a70348960d287fd3e86b1f55040180a188d",
+    "version": "1.0.1"
+   },
+   "okf-scan": {
+    "mode": "read-only",
+    "script": "okf_adapter.py",
+    "script_sha256": "6058a7b447d16d5aa05fad2223406737a68af920cd2990ae9bf085da109322a7",
+    "spec_sha256": "66de4425ad21eeb8dbcd26fe3673ee928d87abf7d216323c1b8068474da7e5fd",
+    "version": "1.0.0"
+   },
+   "okf-sync-finish": {
+    "mode": "write",
+    "script": "scripts/okf_sync.py",
+    "script_sha256": "6be5c068aee6227b6378c70629cfb58a8940616cd6a90563e790028f66e33c80",
+    "spec_sha256": "80bc7ca15c1a8961002b435276e65ec7024d6e1ab5e7a3cb2fd618e7d3fa8f22",
+    "version": "1.0.0"
+   },
+   "okf-sync-scope": {
+    "mode": "read-only",
+    "script": "scripts/okf_sync.py",
+    "script_sha256": "6be5c068aee6227b6378c70629cfb58a8940616cd6a90563e790028f66e33c80",
+    "spec_sha256": "51e62e8121fa63ad14adf53e1604ca90efee6f8614fd2a038b8d4d35dd3052a0",
+    "version": "1.0.0"
+   },
+   "okf-sync-stage": {
+    "mode": "write",
+    "script": "scripts/okf_sync.py",
+    "script_sha256": "6be5c068aee6227b6378c70629cfb58a8940616cd6a90563e790028f66e33c80",
+    "spec_sha256": "3680ecfc075abba142bcc8f1cbce26f76706aee478b3b96c6cfedd7264ba1a35",
+    "version": "1.0.0"
+   },
+   "okf-validate": {
+    "mode": "read-only",
+    "script": "okf_adapter.py",
+    "script_sha256": "6058a7b447d16d5aa05fad2223406737a68af920cd2990ae9bf085da109322a7",
+    "spec_sha256": "e1989be9397c17dbd688f252171da186c6f18e8626e791d2a8c3a4ad7c3dd853",
+    "version": "1.0.0"
+   },
+   "text-metrics": {
+    "mode": "read-only",
+    "script": "scripts/text_metrics.py",
+    "script_sha256": "2df6e50d513c22a63bbaca5a482eeadffa3c03fbe8e1b54ccd2a579316ca27e5",
+    "spec_sha256": "6dd3c918e9ea0de34c211dff5fa6f2d4c554a18ecf24c4650d577b34643dc971",
+    "version": "1.0.0"
+   }
+  }
+ },
+ "capabilities": {
+  "apps": {
+   "guidance": "dadb6903c34dd1f903c1d43491ddedf07763b8526d716e763278a0905d784ae7",
+   "issue": "0dfed535ea3a0f2f5c26a42a9a3d94e09bd7473b0ae0ef75c20834eedd3d9f53",
+   "process": "5b211516b5c89cc5348e649f6382c48b69d9da9e0c2fa8bb17164f73b44fb87f",
+   "provenance": "b8117069592ed0c3b7abe334b2893617627103ee6b8fee34e027a17ee979f334"
+  },
+  "capabilities": {
+   "attempt_identity": 2,
+   "export_restore": 1,
+   "graph_mount": 1,
+   "guarded_close": 2,
+   "invoke": 2,
+   "offline_inspection": 1,
+   "repeat_rounds": 1,
+   "run_outcomes": 1
+  },
+  "contract": {
+   "compatible": [
+    3
+   ],
+   "name": "pim-plan-contract",
+   "version": 3
+  },
+  "manifest_sha256": "0d20539077e627feabc98e8f4c52eb5024f7d1d3e28244dbccbe0608c68b8bcf",
+  "pim_version": "0.1.0",
+  "source_dirty": false,
+  "source_revision": "98a48af550f51aee5c66c7ef9280d3328e76fdf9"
+ },
+ "guidance": [],
+ "plan": {
+  "app": "issue",
+  "app_hash": "0dfed535ea3a0f2f5c26a42a9a3d94e09bd7473b0ae0ef75c20834eedd3d9f53",
+  "definition_id": "native-controller",
+  "digest": "724f2aa8f552a1d2445440253aa700457de215e269af1e877b1134d4b8307e73",
+  "file": "plan.edn",
+  "mount": "plan",
+  "mount_sha256": "10de2c5637800127f39ad49cf9c2c8a9d261339264f5517988f68d7eaf9a2cb3",
+  "namespace": "work",
+  "source_sha256": "22633315b0f85efbed5b571331016e2327875ba7142c4184c8f888514fbaca0b"
+ },
+ "planning": {
+  "file": "planning.edn",
+  "mount": "planning",
+  "mount_sha256": "6807c247e77a07fb111f1cd5cf4f573312c49cd04d8ba0a07e101b5d4c4e6192",
+  "namespace": "planning",
+  "sha256": "aca4ae546fbfeb45ffbe68b20a2bc6979c64f20be43ad9b08d3f28890d0cd552"
+ },
+ "policy": {
+  "note": "hook resolution is the policy item",
+  "status": "snapshot-only"
+ },
+ "processes": {
+  "plan-adr-sync": {
+   "digest": "00c836798806db41ec30966ca122655533f6fa7be405958e1f10ae20c6bcfdd1",
+   "dir": "processes/plan-adr-sync",
+   "files": {
+    "agents/adr-sync.md": "943c62f625f2c038a0f0b8fa53be8b979c1900c0c8ae27445f513d76d094e962",
+    "process.edn": "41da6d14bde186b191cd2984467312e374502ebe32ab1e48d65c9cf7464c86ac"
+   },
+   "mount": "plan-adr-sync",
+   "mount_sha256": "c59535e27b7d6b782180f87ef433794afd7058bda0d41e9f2fa9dfbdc2ca2765",
+   "namespace": "plan-adr-sync",
+   "roles": {
+    "agents/adr-sync.md": "943c62f625f2c038a0f0b8fa53be8b979c1900c0c8ae27445f513d76d094e962"
+   },
+   "source": "{{momotron:skill}}/graph/processes/plan-adr-sync"
+  },
+  "plan-controller": {
+   "digest": "1cfaacfeb6b8665fbc7e03d9ec5fdbf320ae727b5a8f4ee2822ecbd460d4c6c7",
+   "dir": "processes/plan-controller",
+   "files": {
+    "agents/controller.md": "ed702e0d0ec34a657e9968cc3df85f1ead7a6b7b844510a8310f9ac2fa07389c",
+    "process.edn": "43a7b9bbfc64c882f59d32542a441fd4b934d2eb7825474adba67b2024cb74b3"
+   },
+   "mount": "plan-controller",
+   "mount_sha256": "2783269d3db7af214a26d1ff44f4dff9cce480bbac8209f311f34fbbd8fc87bc",
+   "namespace": "plan-controller",
+   "roles": {
+    "agents/controller.md": "ed702e0d0ec34a657e9968cc3df85f1ead7a6b7b844510a8310f9ac2fa07389c"
+   },
+   "source": "{{momotron:skill}}/graph/processes/plan-controller"
+  },
+  "plan-docs-sync": {
+   "digest": "631c7f58d09945a28b90019857a194c090e057cb711c2179060be50262d3a3a3",
+   "dir": "processes/plan-docs-sync",
+   "files": {
+    "agents/docs-sync.md": "9ffb87f1a0ce31c44787438585005980cc4817921382853a613024e622bb5f2e",
+    "process.edn": "cd106579623b90551d891b4f1d8fbc8c1bc0cbc1053f102744d2abb923395307"
+   },
+   "mount": "plan-docs-sync",
+   "mount_sha256": "b04938311adbeb6aed1e93e4067abd5ec74ed6a452f97c27b1e4f5f841adf383",
+   "namespace": "plan-docs-sync",
+   "roles": {
+    "agents/docs-sync.md": "9ffb87f1a0ce31c44787438585005980cc4817921382853a613024e622bb5f2e"
+   },
+   "source": "{{momotron:skill}}/graph/processes/plan-docs-sync"
+  },
+  "plan-experiment": {
+   "digest": "2a3f7102defad7e415e91df03fe258642c16d352a698b27fb74c3102b31e73ef",
+   "dir": "processes/plan-experiment",
+   "files": {
+    "agents/experimenter.md": "c8e6d455758b6642c8edb22afcf6660237241ba636363bad3b821bfb66d398d1",
+    "process.edn": "36322febf053e7c9a13a6514633071c7b0a91c70a4d431ba7547085e4bd3e42b"
+   },
+   "mount": "plan-experiment",
+   "mount_sha256": "3e4e2c8d60700845ca72b54a8e94a594325accd5e871c700411e2687fd9fbabb",
+   "namespace": "plan-experiment",
+   "roles": {
+    "agents/experimenter.md": "c8e6d455758b6642c8edb22afcf6660237241ba636363bad3b821bfb66d398d1"
+   },
+   "source": "{{momotron:skill}}/graph/processes/plan-experiment"
+  },
+  "plan-research": {
+   "digest": "db22820bfb47a40ea6d836abc66a2ca0698c30bd46180b14ecb0ac53bfa1e003",
+   "dir": "processes/plan-research",
+   "files": {
+    "agents/assessor.md": "f51c0da1e7cf125951272cccbc90a83c2a9c8a6c1d42857bfc9f67a64d7dc8bb",
+    "agents/critic.md": "db112442d1b279bcdf328e36a4b5e1aae2300bd89a6bbc0a67c5119b1c71c73b",
+    "agents/publisher.md": "c1fcc5bb6c2271c3cd946b8e270c8de04284a9cad63801350e946874c8aba707",
+    "agents/retriever.md": "56a0353659eae5a308cba793606c7ce970a95b8e5331ab448c451cfd7bf866ee",
+    "agents/synthesizer.md": "c9bd5f37d9f00cc31b7c3d8621491892530ea557821f6b2d402e418721e577fb",
+    "process.edn": "b7f8daf5ecca159e025b5f63d8805ac2b3a87c4076f923d74865dc5309d0fa29"
+   },
+   "mount": "plan-research",
+   "mount_sha256": "12acbc3ed61dbad24c4868d591a3e07065f11b16bb8ba6721abe94d3e9ce39c6",
+   "namespace": "plan-research",
+   "roles": {
+    "agents/assessor.md": "f51c0da1e7cf125951272cccbc90a83c2a9c8a6c1d42857bfc9f67a64d7dc8bb",
+    "agents/critic.md": "db112442d1b279bcdf328e36a4b5e1aae2300bd89a6bbc0a67c5119b1c71c73b",
+    "agents/publisher.md": "c1fcc5bb6c2271c3cd946b8e270c8de04284a9cad63801350e946874c8aba707",
+    "agents/retriever.md": "56a0353659eae5a308cba793606c7ce970a95b8e5331ab448c451cfd7bf866ee",
+    "agents/synthesizer.md": "c9bd5f37d9f00cc31b7c3d8621491892530ea557821f6b2d402e418721e577fb"
+   },
+   "source": "{{momotron:skill}}/graph/processes/plan-research"
+  },
+  "plan-task": {
+   "digest": "0be8e248ed3b64d0348676c48e5f52657540c7313635501cace0039130e38563",
+   "dir": "processes/plan-task",
+   "files": {
+    "agents/worker.md": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+    "process.edn": "66cc8ee68f7e1c430172241ced7c3639f1f65aa5e42fded204f6f017919ae358"
+   },
+   "mount": "plan-task",
+   "mount_sha256": "7d8af988eba7c117c9ccc70326f7eacd3b7a75ddd13c5ca256988fcdd6e70796",
+   "namespace": "plan-task",
+   "roles": {
+    "agents/worker.md": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400"
+   },
+   "source": "{{momotron:skill}}/graph/processes/plan-task"
+  },
+  "plan-validation": {
+   "digest": "ad9af60a2c60ffdb2c365f8938325b8395b3a02064180197dde896f6e5ca99e7",
+   "dir": "processes/plan-validation",
+   "files": {
+    "agents/red-team.md": "b944c7e91bbf66ff5e577e0f23a7a0d7e74052d51f45ab1649353d986db3f68b",
+    "agents/reviewer.md": "546dff54eb16d4ec66434121e5c15520e2828cda370e9457d23a9926bcff0491",
+    "process.edn": "9d5f0c622add3b41feaebf113eaf59fbd821308d9fa70ce8c969357560676f61"
+   },
+   "mount": "plan-validation",
+   "mount_sha256": "efdcf34356e81c0a8c52fd7be489ee80a040b7d862a1415a5233c4186891446a",
+   "namespace": "plan-validation",
+   "roles": {
+    "agents/red-team.md": "b944c7e91bbf66ff5e577e0f23a7a0d7e74052d51f45ab1649353d986db3f68b",
+    "agents/reviewer.md": "546dff54eb16d4ec66434121e5c15520e2828cda370e9457d23a9926bcff0491"
+   },
+   "source": "{{momotron:skill}}/graph/processes/plan-validation"
+  }
+ },
+ "schema": "momotron-graph-inputs/1",
+ "tools": {
+  "momotron": {
+   "source_revision": "31b5441975138067dea236c58cbe66434fb34bca",
+   "version": "0.1.0"
+  },
+  "pim": {
+   "contract": {
+    "compatible": [
+     3
+    ],
+    "name": "pim-plan-contract",
+    "version": 3
+   },
+   "library_sha256": "2504109420080bd0d7bcb9b7ee29d5335f4a34803fe861435b271118f245cab6",
+   "manifest_sha256": "0d20539077e627feabc98e8f4c52eb5024f7d1d3e28244dbccbe0608c68b8bcf",
+   "owner_sha256": "755a19486cd32bc3003658d2bd4693647d1b5acaac5be748d8b804f4cc20e075",
+   "pim_version": "0.1.0",
+   "source_dirty": false,
+   "source_revision": "98a48af550f51aee5c66c7ef9280d3328e76fdf9"
+  },
+  "python": "3.13.15"
+ }
+}

@@ -88,8 +88,8 @@ class Session:
             return {}
         return json.loads(out.stdout)
 
-    def compare(self, variant="update"):
-        state = self.cli("controller-step", codes=(0, 10, 11, 12))
+    def compare(self, variant="update", *, launch=None):
+        state = launch() if launch else self.cli("controller-step", codes=(0, 10, 11, 12))
         attempt = state["foreground"]["attempt"]
         assert self.cli("observe", codes=(0, 10, 11, 12))["foreground"]["attempt"] == attempt
         view = self.cli("okf-context", "--attempt", attempt)
@@ -118,6 +118,8 @@ class Session:
             "--result",
             self.packet(dict(status="succeeded", summary="Reviewed", outputs=doc)),
         )
+        if launch:
+            return launch()
         return self.cli("controller-step", codes=(2,) if variant == "validation" else (0, 10, 11, 12))
 
     def approve(self, state, choice="approve"):
@@ -756,3 +758,47 @@ def test_recovery_answer_has_no_general_write_authority(tmp_path, pim_binding, f
         codes=(2,),
     )
     assert inventory(s.bundle) == snap
+
+
+@pytest.mark.parametrize("choice", ["approve", "reject"])
+def test_native_foreground(tmp_path, pim_binding, choice):
+    s = Session(tmp_path, pim_binding)
+    original = inventory(s.bundle)
+
+    def launch():
+        out = s.cli("execute", "--wait", "--workspace", s.ws, codes=(0, 11, 12))
+        assert out["receipt"]["mode"] == "native"
+        assert not json.loads((s.root / "controller.json").read_bytes()).get("lease")
+        return out
+
+    first = launch()
+    assert first["result"] == "in-progress" and first["foreground"]["action"] == "okf-context", first
+    assert launch()["foreground"] == first["foreground"]
+    assert inventory(s.bundle) == original
+    state = s.compare(launch=launch)
+    assert state["result"] == "blocked-human", state
+    iv = state["interventions"][0]
+    assert iv["request_id"] and iv["generation"] and iv["options"] and state["reason"], iv
+    assert launch()["interventions"][0]["request_id"] == iv["request_id"]
+    s.cli(
+        "answer",
+        "--request",
+        iv["request_id"],
+        "--generation",
+        str(int(iv["generation"]) + 1),
+        "--choice",
+        "approve",
+        "--actor",
+        "operator",
+        codes=(2,),
+    )
+    assert inventory(s.bundle) == original
+    s.approve(state, choice)
+    assert inventory(s.bundle) == original
+    after = launch()
+    if choice == "approve":
+        assert after["result"] == "completed", after
+        assert inventory(s.bundle) != original
+    else:
+        assert after["result"] == "blocked-human" and inventory(s.bundle) == original, after
+    assert not list((s.root / "sessions").glob("*.json"))

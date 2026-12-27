@@ -144,10 +144,11 @@ def graph_run(
     plan_dir: Path,
     workspace: Path | None,
     timeout=None,
-    controller_timeout=1800,
+    controller_timeout=None,
     wait_timeout=None,
+    controller=None,
 ) -> dict:
-    """The normal execution entry: prompt the run's controller session and wait for its turn."""
+    """The normal execution entry: wait for the pinned controller to finish or pause."""
     from . import graph_execute as X
 
     pd = G.PlanDir(plan_dir)
@@ -169,6 +170,7 @@ def graph_run(
             wait=True,
             controller_timeout=controller_timeout,
             wait_timeout=wait_timeout,
+            controller=controller,
         ),
     )
 

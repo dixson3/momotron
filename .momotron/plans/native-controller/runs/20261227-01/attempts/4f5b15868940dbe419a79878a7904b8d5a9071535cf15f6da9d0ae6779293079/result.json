@@ -1,0 +1,14 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/scripts/momotron_lib/native_controller.py",
+   "skills/momotron/scripts/momotron_lib/worker_deadline.py",
+   "tests/test_native_recovery.py"
+  ],
+  "summary": "Implemented independent native worker completion and same-store recovery. Recovery checks pinned writer, packet, store, deadline, reply and artifact evidence, reconciles pending submissions under attempt and lease guards, and parks uncertain writer or tool effects for inspection. Verified dispatcher death, saved results, before/after submission crashes, replay, timeout, evidence drift and offline publication. The four required suites passed (114 tests) using disk TMPDIR and Git discovery bounded at test-artifacts. Changed Python formatted and linted."
+ },
+ "status": "succeeded",
+ "summary": "Implemented independent native worker completion and same-store recovery. Recovery checks pinned writer, packet, store, deadline, reply and artifact evidence, reconciles pending submissions under attempt and lease guards, and parks uncertain writer or tool effects for inspection. Verified dispatcher death, saved results, before/after submission crashes, replay, timeout, evidence drift and offline publication. The four required suites passed (114 tests) using disk TMPDIR and Git discovery bounded at test-artifacts. Changed Python formatted and linted."
+}

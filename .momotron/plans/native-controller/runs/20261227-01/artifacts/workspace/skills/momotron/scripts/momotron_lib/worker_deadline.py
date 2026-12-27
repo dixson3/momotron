@@ -1,0 +1,601 @@
+"""Attempt-local prompt deadlines. The caller owns the attempt lock throughout."""
+
+import ctypes
+import hashlib
+import json
+import math
+import os
+import platform
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any, NoReturn
+
+from . import child_argv
+from .errors import MomoError
+from .ledger import atomic_write
+
+GRACE = 60
+
+
+def now():
+    return datetime.now(UTC)
+
+
+def blocked(reason: str) -> NoReturn:
+    raise MomoError("controller-busy", reason) from None
+
+
+def boot() -> str:
+    """A stable boot session ID, independent of wall-clock adjustments."""
+    try:
+        if sys.platform == "darwin":
+            buf = ctypes.create_string_buffer(64)
+            size = ctypes.c_size_t(len(buf))
+            if ctypes.CDLL(None).sysctlbyname(b"kern.bootsessionuuid", buf, ctypes.byref(size), None, 0):
+                blocked("worker boot session unavailable")
+            value = buf.value.decode("ascii")
+        else:
+            value = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii")
+        return str(uuid.UUID(value.strip()))
+    except (AttributeError, OSError, ValueError):
+        blocked("worker boot session unavailable")
+
+
+def alive(group: int) -> bool:
+    if type(group) is not int or group <= 1:
+        blocked("worker process group invalid")
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, OverflowError):
+        blocked("worker process group cannot be verified")
+    return True
+
+
+def writer_present(directory: Path) -> bool:
+    # Older launches used an inherited FIFO. Its absence alone never proves detachment safe.
+    pipe = directory / "worker-output.fifo"
+    try:
+        mode = pipe.lstat().st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISFIFO(mode):
+        blocked("worker output channel invalid")
+    fd = os.open(pipe, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    try:
+        return os.read(fd, 1) != b""
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def terminal_result(path: Path) -> tuple[str, os.stat_result] | None:
+    """Identify a completed reply without copying any reply content into the receipt."""
+    try:
+        before = path.lstat()
+        if not stat.S_ISREG(before.st_mode):
+            blocked("worker result is not a regular file")
+        raw = path.read_bytes()
+        after = path.lstat()
+        # Reading the file itself may advance atime.
+        if (
+            not os.path.samestat(before, after)
+            or before.st_size != after.st_size
+            or before.st_mtime_ns != after.st_mtime_ns
+            or before.st_ctime_ns != after.st_ctime_ns
+        ):
+            blocked("worker result changed during observation")
+        reply = json.loads(raw)
+        if isinstance(reply, dict) and reply.get("status") in ("succeeded", "failed"):
+            return hashlib.sha256(raw).hexdigest(), after
+    except (FileNotFoundError, ValueError):
+        return None
+    except OSError:
+        blocked("worker result unreadable")
+    return None
+
+
+@contextmanager
+def prompt_output():
+    """Keep only a bounded suffix in memory. A queue may hold stdout open after exit."""
+    tail = bytearray()
+    done = threading.Event()
+    reader, writer = socket.socketpair()
+
+    def drain():
+        reader.settimeout(0.05)
+        while True:
+            try:
+                chunk = reader.recv(65536)
+            except TimeoutError:
+                if done.is_set():
+                    return
+                continue
+            except OSError:
+                return
+            if not chunk:
+                return
+            tail.extend(chunk)
+            del tail[:-65536]
+            if done.is_set():
+                return
+
+    with reader, writer:
+        thread = threading.Thread(target=drain)
+        thread.start()
+        try:
+            yield writer, tail
+        finally:
+            writer.close()
+            done.set()
+            thread.join()
+
+
+def ended_turn(tail: bytearray) -> bool:
+    # Accept an explicit terminal ACP response, never a substring in a message or log.
+    try:
+        event = json.loads(tail.rstrip().rsplit(b"\n", 1)[-1])
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(event, dict):
+        return False
+    if event.get("jsonrpc") == "2.0" and "id" in event:
+        result = event.get("result")
+        return isinstance(result, dict) and result.get("stopReason") == "end_turn"
+    return event.get("type") == "result" and event.get("stopReason") == "end_turn"
+
+
+def stop(proc: subprocess.Popen, data: dict) -> int:
+    """Bound cleanup even on a launch or evidence-write error. Never expose adapter arguments."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except OSError:
+        proc.kill()
+    try:
+        return proc.wait(timeout=GRACE)
+    except subprocess.TimeoutExpired:
+        data["cleanup_expiry"] = "cleanup-timeout"
+        raise MomoError(
+            "controller-busy",
+            "cleanup-timeout",
+            expiry="cleanup-timeout",
+            worker_expiry=data.get("expiry"),
+        ) from None
+
+
+class PromptClock:
+    """Only attempt-local evidence and process cleanup. No store access."""
+
+    def __init__(self, path: Path, data: dict | None):
+        self.path = path
+        self.data = data
+
+    def _evidence(self) -> dict[str, Any]:
+        if self.data is None:
+            blocked("worker start evidence unavailable")
+        return self.data
+
+    def save(self):
+        atomic_write(self.path, (json.dumps(self._evidence(), sort_keys=True) + "\n").encode())
+
+    def remaining(self) -> float:
+        return self._evidence()["deadline"] - time.monotonic()
+
+    def _wait(self, proc: subprocess.Popen, data: dict) -> int:
+        try:
+            return proc.wait(timeout=max(0, self.remaining()))
+        except subprocess.TimeoutExpired:
+            data.update(expiry="worker-timeout", cleanup_started_at=now().isoformat())
+            try:
+                self.save()
+            finally:
+                try:
+                    rc = stop(proc, data)
+                except MomoError:
+                    self.save()
+                    raise
+            return rc
+        except BaseException:
+            stop(proc, data)
+            raise
+
+
+class Deadline(PromptClock):
+    def __init__(self, run, attempt, directory: Path, guard, read, write):
+        self.run = run
+        self.attempt = attempt
+        self.path = directory / "worker-deadline.json"
+        self.done = directory / "worker-writer.done"
+        self.result = directory / "result.json"
+        self.guard = guard
+        self.read = read
+        self.write = write
+        self.native = False
+        self.data: dict[str, Any] | None = None
+        # A previous observation cannot authorize a different manual submission after expiry.
+        self._observed: str | None = None
+        with guard():
+            doc = read(run)
+            try:
+                starts = doc.get("worker_starts", {})
+                if attempt not in starts and not os.path.lexists(self.path):
+                    for name in (
+                        "native-worker",
+                        "worker-completion.json",
+                        "worker-started",
+                        "worker.log",
+                        "worker-output.fifo",
+                        self.done.name,
+                    ):
+                        if os.path.lexists(directory / name):
+                            blocked("worker start evidence unavailable")
+                    return
+                pin = starts[attempt]
+                if (directory / "native-worker").exists() and not pin.get("native_launch"):
+                    blocked(f"inspect attempt {attempt}: native proof missing")
+                if not stat.S_ISREG(self.path.lstat().st_mode):
+                    blocked("worker start evidence invalid")
+                data = json.loads(self.path.read_text(encoding="utf-8"))
+                required = {
+                    "run",
+                    "attempt",
+                    "host",
+                    "boot",
+                    "start",
+                    "deadline",
+                    "seconds",
+                    "started_at",
+                    "writer_id",
+                }
+                if (
+                    not required.issubset(pin)
+                    or any(type(data[k]) is not type(v) or data[k] != v for k, v in pin.items())
+                    or data["run"] != run.run_id
+                    or data["attempt"] != attempt
+                    or not isinstance(data["writer_id"], str)
+                    or not data["writer_id"]
+                ):
+                    blocked("worker start evidence mismatch")
+                if not data["host"] or data["host"] != platform.node() or data["boot"] != boot():
+                    blocked("worker host or boot changed")
+                if (
+                    type(data["seconds"]) is not int
+                    or data["seconds"] <= 0
+                    or type(data["start"]) not in (int, float)
+                    or not 0 <= data["start"] <= time.monotonic()
+                    or data["deadline"] != data["start"] + data["seconds"]
+                    or datetime.fromisoformat(data["started_at"]).tzinfo is None
+                ):
+                    blocked("worker timing uncertain")
+                legacy = "writer_tick" in pin
+                if not legacy and not {"pgid", "launched_at", "argv_seconds", "deadline_at"}.issubset(pin):
+                    blocked("worker launch evidence incomplete")
+                self._check_writer(data, legacy=legacy)
+                self.data = data
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+                blocked("worker start evidence unreadable")
+
+    def _check_writer(self, data: dict, *, legacy=False) -> None:
+        if data.get("native_launch"):
+            self.verify_native(data)
+            return
+        # A synchronous acpx prompt has ended. Its idle queue can outlive the CLI.
+        if data.get("terminated_at") and data.get("exit") == 0:
+            if digest := data.get("terminal_sha256"):
+                reply = terminal_result(self.result)
+                if not reply or reply[0] != digest:
+                    blocked("worker terminal reply changed")
+                return
+            if data.get("end_turn") is True:
+                return
+        if alive(data["pgid"]) or writer_present(self.path.parent):
+            blocked("worker process group still live or unknown")
+        if data.get("writer_stopped_at") and data.get("expiry") == "worker-timeout":
+            return
+        if legacy and data.get("terminated_at"):
+            return  # Completed legacy receipt, with the original process group and FIFO both quiet.
+        # A writer can setsid() and redirect all streams. Absence of a process
+        # group does not prove completion after an interrupted or delegated turn.
+        token = data["writer_id"].encode()
+        if self.done.is_file() and not self.done.is_symlink() and self.done.stat().st_size == len(token):
+            if self.done.read_bytes() == token:
+                return
+        blocked("worker completion unconfirmed")
+
+    def verify_native(self, data):
+        def park(reason):
+            raise MomoError(
+                "controller-busy", f"inspect attempt {self.attempt}: {reason}", attempt=self.attempt
+            )
+
+        if data.get("store_uuid") != self.run.meta["store"]["store_uuid"]:
+            park("store identity changed")
+        if not data.get("released") and data.get("expiry"):
+            park("original deadline expired; inspect worker effects")
+        if not data.get("released"):
+            park("writer live or completion unconfirmed")
+        proof = self.path.with_name("worker-completion.json")
+        if proof.is_symlink() or not proof.is_file() or json.loads(proof.read_bytes()) != native_proof(data):
+            park("completion evidence missing or changed")
+        if data.get("expiry") or data.get("exit") != 0 or not data.get("terminal_sha256"):
+            park("inspect possible worker effects or expired deadline")
+        found = terminal_result(self.result)
+        if not found or found[0] != data["terminal_sha256"] or data["observed_sha256"] != found[0]:
+            park("result missing or changed")
+        packet = self.path.with_name("packet.json")
+        if packet.is_symlink() or hashlib.sha256(packet.read_bytes()).hexdigest() != data["packet_sha256"]:
+            park("packet changed")
+        if (
+            not self.path.with_name("pending.json").exists()
+            and artifact_fingerprint(self.path.parent) != data["artifacts_sha256"]
+        ):
+            park("declared artifact changed")
+        if data["finished"] > data["deadline"] or data["finished"] < data["start"]:
+            park("late completion")
+        if (
+            max(found[1].st_mtime, found[1].st_ctime)
+            >= datetime.fromisoformat(data["deadline_at"]).timestamp()
+        ):
+            park("late result write")
+
+    def observe_result(self, path: Path):
+        if not self.data or self.data.get("expiry"):
+            return
+        self._observed = None
+        reply = terminal_result(path)
+        if not reply:
+            return
+        digest, info = reply
+        if self.remaining() <= 0 and self.data.get("observed_sha256") != digest:
+            # Require consistent wall and monotonic clocks and reject backdated late writes.
+            started = datetime.fromisoformat(self.data["started_at"]).timestamp()
+            wall = time.time()
+            remaining = self.remaining()
+            end = started + self.data["seconds"]
+            if (
+                abs((wall + remaining) - end) >= 1
+                or info.st_mtime < started
+                or max(info.st_mtime, info.st_ctime) >= min(end, wall + remaining)
+            ):
+                return
+        self._observed = digest
+        if self.data.get("observed_sha256") != digest:
+            self.data.update(result_observed=True, observed_sha256=digest)
+            self.save()
+
+    def expired(self) -> bool:
+        return self.data is not None and (
+            bool(self.data.get("expiry")) or (self._observed is None and self.remaining() <= 0)
+        )
+
+    def failure(self):
+        with self.guard():
+            self._evidence().update(writer_stopped_at=now().isoformat(), expiry="worker-timeout")
+            self.save()
+        (self.path.parent / "worker-output.fifo").unlink(missing_ok=True)
+        return {"status": "failed", "summary": "worker-timeout"}
+
+    def _launch(
+        self, argv: list[str], cwd: str | Path, env: dict[str, str], seconds: int, output: socket.socket
+    ):
+        # EOF before authorization makes the child exit without executing the adapter.
+        gate = 'import os,sys\nif os.read(0,1)==b"1": os.execvp(sys.argv[1], sys.argv[1:])'
+        proc = None
+        authorized = False
+        try:
+            with self.guard():
+                doc = self.read(self.run)
+                if self.data and self.data.get("native_launch"):
+                    blocked(f"inspect attempt {self.attempt}: already launched")
+                if self.data is None:
+                    start = time.monotonic()
+                    utc = now()
+                    self.data = dict(
+                        run=self.run.run_id,
+                        attempt=self.attempt,
+                        prompt_id=(doc.get("prompt") or {}).get("prompt_id"),
+                        seconds=seconds,
+                        host=platform.node(),
+                        boot=boot(),
+                        start=start,
+                        deadline=start + seconds,
+                        started_at=utc.isoformat(),
+                        deadline_at=(utc + timedelta(seconds=seconds)).isoformat(),
+                    )
+                data = self.data
+                writer = uuid.uuid4().hex
+                data.update(writer_id=writer)
+                if self.native:
+                    if os.path.lexists(self.result):
+                        blocked(f"inspect attempt {self.attempt}: result predates dispatch")
+                    packet = self.path.with_name("packet.json")
+                    if doc.get("native", {}).get("phase") != "running" or doc["native"]["pid"] != os.getpid():
+                        blocked("native reservation no longer current")
+                    (self.path.parent / "native-worker").touch(exist_ok=False)
+                    data.update(
+                        native_launch=doc["native"]["launch_id"],
+                        packet_sha256=hashlib.sha256(packet.read_bytes()).hexdigest(),
+                        store_uuid=self.run.meta["store"]["store_uuid"],
+                    )
+
+                for key in (
+                    "terminated_at",
+                    "exit",
+                    "writer_tick",
+                    "writer_stopped_at",
+                    "result_observed",
+                    "observed_sha256",
+                    "end_turn",
+                    "terminal_sha256",
+                ):
+                    data.pop(key, None)
+                self.done.unlink(missing_ok=True)
+                argv_seconds = max(1, math.ceil(self.remaining()))
+                argv[argv.index("--timeout") + 1] = str(argv_seconds)
+                try:
+                    proc = subprocess.Popen(
+                        child_argv("worker_deadline", "wait_native", str(self.path.absolute()), *argv)
+                        if self.native
+                        else [sys.executable, "-c", gate, *argv],
+                        cwd=cwd,
+                        env=env
+                        if self.native
+                        else {
+                            **env,
+                            "MOMOTRON_WRITER_ID": writer,
+                            "MOMOTRON_WRITER_DONE": str(self.done.absolute()),
+                        },
+                        stdin=subprocess.PIPE,
+                        stdout=output.fileno(),
+                        stderr=subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    blocked("worker launch failed")
+                if proc.stdin is None:
+                    blocked("worker authorization channel unavailable")
+                try:
+                    data.update(pgid=proc.pid, launched_at=now().isoformat(), argv_seconds=argv_seconds)
+                    doc.setdefault("worker_starts", {})[self.attempt] = data.copy()
+                    self.write(self.run, doc)
+                    (self.path.parent / "worker-started").touch()
+                    self.save()
+                    if self.remaining() > 0:
+                        proc.stdin.write(b"1")
+                        authorized = True
+                finally:
+                    proc.stdin.close()
+        except BaseException:
+            if proc is not None:
+                stop(proc, self._evidence())
+            raise
+        return proc, authorized
+
+    def run_prompt(self, argv: list[str], cwd: str | Path, env: dict[str, str], seconds: int) -> int:
+        with prompt_output() as (output, tail):
+            proc, authorized = self._launch(argv, cwd, env, seconds, output)
+            data = self._evidence()
+            if self.native:
+                proc.wait(timeout=max(0, self.remaining()) + 2 * GRACE + 1)
+                self.data = json.loads(self.path.read_bytes())
+                if any(self.data.get(k) != val for k, val in data.items()):
+                    blocked(f"inspect attempt {self.attempt}: launch pin changed")
+                self._check_writer(self.data)
+                return self.data["exit"]
+            rc = self._wait(proc, data)
+            data.update(exit=rc, terminated_at=now().isoformat())
+            if not authorized or self.remaining() <= 0:
+                data["expiry"] = "worker-timeout"
+        if authorized and rc == 0:
+            if reply := terminal_result(self.result):
+                data["terminal_sha256"] = reply[0]
+            elif ended_turn(tail):
+                data["end_turn"] = True
+        if data.get("expiry") and not alive(proc.pid):
+            data["writer_stopped_at"] = now().isoformat()
+        self.save()
+        self._check_writer(data)
+        return rc
+
+
+def artifact_fingerprint(directory: Path) -> str:
+    """Hash the declared file set without putting paths or worker output in receipts."""
+    packet = json.loads((directory / "packet.json").read_bytes())
+    reply = json.loads((directory / "result.json").read_bytes())
+    root = Path(packet["workspace"]).resolve(strict=True)
+    names = (
+        (reply.get("outputs") or {}).get("artifacts", []) if isinstance(reply.get("outputs"), dict) else []
+    )
+    digest = hashlib.sha256()
+    if isinstance(names, list):
+        for name in names:
+            if not isinstance(name, str):
+                continue
+            path = (root / name).resolve()
+            if not path.is_relative_to(root) or not path.is_file():
+                digest.update(b"missing")
+                continue
+            with path.open("rb") as stream:
+                digest.update(hashlib.file_digest(stream, "sha256").digest())
+    return digest.hexdigest()
+
+
+def native_proof(data):
+    # Only portable evidence. No argv, environment, checkout path or prompt output.
+    return {
+        key: data[key]
+        for key in (
+            "run",
+            "store_uuid",
+            "attempt",
+            "native_launch",
+            "packet_sha256",
+            "host",
+            "boot",
+            "writer_id",
+            "pgid",
+            "adapter_pid",
+            "artifacts_sha256",
+            "finished",
+            "deadline",
+            "started_at",
+            "terminated_at",
+            "terminal_sha256",
+            "exit",
+            "released",
+        )
+    }
+
+
+def wait_native(filename, *argv):
+    """Own only the synchronous adapter and its deadline, even after dispatcher death."""
+    if os.read(0, 1) != b"1":
+        return
+    path = Path(filename)
+    data = json.loads(path.read_bytes())
+    if (
+        data["attempt"] != path.parent.name
+        or data["run"] != path.parents[2].name
+        or data["pgid"] != os.getpid()
+        or data["host"] != platform.node()
+        or data["boot"] != boot()
+    ):
+        return
+    deadline = PromptClock(path, data)
+    if deadline.remaining() <= 0:
+        return
+    with prompt_output() as (output, _):
+        proc = subprocess.Popen(
+            argv, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL, start_new_session=True
+        )
+        data["adapter_pid"] = proc.pid
+        rc = deadline._wait(proc, data)
+        data.update(exit=rc, terminated_at=now().isoformat(), finished=time.monotonic())
+        if deadline.remaining() <= 0:
+            data["expiry"] = "worker-timeout"
+    reply = terminal_result(path.with_name("result.json"))
+    if rc == 0 and reply and not data.get("expiry"):
+        data.update(
+            terminal_sha256=reply[0],
+            observed_sha256=reply[0],
+            result_observed=True,
+            released=True,
+            artifacts_sha256=artifact_fingerprint(path.parent),
+        )
+        atomic_write(
+            path.with_name("worker-completion.json"), json.dumps(native_proof(data), sort_keys=True).encode()
+        )
+    deadline.save()

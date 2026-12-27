@@ -86,7 +86,7 @@ def test_real_acpx_controller_session_executes_a_tiny_plan(pim_binding, tmp_path
         env = _env(tmp_path, Path(pim_binding.__file__).resolve().parents[1])
         env["PATH"] = os.environ["PATH"]
         p = subprocess.run(
-            [sys.executable, str(ENTRY), "graph", "execute", str(pd.path), "--run", run.run_id,
+            [sys.executable, str(ENTRY), "graph", "execute", str(pd.path), "--controller", "agent", "--run", run.run_id,
              "--workspace", str(ws), "--model", MODEL, "--timeout", str(TIMEOUT), "--wait"],
             capture_output=True, text=True, env=env, timeout=TIMEOUT * 4,
         )  # fmt: skip

@@ -1,0 +1,54 @@
+{
+ "artifacts": {
+  "skills/momotron/scripts/momotron_lib/graph_execute.py": "1a8a275b36d12bcad7aefd9fce3d66fde1079d4829422652d95a87b4043e8507",
+  "skills/momotron/scripts/momotron_lib/graph_tools.py": "e0844cbc81a1733f00aa7213c84c672c6c75e304526fd9d77c9191c557f30dd5",
+  "skills/momotron/scripts/momotron_lib/native_controller.py": "60ba2d2579f153557d0963be128ba61844bcc3716c91b751898c6b1a8027079e",
+  "skills/momotron/scripts/momotron_lib/worker_deadline.py": "08bf350d0adad9cf1a9bc43505786a6f12c99647431568b90d6a02aa3a1d1949",
+  "tests/test_native_recovery.py": "274464bc20a88f22884d61f5c37b27a2caba825b48b82e5e224bbba2b8c481fb"
+ },
+ "attempt": "4f5b15868940dbe419a79878a7904b8d5a9071535cf15f6da9d0ae6779293079",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/graph_tools.py",
+    "skills/momotron/scripts/momotron_lib/native_controller.py",
+    "skills/momotron/scripts/momotron_lib/worker_deadline.py",
+    "tests/test_native_recovery.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "0b3c8ea0fd8ae0e4141d02a7d696a4f6a0eaa035f3e56ae4fd412cafbeff9fe0",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "aa0c07ff64ae1bb0774a62f8081f7554949555de6d6d8dc37150eff240dea443",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/graph_tools.py",
+    "skills/momotron/scripts/momotron_lib/native_controller.py",
+    "skills/momotron/scripts/momotron_lib/worker_deadline.py",
+    "tests/test_native_recovery.py"
+   ],
+   "summary": "Implemented independent native worker completion and same-store recovery. Recovery checks pinned writer, packet, store, deadline, reply and artifact evidence, reconciles pending submissions under attempt and lease guards, and parks uncertain writer or tool effects for inspection. Verified dispatcher death, saved results, before/after submission crashes, replay, timeout, evidence drift and offline publication. The four required suites passed (114 tests) using disk TMPDIR and Git discovery bounded at test-artifacts. Changed Python formatted and linted."
+  },
+  "status": "succeeded",
+  "summary": "Implemented independent native worker completion and same-store recovery. Recovery checks pinned writer, packet, store, deadline, reply and artifact evidence, reconciles pending submissions under attempt and lease guards, and parks uncertain writer or tool effects for inspection. Verified dispatcher death, saved results, before/after submission crashes, replay, timeout, evidence drift and offline publication. The four required suites passed (114 tests) using disk TMPDIR and Git discovery bounded at test-artifacts. Changed Python formatted and linted."
+ }
+}

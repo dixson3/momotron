@@ -222,6 +222,8 @@ def test_installed_momorun_helpers(installed, tmp_path):
         "pi",
         "--model",
         sol.replace(" ", "/"),
+        "--controller",
+        "agent",
         "--timeout",
         "3600",
         "--controller-timeout",
@@ -431,6 +433,7 @@ def test_built_wheel_runs_controller(tmp_path, pim_binding):
     report = json.loads(proc.stdout)
     assert Path(report["skill_root"]).is_relative_to(home)
     assert any(check["name"] == "edn: run" and check["ok"] for check in report["checks"])
+    assert any(check["name"] == "edn: native controller" and check["ok"] for check in report["checks"])
 
 
 @pytest.mark.req("REQ-MOMO-012")

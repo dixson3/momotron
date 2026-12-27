@@ -27,3 +27,14 @@ def entry_argv(python: str | None = None) -> list[str]:
     if root == Path(__file__).resolve().parent / "_skill":
         return [interpreter, "-m", "momotron_lib"]
     return [interpreter, str(root / "scripts" / "momotron.py")]
+
+
+def child_argv(module: str, function: str, *args: str) -> list[str]:
+    """Resolve the same interpreter and import root as this installation's public entry."""
+    entry = entry_argv()
+    root = Path(__file__).resolve().parent.parent if entry[1] == "-m" else Path(entry[1]).parent
+    bootstrap = (
+        "import sys; sys.path.insert(0, sys.argv[1]); "
+        f"from momotron_lib.{module} import {function}; {function}(*sys.argv[2:])"
+    )
+    return [entry[0], "-c", bootstrap, str(root), *args]

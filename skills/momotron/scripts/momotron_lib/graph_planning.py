@@ -104,6 +104,8 @@ def _latest_accepted(rows: list[dict], element: str) -> tuple[dict, dict]:
 class Planner:
     """The foreground planning loop of one graph run (store handle from ``open_store``)."""
 
+    sync_workspace: Path
+
     def __init__(self, run: G.Run, pim: Any, store: Any):
         self.run, self.pim, self.store = run, pim, store
         self.research_workspace = run.plan.path.parents[2]

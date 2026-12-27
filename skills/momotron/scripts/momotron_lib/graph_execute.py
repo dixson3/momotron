@@ -58,7 +58,7 @@ import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from . import entry_argv
 from . import graph_layout as G
@@ -453,6 +453,15 @@ class Driver:
         else:
             step = d.resolve(pr, row)
         if step.kind == "tool":
+            if (
+                attempt is not None
+                and getattr(self, "controller", None)
+                and self.controller.native_id
+                and (self.pl.run.path / "attempts" / attempt / "native-effect").exists()
+            ):
+                raise MomoError(
+                    "controller-busy", f"inspect attempt {attempt}: tool effects unconfirmed", attempt=attempt
+                )
             if attempt is None:
                 attempt = str(d.claim(pr, step.occurrence)["attempt"])
                 _crash("after-claim", step.element, self.owner)
@@ -460,8 +469,24 @@ class Driver:
                 if step.element == "okf-sync#sync/finish":
                     fence.enter_context(self.controller._keepalive())
                     fence.enter_context(self.controller._lease_guard())
+                if (
+                    getattr(self, "controller", None)
+                    and self.controller.native_id
+                    and step.element != "okf-sync#sync/finish"
+                ):
+                    directory = self.pl.run.path / "attempts" / attempt
+                    directory.mkdir(exist_ok=True, parents=True)
+                    with self.controller._lease_guard():
+                        (directory / "native-effect").touch(exist_ok=False)
                 dispatch = d.execute
                 oc = dispatch(step, attempt)
+                if (
+                    getattr(self, "controller", None)
+                    and self.controller.native_id
+                    and step.element != "okf-sync#sync/finish"
+                ):
+                    fence.enter_context(self.controller._lease_guard())
+                _crash("after-effect", step.element, self.owner)
                 submit(
                     self.pl,
                     pr,
@@ -480,21 +505,33 @@ class Driver:
             _crash("after-claim", step.element, self.owner)
         if pr.pid == Q.PID:
             raise Deferred(Q.pause(ad, step, attempt, self.owner))
-        packet = ad.agent_packet(step, attempt)
-        packet.update(
-            pid=pr.pid,
-            namespace=pr.namespace,
-            actor=agent_actor,
-            workspace=str(self.workspace),
-            upstream={
-                P._local(o["element"]): P._accepted_outputs(o)
-                for o in ad.show(pr)["occurrences"]
-                if o.get("kind") == "task" and P._accepted_outputs(o) is not None
-            },
-            plan_notes=self.pl.revision_notes(),  # nonblocking findings kept at plan acceptance
-            **(extra or {}),
-        )
-        T._write_json(ad.attempt_dir(attempt) / "packet.json", packet)
+        packet_path = ad.attempt_dir(attempt) / "packet.json"
+        if packet_path.with_name("native-worker").exists() or (
+            _controller_doc(self.pl.run).get("worker_starts", {}).get(attempt) or {}
+        ).get("native_launch"):
+            if not packet_path.is_file():
+                raise MomoError(
+                    "controller-busy", f"inspect attempt {attempt}: missing packet", attempt=attempt
+                )
+            packet = rewrites.live_packet(self.pl.run.path, packet_path)
+            if packet is None:
+                raise MomoError("result-conflict", "missing native worker packet")
+        else:
+            packet = ad.agent_packet(step, attempt)
+            packet.update(
+                pid=pr.pid,
+                namespace=pr.namespace,
+                actor=agent_actor,
+                workspace=str(self.workspace),
+                upstream={
+                    P._local(o["element"]): P._accepted_outputs(o)
+                    for o in ad.show(pr)["occurrences"]
+                    if o.get("kind") == "task" and P._accepted_outputs(o) is not None
+                },
+                plan_notes=self.pl.revision_notes(),  # nonblocking findings kept at plan acceptance
+                **(extra or {}),
+            )
+            T._write_json(packet_path, packet)
         if self.agent is None:  # the controller agent dispatches it (`graph dispatch`)
             raise Deferred(
                 {
@@ -627,6 +664,12 @@ def _outcome(
 
 @PB.read_scope()
 def submit_worker_reply(pl, attempt, reply):
+    with launch_guard(pl.run):
+        reject_native(_controller_doc(pl.run))
+        return _submit_worker_reply(pl, attempt, reply)
+
+
+def _submit_worker_reply(pl, attempt, reply):
     """Fence manual submissions with the same attempt lock as dispatch."""
     attempt = _require_attempt(attempt)
     directory = pl.run.path / "attempts" / attempt
@@ -637,6 +680,10 @@ def submit_worker_reply(pl, attempt, reply):
             stack.enter_context(_exclusive_lock(directory, blocking=False))
         except BlockingIOError as exc:
             raise MomoError("controller-busy", "attempt is being dispatched") from exc
+        if (_controller_doc(pl.run).get("worker_starts", {}).get(attempt) or {}).get("native_launch") or (
+            directory / "native-worker"
+        ).exists():
+            _verify_native_reply(pl, attempt, reply)
         if not rewrites.live_json(pl.run.path, directory / "pending.json"):
             deadline = Deadline(
                 pl.run,
@@ -652,6 +699,17 @@ def submit_worker_reply(pl, attempt, reply):
             if deadline.expired():
                 reply = deadline.failure()
         return accept_reply(pl, attempt, reply)
+
+
+def _verify_native_reply(pl, attempt, reply):
+    directory = pl.run.path / "attempts" / attempt
+    timing = Deadline(
+        pl.run, attempt, directory, lambda: _controller_lock(pl.run), _controller_doc, _write_controller_doc
+    )
+    if not timing.data or rewrites.live_json(pl.run.path, directory / "result.json") != reply:
+        raise MomoError(
+            "result-conflict", f"inspect attempt {attempt}: conflicting worker reply", attempt=attempt
+        )
 
 
 def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | None = None) -> dict:
@@ -763,14 +821,44 @@ def submit(
         # the order in which results were accepted in this run (publish needs "the last attempt
         # that declared a path"; timestamps have one-second resolution and ids are hashes)
         pending["accepted_seq"] = sum(1 for _ in (pl.run.path / "attempts").glob("*/pending.json")) + 1
+        pin = _controller_doc(pl.run).get("worker_starts", {}).get(attempt, {})
+        if pin.get("native_launch"):
+            pending["native_writer"] = pin["writer_id"]
+            T._write_json(
+                adir / "native-submission.json", {"sha256": hashlib.sha256(T.canonical(pending)).hexdigest()}
+            )
         T._write_json(adir / "pending.json", pending)
     _crash("before-submit", element, owner)
     return _send(pl, pending, owner=owner, workspace=workspace)
 
 
+def verify_submission(pl, pending):
+    attempt = _require_attempt(pending["attempt"])
+    adir = pl.run.path / "attempts" / attempt
+    if (
+        not pending.get("native_writer")
+        and not (adir / "native-worker").exists()
+        and not (adir / "native-submission.json").exists()
+    ):
+        return
+    pin = _controller_doc(pl.run).get("worker_starts", {}).get(attempt, {})
+    proof = _read(adir / "native-submission.json") or {}
+    if (
+        not pin.get("native_launch")
+        or pending.get("native_writer") != pin["writer_id"]
+        or proof.get("sha256") != hashlib.sha256(T.canonical(pending)).hexdigest()
+    ):
+        raise MomoError("result-conflict", f"inspect attempt {attempt}: submission changed", attempt=attempt)
+    oc = T.Outcome(pending["kind"], pending["outputs"], pending["result"], pending["reason"])
+    if oc.digest != pending["result_sha256"]:
+        raise MomoError("result-conflict", f"inspect attempt {attempt}: digest changed", attempt=attempt)
+
+
 def _send(
     pl: P.Planner, pending: dict, *, workspace=None, owner: str | None = None, persist_ack: bool = True
 ) -> dict:
+    if persist_ack:
+        verify_submission(pl, pending)
     current = R.verify_pending(pl, pending, workspace) if R.protected_pending(pl, pending) else None
     if current:
         from . import okf_finish as F
@@ -886,6 +974,7 @@ class Controller:
         self.ttl = ttl
         self.token: int | None = None
         self.lease_pid = lease_pid or os.getpid()
+        self.native_id = None
         self.paused: dict[str, str] = {}
         self.log: list[dict] = []
 
@@ -900,6 +989,16 @@ class Controller:
         new holder gets a higher fencing token; a fenced controller stops mutating."""
         with _controller_lock(self.run):
             cur = _controller_doc(self.run)
+            if self.native_id is None:
+                reject_native(cur)
+            elif self.token is None and (
+                cur["native"]["phase"] != "starting"
+                or cur["native"]["deadline"] <= time.time()
+                or cur["native"]["pid"] != os.getpid()
+            ):
+                raise MomoError("controller-fenced", "invalid startup reservation")
+            elif cur.get("native", {}).get("launch_id") != self.native_id:
+                raise MomoError("controller-fenced", "reservation replaced")
             lease: dict = cur.get("lease") or {}
             now = time.time()
             if self.token is not None:
@@ -947,6 +1046,7 @@ class Controller:
         lease = cur.get("lease") or {}
         return (
             self.token is not None
+            and (self.native_id is None or cur.get("native", {}).get("launch_id") == self.native_id)
             and cur.get("token") == lease.get("token") == self.token
             and lease.get("owner") == self.owner
             and lease.get("pid") == self.lease_pid
@@ -994,6 +1094,10 @@ class Controller:
         with _controller_lock(self.run):
             self._require_lease(_controller_doc(self.run), time.time())
             yield
+
+    def finish_step(self, phase):
+        if self.native_id is None:
+            self.release(phase)
 
     def release(self, phase: str) -> None:
         with _controller_lock(self.run):
@@ -1118,12 +1222,84 @@ class Controller:
 
     # -- the loop --------------------------------------------------------------------------
 
+    def recover_native(self, sessions):
+        """Inspect all interrupted writers before allowing new work on this store."""
+        doc = _controller_doc(self.run)
+        attempts = self.run.path / "attempts"
+        starts = doc.get("worker_starts", {})
+        known = {a for a, pin in starts.items() if pin.get("native_launch")}
+        known.update(path.parent.name for path in attempts.glob("*/native-worker"))
+        saved = []
+        for marker in attempts.glob("*/native-effect"):
+            if not marker.with_name("pending.json").is_file():
+                raise MomoError(
+                    "controller-busy",
+                    f"inspect attempt {marker.parent.name}: tool outcome unknown",
+                    attempt=marker.parent.name,
+                )
+        for attempt in sorted(known):
+            directory = attempts / _require_attempt(attempt)
+            if (directory / "ack.json").is_file():
+                continue
+            try:
+                with _exclusive_lock(directory, blocking=False):
+                    timing = Deadline(
+                        self.run,
+                        attempt,
+                        directory,
+                        self._lease_guard,
+                        _controller_doc,
+                        _write_controller_doc,
+                    )
+                    if not timing.data or not timing.data.get("native_launch"):
+                        raise MomoError("controller-busy", "native launch proof missing")
+                    pending = rewrites.live_json(self.run.path, directory / "pending.json")
+                    packet = rewrites.live_packet(self.run.path, directory / "packet.json")
+                    if packet is None:
+                        raise MomoError("result-conflict", "missing recovery packet")
+                    if pending is not None:
+                        if pending.get("attempt") != attempt:
+                            raise MomoError("result-conflict", "pending identity changed")
+                        verify_submission(self.pl, pending)
+                    else:
+                        pr = T.ProcRun(packet["pid"], packet["process_run"], packet["namespace"])
+                        disp = self.pl._disp(packet.get("actor") or WORKER)
+                        disp.require_current(pr, packet["occurrence"], attempt)
+                        saved.append(attempt)
+            except (MomoError, OSError, ValueError, KeyError) as exc:
+                raise MomoError(
+                    "controller-busy", f"inspect attempt {attempt}: {exc}", attempt=attempt
+                ) from exc
+        self.settle()
+        for attempt in saved:
+            self.worker = AcpxWorker(sessions)
+            try:
+                self.dispatch(attempt, self.native_id)
+            finally:
+                self.worker = None
+
     @PB.read_scope()
     def settle(self) -> list[dict]:
         """Replay pending submissions and record refusals that PIM identifies by contract code."""
         out = []
         for pf in sorted((self.run.path / "attempts").glob("*/pending.json")):
-            with self._lease_guard():
+            with contextlib.ExitStack() as fence:
+                if (pf.parent / "native-worker").exists() and not (pf.parent / "ack.json").exists():
+                    try:
+                        fence.enter_context(_exclusive_lock(pf.parent, blocking=False))
+                    except BlockingIOError as exc:
+                        raise MomoError(
+                            "controller-busy", f"inspect attempt {pf.parent.name}: dispatch active"
+                        ) from exc
+                    Deadline(
+                        self.run,
+                        pf.parent.name,
+                        pf.parent,
+                        self._lease_guard,
+                        _controller_doc,
+                        _write_controller_doc,
+                    )
+                fence.enter_context(self._lease_guard())
                 ack = pf.parent / "ack.json"
                 if ack.is_file() and Q.PID not in getattr(self.pl, "manifest", {}).get("processes", {}):
                     continue
@@ -1205,14 +1381,14 @@ class Controller:
                 except Deferred as pause:
                     if pause.decision.get("action") != "okf-context":
                         raise
-                    self.release("in-progress")
+                    self.finish_step("in-progress")
                     return {"result": "in-progress", "foreground": pause.decision, "settled": settled}
 
                 self.log.append(act)
                 if act["kind"] != "progress":
                     break
             out = self.summary(settled)
-            self.release(out["result"])
+            self.finish_step(out["result"])
             return out
         except BaseException:
             with contextlib.suppress(Exception):
@@ -1252,14 +1428,14 @@ class Controller:
         settled = self.settle()
         blocked = self.prepare()
         if blocked:
-            self.release("blocked-human")
+            self.finish_step("blocked-human")
             return {**blocked, "settled": settled, **secrets.report(self.run.path)}
         for _ in range(max_steps):
             try:
                 act = self.step()
             except Deferred as d:
                 if d.decision.get("action") == "okf-context":
-                    self.release("in-progress")
+                    self.finish_step("in-progress")
                     return {"result": "in-progress", "foreground": d.decision, "settled": settled}
                 self.beat("decided", **{k: v for k, v in d.decision.items() if k != "packet"})
                 return {
@@ -1273,7 +1449,7 @@ class Controller:
                 break
         out = self.summary(settled)
         if out["result"] in ("completed", "blocked-human"):
-            self.release(out["result"])
+            self.finish_step(out["result"])
         else:
             self.beat("idle")
         return out
@@ -1309,6 +1485,12 @@ class Controller:
         self.beat("dispatch", attempt=attempt, owner=packet.get("owner"))
         pending = rewrites.live_json(self.run.path, adir / "pending.json")
         if pending is not None:
+            if pending.get("attempt") != attempt:
+                raise MomoError(
+                    "result-conflict", f"inspect attempt {attempt}: pending identity changed", attempt=attempt
+                )
+            if (adir / "native-worker").exists():
+                Deadline(self.run, attempt, adir, self._lease_guard, _controller_doc, _write_controller_doc)
             with self._lease_guard():
                 return {"result": "ok", "settled": True, **_send(self.pl, pending, owner=packet.get("owner"))}
         deadline = None
@@ -1316,14 +1498,34 @@ class Controller:
             deadline = Deadline(
                 self.run, attempt, adir, self._lease_guard, _controller_doc, _write_controller_doc
             )
+            deadline.native = self.native_id is not None
             self.worker.deadline = deadline
             if deadline.data:
                 self.worker.timeout = max(0, math.ceil(deadline.remaining()))
         reply = rewrites.live_json(self.run.path, adir / "result.json")
+        if deadline and deadline.native and deadline.data and not deadline.data.get("native_launch"):
+            raise MomoError(
+                "controller-busy",
+                f"inspect attempt {attempt}: legacy launch lacks native proof",
+                attempt=attempt,
+            )
         if deadline and reply is not None:
             deadline.observe_result(adir / "result.json")
+        if (
+            deadline
+            and deadline.data
+            and deadline.data.get("native_launch")
+            and (reply is None or deadline.expired())
+        ):
+            raise MomoError(
+                "controller-busy", f"inspect attempt {attempt}: reply missing or late", attempt=attempt
+            )
         if deadline and deadline.expired():
             reply = deadline.failure()
+        if deadline and deadline.native and not deadline.data and reply is not None:
+            raise MomoError(
+                "controller-busy", f"inspect attempt {attempt}: unproven saved result", attempt=attempt
+            )
         if reply is None:
             alias = packet.get("owner")
             if not isinstance(alias, str):
@@ -1331,7 +1533,15 @@ class Controller:
             st = self.state()
             self._require_ready(alias, st)
             reply = self._worker_reply(packet)
+            if self.native_id:
+                _crash("after-result", packet["element"], alias)
         with self._lease_guard():
+            if deadline and deadline.data and deadline.data.get("native_launch"):
+                if reply != rewrites.live_json(self.run.path, adir / "result.json"):
+                    raise MomoError(
+                        "controller-busy", f"inspect attempt {attempt}: conflicting reply", attempt=attempt
+                    )
+                deadline.verify_native(deadline.data)
             if (
                 deadline
                 and deadline.data
@@ -1533,8 +1743,8 @@ class Controller:
                 k: o["props"].get(k) for k in ("title", "description", "acceptance") if o["props"].get(k)
             }
             driver = Driver(self.pl, self.workspace, self.worker, alias, deliver=self._deliver)
+            driver.controller = self
             if pid == "okf-sync":
-                driver.controller = self
                 driver.raw_workspace = self.raw_workspace
                 mount = self.pol.exec_mount()
                 driver.sync_context = dict(
@@ -1582,7 +1792,9 @@ class Controller:
                 continue
             pr = T.ProcRun(s["process"], inv["run"], self.pl._ns(s["process"]))
             self.beat("hook", owner=alias, hook=s["hook"], run=pr.run)
-            Driver(self.pl, self.workspace, self.worker, alias, deliver=self._deliver).drive(
+            driver = Driver(self.pl, self.workspace, self.worker, alias, deliver=self._deliver)
+            driver.controller = self
+            driver.drive(
                 pr,
                 params=lambda show, s=s: self.pol.hook_params(s, show),
                 extra={"owner": alias, "hook": s["hook"], "params": {"run": s["params"], "task": {}}},
@@ -1680,6 +1892,34 @@ def _write_controller_doc(run: G.Run, doc: dict) -> None:
     L.atomic_write(run.path / CONTROLLER_FILE, (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode())
 
 
+@contextlib.contextmanager
+def launch_guard(run):
+    directory = run.path / "controller"
+    directory.mkdir(exist_ok=True)
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(_exclusive_lock(directory, blocking=False))
+        except BlockingIOError as exc:
+            raise MomoError("controller-busy", "launch or publish in progress") from exc
+        yield
+
+
+def reject_native(doc):
+    launch = doc.get("native") or {}
+    if (
+        launch.get("phase") == "starting"
+        and launch["deadline"] > time.time()
+        and (not launch.get("pid") or launch["host"] != platform.node() or _alive(launch["pid"]))
+    ):
+        raise MomoError("controller-busy", "native controller starting")
+    if (
+        launch.get("phase") == "running"
+        and (launch["host"] != platform.node() or _alive(launch["pid"]))
+        and (doc.get("lease") or {}).get("expires", 0) > time.time()
+    ):
+        raise MomoError("controller-busy", "native controller running")
+
+
 def active_prompt(run: G.Run) -> dict | None:
     """The controller prompt that is still running (its acpx process is alive), if any."""
     with _controller_lock(run):
@@ -1737,6 +1977,16 @@ def _launch_timeout(run, doc):
 
 def _dispatch_timeout(run, launch_prompt_id, requested):
     doc = _controller_doc(run)
+    native = doc.get("native") or {}
+    if (
+        launch_prompt_id
+        and launch_prompt_id == native.get("launch_id")
+        and native.get("phase") == "running"
+        and native["pid"] == os.getpid()
+        and native["run_id"] == run.run_id
+        and native["store_uuid"] == run.meta["store"]["store_uuid"]
+    ):
+        return native["worker_timeout"]
     pinned = _launch_timeout(run, doc)
     if launch_prompt_id is not None and (pinned is None or launch_prompt_id != doc["prompt"]["prompt_id"]):
         raise MomoError("usage", "stale controller launch")
@@ -1752,15 +2002,22 @@ def seconds(value):
 
 
 def budget_args(p):
+    p.add_argument(
+        "--controller",
+        choices=("native", "agent"),
+        help="first launch defaults to native (local loop, worker only). Agent prompts both sessions. Later launches reuse the pinned mode",
+    )
     p.add_argument("--timeout", type=seconds, help="seconds per worker prompt")
     p.add_argument(
         "--controller-timeout",
         type=seconds,
-        default=1800,
-        help="seconds for this controller prompt (default 1800)",
+        default=None,
+        help="agent only: seconds per controller prompt (default 1800)",
     )
     p.add_argument(
-        "--wait-timeout", type=seconds, help="caller wait seconds only (default controller timeout plus 120)"
+        "--wait-timeout",
+        type=seconds,
+        help="caller only, leaves execution running (native waits indefinitely, agent adds 120 s to its turn by default)",
     )
 
 
@@ -1828,6 +2085,97 @@ def _controller_expired(log):
     return False
 
 
+def _invalid_controller() -> NoReturn:
+    raise MomoError("controller-pin", "invalid or inconsistent controller mode and protocol")
+
+
+def _receipt_mode(row):
+    if not isinstance(row, dict):
+        _invalid_controller()
+    if "mode" in row or "protocol" in row:
+        if (
+            row.get("mode") not in ("native", "agent")
+            or type(row.get("protocol")) is not int
+            or row["protocol"] != 1
+        ):
+            _invalid_controller()
+        return row["mode"]
+    # The first two-session transport predates the separate worker clock.
+    sessions = row.get("sessions")
+    if row.get("prompt_id") and isinstance(sessions, dict) and set(ROLES) <= sessions.keys():
+        return "agent"
+    _invalid_controller()
+
+
+def _prompt_history(run):
+    return sorted(path.parent.name for path in (run.path / "controller").glob("prompt-*/receipt.json"))
+
+
+def select_controller(run, doc, requested):
+    """Only a fresh execution may select a mode. Legacy prompts identify agent runs."""
+    pinned = _receipt_mode(doc) if "mode" in doc or "protocol" in doc else None
+    if doc.get("native") and (doc.get("prompt") or doc.get("prompts")):
+        _invalid_controller()
+    latest = doc.get("native") or doc.get("prompt")
+    if latest is not None:
+        previous = _receipt_mode(latest)
+        if not pinned and ("mode" in latest or "protocol" in latest):
+            _invalid_controller()
+        if pinned and pinned != previous:
+            _invalid_controller()
+        pinned = previous
+    elif pinned or doc.get("prompts"):
+        _invalid_controller()
+    history = _prompt_history(run)
+    if history:
+        if pinned == "native" or (doc.get("prompts") and doc["prompts"] != history):
+            _invalid_controller()
+        pinned = "agent"
+    current_id = None
+    if latest:
+        current_id = latest.get("launch_id") if pinned == "native" else latest.get("prompt_id")
+        if not current_id or (pinned == "agent" and (not history or history[-1] != current_id)):
+            _invalid_controller()
+    seen = False
+    for path in (run.path / "controller").glob("*/receipt.json"):
+        saved = _read(path)
+        if (
+            saved is None
+            or _receipt_mode(saved) != pinned
+            or path.parent.name != (saved.get("launch_id") or saved.get("prompt_id"))
+        ):
+            _invalid_controller()
+        if pinned == "native" and (
+            saved.get("run_id") != run.run_id
+            or saved.get("store_uuid") != run.meta["store"]["store_uuid"]
+            or type(saved.get("worker_timeout")) is not int
+            or not 0 < saved["worker_timeout"] <= 2147483527
+        ):
+            _invalid_controller()
+        if latest is not None and path.parent.name == current_id:
+            seen = True
+            if any(
+                latest.get(key) != saved.get(key)
+                for key in (
+                    "mode",
+                    "protocol",
+                    "worker_timeout",
+                    "worker_timeout_source",
+                    "launch_run_id",
+                    "run_id",
+                    "store_uuid",
+                )
+            ):
+                _invalid_controller()
+        elif not latest and ("mode" in saved or "protocol" in saved):
+            _invalid_controller()
+    if latest and not seen:
+        _invalid_controller()
+    if pinned and requested and pinned != requested:
+        raise MomoError("controller-conflict", f"run {run.run_id} uses --controller {pinned}")
+    return pinned or requested or "native"
+
+
 def launch_controller(
     pl: P.Planner,
     sessions: Sessions,
@@ -1835,14 +2183,23 @@ def launch_controller(
     *,
     timeout=None,
     wait: bool = False,
-    controller_timeout=1800,
+    controller_timeout=None,
     wait_timeout=None,
+    controller=None,
 ) -> dict:
-    """Prompt the run's controller session with a fresh controller packet. Returns a receipt at
-    once (session names and acpx ids, prompt id, pid, heartbeat file); ``wait`` also waits for
-    the controller's turn to end and reports the run's state. Never runs the decision loop."""
+    """Select the pinned execution protocol before starting either controller."""
     run = pl.run
-    with _controller_lock(run):
+    controller = select_controller(run, _controller_doc(run), controller)
+    if controller == "native":
+        from .native_controller import launch
+
+        if controller_timeout is not None or (wait_timeout is not None and not wait):
+            raise MomoError("usage", "native accepts only a caller timeout with wait")
+        return launch(pl, sessions, workspace, timeout, wait, wait_timeout)
+    controller_timeout = 1800 if controller_timeout is None else controller_timeout
+    with launch_guard(run), _controller_lock(run):
+        select_controller(run, _controller_doc(run), controller)
+        reject_native(_controller_doc(run))
         proc, receipt, pdir = _launch_prompt(
             pl, sessions, workspace, timeout, controller_timeout, wait_timeout, wait
         )
@@ -1904,6 +2261,11 @@ def _launch_prompt(
     """Launch and register one prompt while the caller holds the controller lock."""
     run = pl.run
     doc = _controller_doc(run)
+    lease = doc.get("lease") or {}
+    if lease.get("expires", 0) > time.time() and (
+        lease.get("host") != platform.node() or _alive(lease.get("pid"))
+    ):
+        raise MomoError("controller-busy", "live controller lease")
     busy = _active_prompt(doc)
     if busy:
         raise MomoError(
@@ -1912,6 +2274,8 @@ def _launch_prompt(
             **busy,
         )
     recs = {r: sessions.ensure(r) for r in ROLES}
+    if not doc.get("prompts"):
+        doc["prompts"] = _prompt_history(run)
     n = len(doc.get("prompts") or []) + 1
     prompt_id = f"prompt-{n:03d}"
     previous = _launch_timeout(run, doc)
@@ -1945,6 +2309,8 @@ def _launch_prompt(
     PB.discard_read_view()
     proc = sessions.launch(CONTROLLER, prompt, controller_timeout, pdir / "acpx.log", parent="execute")
     receipt = {
+        "mode": "agent",
+        "protocol": 1,
         **budgets,
         "prompt_id": prompt_id,
         "pid": proc.pid,
@@ -1966,6 +2332,8 @@ def _launch_prompt(
     }
     T._write_json(pdir / "receipt.json", receipt)
     doc.update(
+        mode="agent",
+        protocol=1,
         **budgets,
         prompt=receipt,
         prompts=[*(doc.get("prompts") or []), prompt_id],
@@ -2001,6 +2369,9 @@ def observe(pl: P.Planner, now: float | None = None, *, compact: bool = False) -
     lease = ctl.get("lease")
     prompt = ctl.get("prompt") or {}
     live = bool(prompt) and prompt.get("exit") is None and _alive(prompt.get("pid"))
+    native = ctl.get("native") or {}
+    if native.get("phase") in ("starting", "running"):
+        live = native.get("host") != platform.node() or _alive(native.get("pid"))
     if beat is None:
         health = "unknown" if not live else "healthy"
     elif lease is None and not live:
@@ -2028,6 +2399,7 @@ def observe(pl: P.Planner, now: float | None = None, *, compact: bool = False) -
         "interventions": ivs,
     }
     result.update(Q.notice(c))
+
     if compact:
         tasks = [o for o in st.values() if o["kind"] == "task"]
         return {
@@ -2050,6 +2422,8 @@ def observe(pl: P.Planner, now: float | None = None, *, compact: bool = False) -
             "owner": (lease or {}).get("owner"),
             "token": ctl.get("token"),
             "phase": ctl.get("phase"),
+            "launch": ctl.get("native"),
+            "reason": (ctl.get("native") or {}).get("reason"),
             "current": ctl.get("current"),
             "heartbeat_at": ctl.get("heartbeat_at"),
             "age_seconds": None if beat is None else round(now - beat, 1),

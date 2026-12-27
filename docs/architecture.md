@@ -45,11 +45,13 @@ Planning hands out attempt-specific review packets. Reviewer and red-team roles 
 
 Review guidance distinguishes `BLOCKING`, `NONBLOCKING` and `DEFERRED` findings. A blocking finding identifies the consequence, evidence and minimum fix.
 
-## ADR-007 · Keep controller and worker sessions subordinate to a run
+## ADR-007 · Pin the controller protocol and scope sessions to a run
 
 Requirements: REQ-MOMO-008, REQ-MOMO-017
 
-A run records separate acpx controller and worker sessions. The controller requests bounded decisions and prompts the worker through Momotron. Workers receive an attempt packet and submit a result. Session restart resumes against stored claims and accepted results. The foreground observer reads state and relays operator decisions.
+First execution pins mode and protocol version 1 in controller state and a launch receipt. Fresh runs default to native. The detached Python controller requests each bounded decision from the graph and uses the worker session only for a dispatch. Agent mode assigns the same decisions to a named controller session through a pinned prompt packet. A historical two-session prompt identifies agent mode even if it predates explicit budgets. Inconsistent pins and mode changes stop before launch. Momorun explicitly selects agent mode and reuses the saved Sol model for both sessions.
+
+Both modes share attempt identity, guarded closes, persisted result digests and operator requests. The native waiter records synchronous worker completion independently of the controller. A caller can detach or stop waiting without cancelling either process. The observer reads durable state and relays decisions. An operator explicitly relaunches a stopped run on its original store after resolving a wait or checking recovery evidence.
 
 ## ADR-008 · Fence the controller and expose observation separately
 

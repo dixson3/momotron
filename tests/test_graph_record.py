@@ -172,8 +172,9 @@ def test_provenance_verifies_a_rewritten_research_artifact(setup, workspace):
 
 
 @BACKENDS
+@pytest.mark.parametrize("mode", ["native", "agent"])
 def test_publish_paths_from_copied_skill_and_acpx_logs(
-    pim_binding, tmp_path, fake_acpx, monkeypatch, backend
+    pim_binding, tmp_path, fake_acpx, monkeypatch, backend, mode
 ):
     import test_graph_execute as execute_tests
     from conftest import SKILL
@@ -206,14 +207,22 @@ def test_publish_paths_from_copied_skill_and_acpx_logs(
             pl,
             fake_acpx,
             "execute",
+            "--controller",
+            mode,
             "--wait",
             "--workspace",
             workspace,
             env={"FAKE_GRAPH_ECHO_PATHS": "1", "MOMOTRON_PYTHON": str(python)},
         )
         assert code == 0 and result["result"] == "completed", result
-        acpx_log = next(run.path.glob("controller/*/acpx.log"))
-        assert str(project) in acpx_log.read_text()
+        if mode == "agent":
+            acpx_log = next(run.path.glob("controller/*/acpx.log"))
+            assert str(project) in acpx_log.read_text()
+        else:
+            assert result["receipt"]["mode"] == "native" and list(
+                run.path.glob("attempts/*/worker-completion.json")
+            )
+            assert not (run.path / "sessions/controller.json").exists()
         worker_log = next(f for f in run.path.glob("attempts/*/worker.log") if f.is_file())
         samples = [str(home), str(skill), str(workspace), str(python)]
         if platform.system() == "Darwin":

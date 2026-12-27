@@ -1,0 +1,16 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/engine.py",
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_record.py",
+   "skills/momotron/scripts/momotron_lib/native_controller.py",
+   "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+   "skills/momotron/scripts/momotron_lib/verbs_run.py",
+   "tests/test_native_controller.py"
+  ],
+  "summary": "Implemented opt-in detached native execution for run and graph execute with reservation, lease fencing and renewal, worker-only dispatch, guarded close, durable outcomes and observe. Required native and lease suites passed (18 tests, EDN and Ladybug), plus four agent regression tests. Ruff formatted changed Python. The complete graph suite was not run."
+ },
+ "status": "succeeded",
+ "summary": "Implemented opt-in detached native execution for run and graph execute with reservation, lease fencing and renewal, worker-only dispatch, guarded close, durable outcomes and observe. Required native and lease suites passed (18 tests, EDN and Ladybug), plus four agent regression tests. Ruff formatted changed Python. The complete graph suite was not run."
+}

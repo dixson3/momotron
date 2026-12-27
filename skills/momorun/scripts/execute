@@ -36,4 +36,4 @@ MOMORUN_ACPX=$(command -v acpx)
 export MOMORUN_ACPX
 export PATH="$script_dir/transport:$PATH"
 exec uv run "$cli" graph execute "$1" --workspace "$workspace" \
-    --acpx-agent pi --model "$model" --timeout 3600 --controller-timeout 3600
+    --acpx-agent pi --model "$model" --controller agent --timeout 3600 --controller-timeout 3600

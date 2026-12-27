@@ -25,7 +25,7 @@ def _run_args(p):
     p.add_argument("--workspace", help="checkout the controller and worker work in")
 
 
-@command("run", "run the graph plan's controller session", _run_args)
+@command("run", "advance the graph until completion or a wait (native by default)", _run_args)
 def cmd_run(args):
     cfg = load_config(args)
     ws = Path(args.workspace).resolve() if args.workspace else None
@@ -36,4 +36,5 @@ def cmd_run(args):
         args.timeout,
         args.controller_timeout,
         args.wait_timeout,
+        args.controller,
     )

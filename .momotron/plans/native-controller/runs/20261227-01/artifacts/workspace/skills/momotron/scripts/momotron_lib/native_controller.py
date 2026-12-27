@@ -1,0 +1,233 @@
+"""Detached controller process and per-launch durable receipts."""
+
+import os
+import platform
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+from . import child_argv, entry_argv
+from . import graph_execute as X
+from . import graph_layout as G
+from . import graph_planning as P
+from . import pim_backend as PB
+from .errors import MomoError
+
+START_TIMEOUT = 30
+LEASE_TTL = 60
+
+
+def record(run, doc, receipt):
+    doc.update(mode="native", protocol=1, native=receipt)
+    X._write_controller_doc(run, doc)
+    X.T._write_json(run.path / "controller" / receipt["launch_id"] / "receipt.json", receipt)
+
+
+def launch(pl, sessions, workspace, timeout, wait, wait_timeout):
+    run = pl.run
+    launch_id = "native-" + uuid.uuid4().hex
+    directory = run.path / "controller" / launch_id
+    path = directory / "receipt.json"
+    PB.discard_read_view()
+    with X.launch_guard(run), X._controller_lock(run):
+        doc = X._controller_doc(run)
+        X.select_controller(run, doc, "native")
+        X.reject_native(doc)
+        lease = doc.get("lease") or {}
+        if X._active_prompt(doc) or (
+            lease.get("expires", 0) > time.time()
+            and (lease["host"] != platform.node() or X._alive(lease["pid"]))
+        ):
+            raise MomoError("controller-busy", "controller already active")
+        directory.mkdir()
+        receipt = dict(
+            mode="native",
+            python=entry_argv(os.environ.get("MOMOTRON_PYTHON"))[0],
+            protocol=1,
+            ttl=LEASE_TTL,
+            launch_id=launch_id,
+            run_id=run.run_id,
+            store_uuid=run.meta["store"]["store_uuid"],
+            plan=str(run.plan.path.resolve()),
+            project=str(run.plan.path.resolve().parents[2]),
+            workspace=str(Path(workspace).resolve()),
+            worker_timeout=timeout or (doc.get("native") or {}).get("worker_timeout") or 1800,
+            wait_timeout=wait_timeout,
+            host=platform.node(),
+            owner="controller-" + uuid.uuid4().hex,
+            phase="starting",
+            ready=False,
+            deadline=time.time() + START_TIMEOUT,
+            agent=sessions.agent,
+            model=sessions.model,
+            exe=sessions.exe,
+        )
+        record(run, doc, receipt)
+        try:
+            with (directory / "stderr.log").open("wb") as log:
+                proc = subprocess.Popen(
+                    child_argv(
+                        "native_controller",
+                        "child",
+                        receipt["plan"],
+                        run.run_id,
+                        launch_id,
+                        str(Path(pl.pim.__file__).resolve().parents[1]),
+                    ),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=log,
+                    start_new_session=True,
+                    close_fds=True,
+                )
+            receipt.update(pid=proc.pid)
+            record(run, doc, receipt)
+        except Exception as exc:
+            receipt.update(phase="failed", reason=str(exc))
+            record(run, doc, receipt)
+            raise MomoError("controller-start", str(exc)) from exc
+    while True:
+        receipt = X._read(path)
+        if receipt["ready"]:
+            break
+        if receipt["phase"] == "failed" or proc.poll() is not None or time.time() >= receipt["deadline"]:
+            with X._controller_lock(run):
+                doc = X._controller_doc(run)
+                current = doc.get("native") or {}
+                if current.get("launch_id") == launch_id and current["phase"] == "starting":
+                    current.update(phase="failed", reason="startup expired or process exited")
+                    if (doc.get("lease") or {}).get("owner") == current["owner"]:
+                        doc["lease"] = None
+                    record(run, doc, current)
+                if current.get("launch_id") == launch_id and current["ready"]:
+                    receipt = current
+                    break
+            raise MomoError("controller-start", (X._read(path) or {}).get("reason", "startup failed"))
+        time.sleep(0.05)
+    if not wait:
+        return dict(result="ok", action="launched", receipt=receipt)
+    try:
+        proc.wait(timeout=wait_timeout)
+    except subprocess.TimeoutExpired:
+        return dict(
+            result="in-progress",
+            reason="caller-wait-timeout",
+            receipt={**receipt, "wait_expiry": "caller-wait-timeout"},
+        )
+    receipt = X._read(path)
+    return {**receipt.get("outcome", {"result": "failed", "reason": "controller exited"}), "receipt": receipt}
+
+
+def drive(ctl, sessions, receipt):
+    while True:
+        out = ctl.controller_step()
+        if out["result"] == "blocked-human" and out.get("interventions"):
+            out.setdefault("reason", out["interventions"][0].get("reason") or out["interventions"][0]["hook"])
+        if out.get("foreground"):
+            out.setdefault("reason", out["foreground"]["action"])
+        if out["result"] != "work-ready":
+            return out
+        decision = out.get("decision") or {}
+        PB.discard_read_view()
+        if not isinstance(decision, dict):
+            raise MomoError("controller-decision", "decision must be an object")
+        if decision.get("action") == "dispatch" and decision.get("attempt"):
+            ctl.worker = X.AcpxWorker(sessions, receipt["worker_timeout"])
+            try:
+                ctl.dispatch(decision["attempt"], receipt["launch_id"])
+            finally:
+                ctl.worker = None
+        elif decision.get("action") == "close" and decision.get("owner"):
+            ctl.close_owner(decision["owner"])
+        else:
+            raise MomoError("controller-decision", "invalid controller decision")
+
+
+def child(plan, run_id, launch_id, site):
+    run = G.PlanDir(Path(plan)).run(run_id)
+    ctl = None
+    outcome = {"result": "failed", "reason": "startup failed"}
+    try:
+        with X._controller_lock(run):
+            receipt = X._controller_doc(run)["native"]
+            if (
+                receipt["launch_id"] != launch_id
+                or receipt["pid"] != os.getpid()
+                or receipt["phase"] != "starting"
+            ):
+                return
+        sys.path.insert(0, site)
+        pim = G.binding({})
+        G.resume(run.plan, pim, run_id)
+        if G.binding_drift(pim, run.path):
+            raise MomoError("binding-drift", "pinned binding changed")
+        with G.open_run_store(pim, run) as store:
+            if (
+                store.store_identity()["store_id"] != receipt["store_uuid"]
+                or run.meta["store"]["store_uuid"] != receipt["store_uuid"]
+            ):
+                raise MomoError("store-mismatch", "store identity changed")
+            pl = P.Planner(run, pim, store)
+            if pl.validated_subject() != pl.latest()["digest"]:
+                raise MomoError("plan-not-validated", "revision requires validation")
+            workspace = Path(receipt["workspace"])
+            pl.sync_workspace = workspace
+            sessions = X.Sessions(
+                run, agent=receipt["agent"], model=receipt["model"], cwd=workspace, exe=receipt["exe"]
+            )
+            ctl = X.Controller(pl, workspace, None, owner=receipt["owner"], ttl=receipt["ttl"])
+            ctl.native_id = launch_id
+            PB.discard_read_view()
+            ctl.acquire()
+            with X._controller_lock(run):
+                doc = X._controller_doc(run)
+                ctl._require_lease(doc, time.time())
+                if doc["native"] != receipt or time.time() >= receipt["deadline"]:
+                    raise MomoError("controller-fenced", "startup reservation expired")
+                receipt.update(ready=True, token=ctl.token, phase="running")
+                doc["phase"] = "running"
+                record(run, doc, receipt)
+            with ctl._keepalive():
+                ctl.recover_native(sessions)
+                outcome = drive(ctl, sessions, receipt)
+    except Exception as exc:
+        outcome = {
+            "result": "blocked-human"
+            if isinstance(exc, MomoError) and exc.code == "controller-busy"
+            else "failed",
+            **(
+                {"attempt": exc.detail["attempt"]}
+                if isinstance(exc, MomoError) and "attempt" in exc.detail
+                else {}
+            ),
+            "reason": getattr(exc, "code", type(exc).__name__),
+            "message": str(exc),
+        }
+    finally:
+        finish(run, launch_id, ctl, outcome)
+
+
+def finish(run, launch_id, ctl, outcome):
+    with X._controller_lock(run):
+        doc = X._controller_doc(run)
+        current = doc.get("native") or {}
+        if (
+            current.get("launch_id") == launch_id
+            and current.get("pid") == os.getpid()
+            and current["phase"] in ("starting", "running")
+        ):
+            if ctl and ctl.token is not None:
+                if not ctl._owns_lease(doc) or doc["lease"]["expires"] <= time.time():
+                    return
+                doc["lease"] = None
+            current.update(
+                phase=outcome["result"],
+                outcome=outcome,
+                reason=outcome.get("reason")
+                or (outcome.get("foreground") or {}).get("action")
+                or ("operator-decision" if outcome["result"] == "blocked-human" else None),
+            )
+            doc["phase"] = current["phase"]
+            record(run, doc, current)
