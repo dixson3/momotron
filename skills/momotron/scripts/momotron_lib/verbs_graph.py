@@ -115,7 +115,10 @@ def _args(p):
     )
     p.add_argument("--max-steps", type=int, default=500, help="execute: bound on controller steps")
     p.add_argument("--acpx-agent", default="claude", help="execute/sessions: the acpx agent of the sessions")
-    p.add_argument("--timeout", type=int, default=1800, help="execute: seconds per worker prompt")
+    from .graph_execute import budget_args
+
+    budget_args(p)
+    p.add_argument("--launch-prompt-id")
     p.add_argument("--owner", help="close: the plan owner (issue or epic alias) to close")
     p.add_argument("--model", help="execute/sessions: the model the acpx sessions use")
     p.add_argument(
@@ -160,6 +163,8 @@ def _pairs(items: list[str]) -> dict[str, str]:
 )
 @PB.read_scope()
 def cmd_graph(args):
+    if args.wait_timeout is not None and (args.action != "execute" or not args.wait):
+        raise MomoError("usage", "--wait-timeout requires execute --wait")
     from . import graph_layout as G
 
     if args.member is not None and args.action != "research-read":
@@ -359,14 +364,22 @@ def _execution(args, pd, run, pl) -> dict:
             reply = X.Q.read_reply(path)
         else:
             reply = _read_json(path, "result", run=run.path if not args.result else None)
-        return {"result": "ok", **X.accept_reply(pl, args.attempt, reply)}
+        return {"result": "ok", **X.submit_worker_reply(pl, args.attempt, reply)}
     workspace = Path(args.workspace) if args.workspace else pd.path.parents[2]
     pl.sync_workspace = args.workspace or workspace
     sessions = X.Sessions(run, agent=args.acpx_agent, cwd=workspace, model=args.model)
     if a == "sessions":
         return {"result": "ok", "sessions": {r: sessions.ensure(r) for r in X.ROLES}}
     if a == "execute":  # the operator's entry: prompt the controller session, return a receipt
-        return X.launch_controller(pl, sessions, workspace, timeout=args.timeout, wait=args.wait)
+        return X.launch_controller(
+            pl,
+            sessions,
+            workspace,
+            timeout=args.timeout,
+            wait=args.wait,
+            controller_timeout=args.controller_timeout,
+            wait_timeout=args.wait_timeout,
+        )
     # the controller agent's verbs: one bounded step each, under the controller lease
     prompt = X.active_prompt(run)
     ctl = X.Controller(
@@ -382,7 +395,7 @@ def _execution(args, pd, run, pl) -> dict:
     if a == "dispatch":
         if not args.attempt:
             raise MomoError("attempt-missing", "dispatch needs --attempt")
-        return ctl.dispatch(args.attempt)
+        return ctl.dispatch(args.attempt, args.launch_prompt_id)
     if not args.owner:
         raise MomoError("usage", "close needs --owner")
     return ctl.close_owner(args.owner)

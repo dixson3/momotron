@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 
 from . import __version__, skill_root
@@ -79,6 +80,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         payload = args._fn(args)
+    except subprocess.TimeoutExpired:
+        payload = {
+            "result": "error",
+            "error": {"code": "adapter-timeout", "message": "adapter operation timed out"},
+        }
     except MomoError as e:
         payload = {"result": "error", "error": e.to_json()}
     return emit(payload)

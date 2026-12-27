@@ -18,6 +18,9 @@ def cmd_resume(args):
 
 
 def _run_args(p):
+    from .graph_execute import budget_args
+
+    budget_args(p)
     plan_arg(p)
     p.add_argument("--workspace", help="checkout the controller and worker work in")
 
@@ -26,4 +29,11 @@ def _run_args(p):
 def cmd_run(args):
     cfg = load_config(args)
     ws = Path(args.workspace).resolve() if args.workspace else None
-    return E.graph_run(cfg, G.locate(cfg.project_root, args.plan).path, ws)
+    return E.graph_run(
+        cfg,
+        G.locate(cfg.project_root, args.plan).path,
+        ws,
+        args.timeout,
+        args.controller_timeout,
+        args.wait_timeout,
+    )

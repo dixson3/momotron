@@ -1,0 +1,17 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momorun/scripts/execute",
+   "skills/momotron/scripts/momotron_lib/engine.py",
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+   "skills/momotron/scripts/momotron_lib/verbs_run.py",
+   "skills/momotron/selftest/fake_acpx_graph.py",
+   "tests/test_graph_execute.py",
+   "tests/test_installation.py"
+  ],
+  "summary": "Separated worker, controller and caller budgets, pinned worker seconds by run and prompt, validated dispatch and preserved Momorun controller lifetime. Verified live worker survival, stale and conflicting dispatch, concurrent launch, stale waiter and run. Required PIM suite passed 47 tests. Ruff check passed and changed Python was formatted."
+ },
+ "status": "succeeded",
+ "summary": "Separated worker, controller and caller budgets, pinned worker seconds by run and prompt, validated dispatch and preserved Momorun controller lifetime. Verified live worker survival, stale and conflicting dispatch, concurrent launch, stale waiter and run. Required PIM suite passed 47 tests. Ruff check passed and changed Python was formatted."
+}

@@ -1,0 +1,32 @@
+{
+ "created_at": "2026-12-27T02:49:05+00:00",
+ "inputs_manifest_sha256": "860d6c9b9c13576ddf343ec16980eb8d32c3c3f8423de19a551bad11ba9f9810",
+ "pim": {
+  "contract": {
+   "compatible": [
+    3
+   ],
+   "name": "pim-plan-contract",
+   "version": 3
+  },
+  "manifest_sha256": "0d20539077e627feabc98e8f4c52eb5024f7d1d3e28244dbccbe0608c68b8bcf",
+  "source_revision": "98a48af550f51aee5c66c7ef9280d3328e76fdf9"
+ },
+ "plan": {
+  "digest": "dd6f068c8ebbb1ad8014a15e083d7cb0910bde49f18e334a827eb43764be5d99",
+  "inputs": "file:runs/20261227-01/inputs/plan.edn",
+  "mount": "plan",
+  "mount_sha256": "818f5e51bd6a337a6faa429916f75b77a5cc28c3c072da5e62088e4cbba780f9",
+  "namespace": "work",
+  "revision": "file:revisions/dd6f068c8ebbb1ad8014a15e083d7cb0910bde49f18e334a827eb43764be5d99.edn",
+  "source_sha256": "aa712d6e4bc5cb7d80c0ce856a51db85a1ed3e144ab3a469e7d8865fd9be56cb"
+ },
+ "plan_name": "worker-timeout",
+ "rerun_of": null,
+ "run_id": "20261227-01",
+ "schema": "momotron-graph-run/1",
+ "store": {
+  "dsn": "edn:runs/20261227-01/store/store.edn",
+  "store_uuid": "a02564ba-ebb0-400c-846d-2387fcd5513e"
+ }
+}

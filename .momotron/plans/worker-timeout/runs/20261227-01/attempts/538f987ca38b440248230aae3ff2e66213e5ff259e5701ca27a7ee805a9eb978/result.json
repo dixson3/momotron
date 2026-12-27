@@ -1,0 +1,17 @@
+{
+ "outputs": {
+  "artifacts": [
+   "docs/graph-runtime.md",
+   "skills/momotron/SKILL.md",
+   "skills/momotron/scripts/momotron_lib/cli.py",
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+   "skills/momotron/selftest/fake_acpx_graph.py",
+   "tests/test_graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/worker_deadline.py"
+  ],
+  "summary": "Pinned per-attempt deadlines and writer evidence, bounded adapter execution and cleanup, fenced dispatch and manual replies, documented timeout behavior. Real PIM required suite passed 107 tests without skips, including detached writer, restart, boundary expiry and legacy fixtures. Ruff check, format check, CLI help and git diff --check passed. Writer checks use Linux procfs, process groups and inherited descriptors or writer marker."
+ },
+ "status": "succeeded",
+ "summary": "Pinned per-attempt deadlines and writer evidence, bounded adapter execution and cleanup, fenced dispatch and manual replies, documented timeout behavior. Real PIM required suite passed 107 tests without skips, including detached writer, restart, boundary expiry and legacy fixtures. Ruff check, format check, CLI help and git diff --check passed. Writer checks use Linux procfs, process groups and inherited descriptors or writer marker."
+}

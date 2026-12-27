@@ -1,0 +1,15 @@
+{
+ "outputs": {
+  "findings": [
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "recovery",
+    "text": "Test reopening after expiry with a result recorded before the deadline and with one written afterward. Assert that the timely result settles once and the late result cannot succeed, so replay and expiry are tested together."
+   }
+  ],
+  "verdict": "accept"
+ },
+ "status": "succeeded",
+ "summary": "magpie/codex/gpt-6.3-astra reviewed revision 1eef7baf68e4db7ca2fb635495a18ed575ca029733db70db893e0ba362726fb1 against #14. Recovery depends only on launch. The criteria cover dispatch, independent deadlines, restart safety and legacy evidence."
+}

@@ -1,0 +1,69 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "e345ec74c377e166319f2b57ed20f07d6887d30e04266b306f54da5240bcf448",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "Pass the remaining budget through AcpxWorker, Sessions.prompt and _prompt_argv. Bound execution at the exact deadline even with argv rounding. The current subprocess timeout adds 60 seconds. Reserve those seconds for bounded cleanup only. At or beyond deadline do not reprompt. Record confirmed expiry through the existing failed-attempt and PIM rework path once safe, without accepting late success or duplicating settlement. Only a fresh attempt gets a fresh budget. Distinguish worker, controller, caller wait and cleanup expiry in structured CLI and durable evidence. Record actual termination separately when observed. Keep unknown causes unknown, including ordinary nonzero acpx exits. Handle TimeoutExpired without exposing exceptions, raw output, command lines or credentials. Test with secret sentinels. Use a deterministic fake clock and scripted acpx with real PIM. Interrupt after prompt start, reopen the same run across processes and advance 1801 seconds. A 5400-second attempt has 3599 left and the same deadline even after a 3600 override. Assert recovered adapter argv and durable evidence. A fresh 3600-second attempt still has 1799 left at the same elapsed time. Verify the default expires at 1800. Exercise just before, at and after expiry, reboot, clock jumps, corrupt or lost evidence, live or ambiguous writer, cleanup overrun, controller versus caller expiry, pending and result replay, takeover and one accepted digest. No long sleeps or live agents. Read all five #67 packet and receipt pairs as compatibility fixtures and verify unchanged archives. Document defaults, flags, examples, independent legacy lifetime, wait exit, recovery, override, grace and unknown legacy fields in docs/graph-runtime.md and skills/momotron/SKILL.md. Check CLI help. Run MOMOTRON_PIM_REQUIRE=1 uv run pytest -q tests/test_graph_{execute,lease,record,e2e}.py tests/test_installation.py::test_installed_momorun_helpers tests/test_skill.py tests/test_coverage.py plus any new tests. Require real binding coverage without skipped required cases. Format changed Python before final digests, rerun affected tests and pass uv run ruff check ., uv run ruff format --check . and git diff --check.",
+  "alias": "recovery",
+  "description": "Driver._step can reconstruct packet.json and Controller._dispatch_packet already settles pending.json or an existing result without a prompt. Preserve that order and identical acknowledgement replay. Before the first actual worker prompt, atomically persist independent attempt evidence under the attempt lock and lease guard. Bind run, attempt, originating prompt and worker budget, host and boot identity, monotonic start and absolute deadline, UTC audit times and enough process identity to exclude a surviving writer. Do not charge planning, claim or session setup. Distinguish a never-started attempt from interrupted launch. On every redispatch, including a new controller with a different future budget, the original attempt pin wins. Verify the current launch argument separately. Recompute only the remaining time from the original monotonic deadline, unaffected by wall-clock changes. If a previous writer is live, or its death, timing, identity or persisted evidence is uncertain, block a second writer and report why. Never reset an active deadline from packet reconstruction, a missing record or resume. Keep locks, lease renewal, takeover fencing, foreground OKF and tool paths intact.",
+  "title": "Enforce one deadline per attempt across restart and verify timeout evidence"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "11ab5433b71ecadaeca865f9cccd43c05a5a7a39f8cb3a6793c5a7d1595314b4",
+ "owner": "recovery",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r2-red-team-1",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "recovery",
+   "text": "Exercise the late-result rule through graph worker-reply as well as dispatch. verbs_graph.py calls accept_reply directly for this verb. Stop dispatch after the deadline is pinned, advance past expiry with no pending.json, then supply a late success via --result. Verify it cannot settle as success, while an already persisted on-time outcome still replays identically."
+  },
+  {
+   "id": "g1-r2-red-team-2",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "recovery",
+   "text": "Include a detached writer in the live-writer test. Momorun\u2019s transport wraps acpx, and acpx can delegate a prompt to a detached queue owner. Have the fake prompt client exit while a separate process can still write result.json. Redispatch must remain blocked until the writer is known to have stopped. The client PID alone cannot establish that."
+  },
+  {
+   "id": "g1-r2-review-1",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "recovery",
+   "text": "Test reopening after expiry with a result recorded before the deadline and with one written afterward. Assert that the timely result settles once and the late result cannot succeed, so replay and expiry are tested together."
+  }
+ ],
+ "process_run": "8798b40728dcf01f87dbe78717b3b8f862d4d3cfee3be9f1fbb48f7a40771c11",
+ "result_path": "{{momotron:run}}/attempts/e345ec74c377e166319f2b57ed20f07d6887d30e04266b306f54da5240bcf448/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261227-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "{{momotron:project}}"
+}

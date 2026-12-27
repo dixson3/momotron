@@ -139,7 +139,14 @@ def graph_resume(cfg: cfgmod.Config, plan_dir: Path) -> dict:
     return out
 
 
-def graph_run(cfg: cfgmod.Config, plan_dir: Path, workspace: Path | None, timeout: int = 1800) -> dict:
+def graph_run(
+    cfg: cfgmod.Config,
+    plan_dir: Path,
+    workspace: Path | None,
+    timeout=None,
+    controller_timeout=1800,
+    wait_timeout=None,
+) -> dict:
     """The normal execution entry: prompt the run's controller session and wait for its turn."""
     from . import graph_execute as X
 
@@ -152,7 +159,17 @@ def graph_run(cfg: cfgmod.Config, plan_dir: Path, workspace: Path | None, timeou
     ws = workspace or cfg.project_root
     sessions = X.Sessions(run, agent=(cfg.values.get("acpx") or {}).get("agent", "claude"), cwd=ws)
     return _planner_view(
-        pim, run, lambda pl: X.launch_controller(pl, sessions, ws, timeout=timeout, wait=True)
+        pim,
+        run,
+        lambda pl: X.launch_controller(
+            pl,
+            sessions,
+            ws,
+            timeout=timeout,
+            wait=True,
+            controller_timeout=controller_timeout,
+            wait_timeout=wait_timeout,
+        ),
     )
 
 

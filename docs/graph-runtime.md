@@ -858,6 +858,14 @@ the files and the two remedies: restore the accepted bytes, or publish without t
 keep the report with the run. The option needs `--workspace`. An interrupted publish that
 already wrote its terminal record keeps the report in its stored index.
 
+### Prompt timeouts and recovery
+
+Use positive whole seconds. `momotron graph execute PLAN --timeout 5400 --controller-timeout 3600 --wait --wait-timeout 90` gives each new worker attempt 5400 seconds, the controller 3600 seconds and the caller 90 seconds. `momotron run PLAN --timeout 3600` waits implicitly. Detached execute rejects `--wait-timeout`. The default wait includes 120 seconds beyond the controller budget. An explicit wait has zero grace. Exit 12 with `caller-wait-timeout` leaves the run live. Use `momotron graph observe PLAN` to check progress.
+
+Worker and controller defaults are independently 1800 seconds. Relaunch inherits the run's worker budget. An explicit override applies to future attempts. Each controller launch gets its own lifetime. Momorun sets both to 3600. Archived receipts with missing fields have unknown budgets and exit causes. Their controller lifetime gives no evidence of the worker limit.
+
+After session setup, the first worker prompt pins a monotonic deadline in the attempt's `worker-deadline.json`. On Linux and macOS, recovery checks the host and boot session before using the remaining seconds. A successful synchronous prompt with a saved result can finish while its acpx queue stays idle. An explicit end of turn without a result follows normal worker failure handling. If the dispatcher was interrupted or a writer detached, recovery checks the previous process group and requires the adapter to write `MOMOTRON_WRITER_ID` to `MOMOTRON_WRITER_DONE` after all writing stops. A live writer, an unconfirmed exit without a result or incomplete evidence returns `controller-busy`. Check the worker session before retrying. At expiry the worker fails and follows normal rework unless the saved reply can be verified as timely. Cleanup has up to 60 additional seconds. Only a new attempt receives a fresh budget. Pending acknowledgements replay without another prompt.
+
 ## Store owners (Ladybug)
 
 An EDN run store has no owner, and the owner operations refuse one (`owner-not-applicable`).
