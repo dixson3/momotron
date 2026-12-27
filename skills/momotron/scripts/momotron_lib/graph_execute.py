@@ -173,8 +173,7 @@ class Sessions:
             return None
 
     def receipt(self, role: str) -> dict | None:
-        f = self.dir / f"{role}.json"
-        return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
+        return _read(self.dir / f"{role}.json")
 
     def ensure(self, role: str) -> dict:
         """Reuse the role's session when acpx still has it, else create it; record the receipt."""
@@ -241,8 +240,11 @@ class Sessions:
             "prompt": str(prompt_file),
             **kw,
         }
-        with open(self.dir / "prompts.jsonl", "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(ev, sort_keys=True) + "\n")
+        try:
+            with (self.dir / "prompts.jsonl").open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(ev, sort_keys=True) + "\n")
+        except OSError as exc:
+            raise MomoError("prompt-record-error", "cannot append prompt event") from exc
 
     @staticmethod
     def _env(role: str, parent: str) -> dict:
@@ -269,7 +271,10 @@ class Sessions:
 
     def launch(self, role: str, prompt_file: Path, timeout: int, log: Path, parent: str) -> subprocess.Popen:
         """Start a prompt detached (the controller, from ``execute``); its output goes to ``log``."""
-        fh = open(log, "ab")  # noqa: SIM115 - owned by the detached child
+        try:
+            fh = log.open("ab")  # noqa: SIM115 - closed after spawning the detached child
+        except OSError as exc:
+            raise MomoError("prompt-record-error", "cannot open controller log") from exc
         try:
             proc = subprocess.Popen(
                 self._prompt_argv(role, prompt_file, timeout),
@@ -293,6 +298,7 @@ class AcpxWorker:
 
     def __init__(self, sessions: Sessions, timeout: int = 1800):
         self.sessions, self.timeout = sessions, timeout
+        self.deadline: Deadline | None = None
 
     def __call__(self, packet: dict) -> dict:
         Q.reject_dispatch(packet)
@@ -311,7 +317,7 @@ class AcpxWorker:
             f"write the result JSON to: {packet['result_path']}\n",
             encoding="utf-8",
         )
-        deadline = getattr(self, "deadline", None)
+        deadline = self.deadline
         p = self.sessions.prompt(
             WORKER, prompt, self.timeout, parent=f"dispatch:{packet['attempt']}", deadline=deadline
         )
@@ -640,6 +646,9 @@ def submit_worker_reply(pl, attempt, reply):
                 _controller_doc,
                 _write_controller_doc,
             )
+            result_path = directory / "result.json"
+            if result_path.exists() and rewrites.live_json(pl.run.path, result_path) == reply:
+                deadline.observe_result(result_path)
             if deadline.expired():
                 reply = deadline.failure()
         return accept_reply(pl, attempt, reply)
@@ -826,7 +835,10 @@ def _send_verified(pl, pending, *, owner, persist_ack):
 
 
 def _read(f: Path) -> dict | None:
-    return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
+    try:
+        return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
+    except (OSError, ValueError) as exc:
+        raise MomoError("prompt-record-error", "cannot read execution record") from exc
 
 
 # ----------------------------------------------------------------------- controller

@@ -24,6 +24,7 @@ import subprocess
 import sys
 import time
 import uuid
+from pathlib import Path
 from typing import Any
 
 args = sys.argv[1:]
@@ -194,7 +195,12 @@ if words[:1] == ["prompt"]:
             [
                 sys.executable,
                 "-c",
-                'import sys; open(sys.argv[1]).read(); open(sys.argv[2],"w").write(sys.argv[3])',
+                """import os, sys
+from pathlib import Path
+Path(sys.argv[1]).read_bytes()
+Path(sys.argv[2]).write_text(sys.argv[3])
+Path(os.environ["MOMOTRON_WRITER_DONE"]).write_text(os.environ["MOMOTRON_WRITER_ID"])
+""",
                 gate,
                 result_path,
                 json.dumps({"status": "succeeded", "summary": "writer finished", "outputs": {}}),
@@ -206,6 +212,8 @@ if words[:1] == ["prompt"]:
         )
         sys.exit(0)
     if os.environ.get("FAKE_INTERRUPT_DISPATCH"):
+        # This prompt has no delegated work. Release this launch before killing its dispatcher.
+        Path(os.environ["MOMOTRON_WRITER_DONE"]).write_text(os.environ["MOMOTRON_WRITER_ID"])
         os.kill(os.getppid(), 9)
         sys.exit(70)
     marker = os.environ.get("FAKE_WORKER_PAUSE")

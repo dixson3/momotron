@@ -829,7 +829,7 @@ def test_stale_waiter_cannot_replace_new_launch(setup, workspace, tmp_path, fake
             return 0
 
     monkeypatch.setattr(X, "_launch_prompt", lambda *args: (LateWaiter(), first, directory))
-    X.launch_controller(pl, None, workspace, wait=True)
+    X.launch_controller(pl, Mock(spec=X.Sessions), workspace, wait=True)
     doc = X._controller_doc(pl.run)
     assert doc["prompt"]["prompt_id"] != first["prompt_id"]
     assert doc["previous_worker_timeout"] == 5400 and doc["worker_timeout"] == 3600
@@ -897,6 +897,7 @@ def test_caller_wait_expiry_leaves_controller_live(setup, workspace, tmp_path, f
         assert code == 12 and out["reason"] == "caller-wait-timeout", out
         receipt = out["receipt"]
         assert receipt["exit"] is None and receipt["wait_grace"] == 0
+        workers = []
         for _ in range(300):
             workers = [p for p in _db(fake_acpx)["prompts"] if p["role"] == "worker"]
             if workers:
@@ -1037,6 +1038,38 @@ def test_interrupted_prompt_keeps_original_deadline(setup, workspace, tmp_path, 
     one_result_per_attempt(X.Controller(pl, workspace, Worker()))
 
 
+def test_manual_delivery_of_timely_result_after_deadline(setup, workspace, tmp_path, fake_acpx):
+    pl = setup()
+    code, out = _x(
+        tmp_path,
+        pl,
+        fake_acpx,
+        "execute",
+        "--workspace",
+        workspace,
+        "--wait",
+        env={"FAKE_INTERRUPT_DISPATCH": "yes"},
+    )
+    assert code == 1, out
+    worker = next(p for p in _db(fake_acpx)["prompts"] if p["role"] == "worker")
+    attempt = worker["attempt"]
+    directory = pl.run.path / "attempts" / attempt
+    saved = {"status": "succeeded", "summary": "on time", "outputs": {"summary": "on time"}}
+    (directory / "result.json").write_text(json.dumps(saved))
+    # The worker finished before expiry. Only the observer is late.
+    (tmp_path / "sitecustomize.py").write_text(
+        "import time\nmono,wall = time.monotonic,time.time\n"
+        "time.monotonic=lambda: mono()+1900\ntime.time=lambda: wall()+1900\n"
+    )
+    for _ in range(2):
+        code, out = _x(
+            tmp_path, pl, fake_acpx, "worker-reply", "--attempt", attempt, env={"PYTHONPATH": str(tmp_path)}
+        )
+        assert code == 0, out
+        assert json.loads((directory / "pending.json").read_text())["kind"] == "complete"
+    assert out["replayed"]
+
+
 def test_cleanup_expiry_does_not_disclose_adapter_arguments(tmp_path, monkeypatch):
     from contextlib import nullcontext
     from types import SimpleNamespace
@@ -1052,6 +1085,7 @@ def test_cleanup_expiry_does_not_disclose_adapter_arguments(tmp_path, monkeypatc
     with pytest.raises(MomoError) as error:
         deadline.run_prompt(["fake", "--timeout", "1", secret], tmp_path, {}, 1)
     assert proc.wait.call_args_list[-1] == call(timeout=60)
+    assert deadline.data is not None
     assert deadline.data["cleanup_expiry"] == "cleanup-timeout"
     assert "terminated_at" not in deadline.data
     assert secret not in deadline.path.read_text() + str(error.value.to_json())
@@ -1146,7 +1180,8 @@ def test_deadline_rejects_uncertain_evidence(tmp_path, monkeypatch):
     os.mkfifo(fifo)
     with fifo.open("r+b", buffering=0), pytest.raises(MomoError):
         reopen()
-    assert reopen().data["seconds"] == 1800
+    restored = reopen().data
+    assert restored is not None and restored["seconds"] == 1800
 
 
 def test_a_controller_restart_resumes_with_the_same_attempts(setup, workspace, tmp_path, fake_acpx):
