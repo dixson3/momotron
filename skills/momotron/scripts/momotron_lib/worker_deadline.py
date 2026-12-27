@@ -316,7 +316,7 @@ class Deadline(PromptClock):
         blocked("worker completion unconfirmed")
 
     def verify_native(self, data):
-        def park(reason):
+        def park(reason) -> NoReturn:
             raise MomoError(
                 "controller-busy", f"inspect attempt {self.attempt}: {reason}", attempt=self.attempt
             )
@@ -490,11 +490,12 @@ class Deadline(PromptClock):
             data = self._evidence()
             if self.native:
                 proc.wait(timeout=max(0, self.remaining()) + 2 * GRACE + 1)
-                self.data = json.loads(self.path.read_bytes())
-                if any(self.data.get(k) != val for k, val in data.items()):
+                observed = json.loads(self.path.read_bytes())
+                if not isinstance(observed, dict) or any(observed.get(k) != val for k, val in data.items()):
                     blocked(f"inspect attempt {self.attempt}: launch pin changed")
-                self._check_writer(self.data)
-                return self.data["exit"]
+                self._check_writer(observed)
+                self.data = observed
+                return observed["exit"]
             rc = self._wait(proc, data)
             data.update(exit=rc, terminated_at=now().isoformat())
             if not authorized or self.remaining() <= 0:
@@ -579,7 +580,11 @@ def wait_native(filename, *argv):
         return
     with prompt_output() as (output, _):
         proc = subprocess.Popen(
-            argv, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL, start_new_session=True
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=output.fileno(),
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
         )
         data["adapter_pid"] = proc.pid
         rc = deadline._wait(proc, data)

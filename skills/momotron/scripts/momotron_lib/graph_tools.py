@@ -248,13 +248,16 @@ def persist_agent(adir: Path, oc: Outcome) -> None:
         for finding in prior.get("redactions", []):
             if finding not in oc.evidence["redactions"]:
                 oc.evidence["redactions"].append(finding)
+    # Preserve the writer's timestamps unless ingress redacted the reply.
+    preserve = False
+    if (adir / "native-worker").exists():
+        try:
+            preserve = json.loads((adir / "result.json").read_bytes()) == oc.evidence["submitted"]
+        except (OSError, ValueError) as exc:
+            raise MomoError("attempt-invalid", "cannot verify the native worker result") from exc
     _write_json(attempt_file, oc.evidence)
-    # Keep the original writer bytes and timestamps when ingress did not redact the reply.
-    if (adir / "native-worker").exists() and json.loads((adir / "result.json").read_bytes()) == oc.evidence[
-        "submitted"
-    ]:
-        return
-    _write_json(adir / "result.json", oc.evidence["submitted"])
+    if not preserve:
+        _write_json(adir / "result.json", oc.evidence["submitted"])
 
 
 def _pim() -> Any:

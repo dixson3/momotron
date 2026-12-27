@@ -25,7 +25,7 @@ def record(run, doc, receipt):
     X.T._write_json(run.path / "controller" / receipt["launch_id"] / "receipt.json", receipt)
 
 
-def launch(pl, sessions, workspace, timeout, wait, wait_timeout):
+def launch(pl, sessions, workspace, timeout, wait, wait_timeout) -> dict:
     run = pl.run
     launch_id = "native-" + uuid.uuid4().hex
     directory = run.path / "controller" / launch_id
@@ -42,7 +42,7 @@ def launch(pl, sessions, workspace, timeout, wait, wait_timeout):
         ):
             raise MomoError("controller-busy", "controller already active")
         directory.mkdir()
-        receipt = dict(
+        receipt: dict = dict(
             mode="native",
             python=entry_argv(os.environ.get("MOMOTRON_PYTHON"))[0],
             protocol=1,
@@ -89,7 +89,10 @@ def launch(pl, sessions, workspace, timeout, wait, wait_timeout):
             record(run, doc, receipt)
             raise MomoError("controller-start", str(exc)) from exc
     while True:
-        receipt = X._read(path)
+        observed = X._read(path)
+        if not observed:
+            raise MomoError("controller-start", "missing native launch receipt")
+        receipt = observed
         if receipt["ready"]:
             break
         if receipt["phase"] == "failed" or proc.poll() is not None or time.time() >= receipt["deadline"]:
@@ -116,7 +119,10 @@ def launch(pl, sessions, workspace, timeout, wait, wait_timeout):
             reason="caller-wait-timeout",
             receipt={**receipt, "wait_expiry": "caller-wait-timeout"},
         )
-    receipt = X._read(path)
+    final = X._read(path)
+    if not final:
+        raise MomoError("controller-start", "missing native completion receipt")
+    receipt = final
     return {**receipt.get("outcome", {"result": "failed", "reason": "controller exited"}), "receipt": receipt}
 
 

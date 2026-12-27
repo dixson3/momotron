@@ -58,7 +58,7 @@ import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from . import entry_argv
 from . import graph_layout as G
@@ -514,6 +514,8 @@ class Driver:
                     "controller-busy", f"inspect attempt {attempt}: missing packet", attempt=attempt
                 )
             packet = rewrites.live_packet(self.pl.run.path, packet_path)
+            if packet is None:
+                raise MomoError("result-conflict", "missing native worker packet")
         else:
             packet = ad.agent_packet(step, attempt)
             packet.update(
@@ -1253,6 +1255,8 @@ class Controller:
                         raise MomoError("controller-busy", "native launch proof missing")
                     pending = rewrites.live_json(self.run.path, directory / "pending.json")
                     packet = rewrites.live_packet(self.run.path, directory / "packet.json")
+                    if packet is None:
+                        raise MomoError("result-conflict", "missing recovery packet")
                     if pending is not None:
                         if pending.get("attempt") != attempt:
                             raise MomoError("result-conflict", "pending identity changed")
@@ -2081,7 +2085,7 @@ def _controller_expired(log):
     return False
 
 
-def _invalid_controller():
+def _invalid_controller() -> NoReturn:
     raise MomoError("controller-pin", "invalid or inconsistent controller mode and protocol")
 
 
@@ -2135,8 +2139,10 @@ def select_controller(run, doc, requested):
     seen = False
     for path in (run.path / "controller").glob("*/receipt.json"):
         saved = _read(path)
-        if _receipt_mode(saved) != pinned or path.parent.name != (
-            saved.get("launch_id") or saved.get("prompt_id")
+        if (
+            saved is None
+            or _receipt_mode(saved) != pinned
+            or path.parent.name != (saved.get("launch_id") or saved.get("prompt_id"))
         ):
             _invalid_controller()
         if pinned == "native" and (
@@ -2146,7 +2152,7 @@ def select_controller(run, doc, requested):
             or not 0 < saved["worker_timeout"] <= 2147483527
         ):
             _invalid_controller()
-        if path.parent.name == current_id:
+        if latest is not None and path.parent.name == current_id:
             seen = True
             if any(
                 latest.get(key) != saved.get(key)
