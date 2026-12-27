@@ -1,0 +1,62 @@
+{
+ "artifacts": {
+  "skills/momorun/scripts/execute": "7e50736283fd311220ecc17fc7137198e4a45eba94a4e952dd25ac2ed38d38ed",
+  "skills/momotron/scripts/momotron_lib/engine.py": "22d3c32f45048f701f4c7591fdf31de05badbe3357aa8c4f4b54e6d4518c8c36",
+  "skills/momotron/scripts/momotron_lib/graph_execute.py": "cdfd6693cf7df3add3f07b90ffb72e0c0965ff135a3898e3b68d4c12ddc9f81b",
+  "skills/momotron/scripts/momotron_lib/verbs_graph.py": "95ae2eb591058ae583acc7eafd8489b1847e40ab4f4916cf4f755d42275413bb",
+  "skills/momotron/scripts/momotron_lib/verbs_run.py": "95e2a7ddc161795247526fb7bb1c51f17a31e7bc69a6db8cdc290a4d4e634034",
+  "skills/momotron/selftest/fake_acpx_graph.py": "2dad1e24a72cdf7c9e346896af9a870294af4d2b1a80dd6769bd609108100e93",
+  "tests/test_graph_execute.py": "2811f618668e156351f0469d1229f9fc1600d1531a30459ec1613a4f4a3935a4",
+  "tests/test_installation.py": "d5f07644689375052a8cbbede3ba6372e889ec1d1d3ab6c1dbae595c280f44a9"
+ },
+ "attempt": "4ffe7c25025afabfad5d998dca793505fe07d331907c258acb77617b53c1f5b5",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "skills/momotron/scripts/momotron_lib/engine.py",
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+    "skills/momotron/scripts/momotron_lib/verbs_run.py",
+    "skills/momotron/selftest/fake_acpx_graph.py",
+    "tests/test_graph_execute.py",
+    "tests/test_installation.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "cea81d794496e65632c384caf16eb6e92acc90badc4e6b29ce9509c37985f4fb",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "19fb94e7002212c04ed8fa8975482d8b8180d00416992589fd3bb8afb3dddcfd",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momorun/scripts/execute",
+    "skills/momotron/scripts/momotron_lib/engine.py",
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+    "skills/momotron/scripts/momotron_lib/verbs_run.py",
+    "skills/momotron/selftest/fake_acpx_graph.py",
+    "tests/test_graph_execute.py",
+    "tests/test_installation.py"
+   ],
+   "summary": "Separated worker, controller and caller budgets, pinned worker seconds by run and prompt, validated dispatch and preserved Momorun controller lifetime. Verified live worker survival, stale and conflicting dispatch, concurrent launch, stale waiter and run. Required PIM suite passed 47 tests. Ruff check passed and changed Python was formatted."
+  },
+  "status": "succeeded",
+  "summary": "Separated worker, controller and caller budgets, pinned worker seconds by run and prompt, validated dispatch and preserved Momorun controller lifetime. Verified live worker survival, stale and conflicting dispatch, concurrent launch, stale waiter and run. Required PIM suite passed 47 tests. Ruff check passed and changed Python was formatted."
+ }
+}

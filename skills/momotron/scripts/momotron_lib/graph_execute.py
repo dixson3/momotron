@@ -47,6 +47,7 @@ import fcntl
 import fnmatch
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -72,6 +73,7 @@ from . import okf_review as R
 from . import pim_backend as PB
 from . import sessions as S
 from .errors import MomoError
+from .worker_deadline import Deadline
 
 WORK_HOOK = "work"
 FORMAT_OUTPUT_LINES = 5  # lines of a failing formatter's output quoted in the failure reason
@@ -247,16 +249,20 @@ class Sessions:
         return {**os.environ, PROMPT_ROLE_ENV: role, PROMPT_PARENT_ENV: parent}
 
     def prompt(
-        self, role: str, prompt_file: Path, timeout: int, parent: str = "dispatch"
+        self, role: str, prompt_file: Path, timeout: int, parent: str = "dispatch", deadline=None
     ) -> subprocess.CompletedProcess:
         """Prompt a session and wait for its turn to end (the worker, from ``dispatch``)."""
         self._note(role, parent, prompt_file, event="prompt")
         PB.discard_read_view()
+        argv = self._prompt_argv(role, prompt_file, timeout)
+        if deadline is not None:
+            rc = deadline.run_prompt(argv, str(self.cwd), self._env(role, parent), timeout)
+            return subprocess.CompletedProcess([], rc, "", "")
         return subprocess.run(
-            self._prompt_argv(role, prompt_file, timeout),
+            argv,
             capture_output=True,
             text=True,
-            timeout=timeout + 60,
+            timeout=timeout,
             cwd=str(self.cwd),
             env=self._env(role, parent),
         )
@@ -305,8 +311,15 @@ class AcpxWorker:
             f"write the result JSON to: {packet['result_path']}\n",
             encoding="utf-8",
         )
-        p = self.sessions.prompt(WORKER, prompt, self.timeout, parent=f"dispatch:{packet['attempt']}")
-        (adir / "worker.log").write_text((p.stdout or "") + (p.stderr or ""), encoding="utf-8")
+        deadline = getattr(self, "deadline", None)
+        p = self.sessions.prompt(
+            WORKER, prompt, self.timeout, parent=f"dispatch:{packet['attempt']}", deadline=deadline
+        )
+        if deadline and deadline.expired():
+            deadline.observe_result(Path(packet["result_path"]))
+            if deadline.expired():
+                return deadline.failure()
+        (adir / "worker.log").write_text(f"acpx exit {p.returncode}\n", encoding="utf-8")
         try:
             reply = rewrites.live_json(self.sessions.run.path, Path(packet["result_path"]))
             if reply is not None:
@@ -607,6 +620,31 @@ def _outcome(
 
 
 @PB.read_scope()
+def submit_worker_reply(pl, attempt, reply):
+    """Fence manual submissions with the same attempt lock as dispatch."""
+    attempt = _require_attempt(attempt)
+    directory = pl.run.path / "attempts" / attempt
+    if not directory.is_dir():
+        raise MomoError("unknown-attempt", "attempt directory unavailable")
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(_exclusive_lock(directory, blocking=False))
+        except BlockingIOError as exc:
+            raise MomoError("controller-busy", "attempt is being dispatched") from exc
+        if not rewrites.live_json(pl.run.path, directory / "pending.json"):
+            deadline = Deadline(
+                pl.run,
+                attempt,
+                directory,
+                lambda: _controller_lock(pl.run),
+                _controller_doc,
+                _write_controller_doc,
+            )
+            if deadline.expired():
+                reply = deadline.failure()
+        return accept_reply(pl, attempt, reply)
+
+
 def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | None = None) -> dict:
     """Accept a worker reply for an attempt (the controller's only way to take a worker result).
     The reply is validated, persisted with its digest, then submitted; a repeat of the identical
@@ -1229,7 +1267,7 @@ class Controller:
         return out
 
     @PB.read_scope()
-    def dispatch(self, attempt: str | None) -> dict:
+    def dispatch(self, attempt: str | None, launch_prompt_id=None) -> dict:
         """Prompt the worker with one attempt's packet and accept its reply (idempotent: an
         attempt already persisted is settled, a reply the worker already wrote is accepted
         without prompting again)."""
@@ -1247,6 +1285,9 @@ class Controller:
                 locks.enter_context(_exclusive_lock(adir, blocking=False))
             except BlockingIOError as exc:
                 raise MomoError("controller-busy", f"attempt {attempt} is being dispatched") from exc
+            if isinstance(self.worker, AcpxWorker):
+                with _controller_lock(self.run):
+                    self.worker.timeout = _dispatch_timeout(self.run, launch_prompt_id, self.worker.timeout)
             return self._dispatch_packet(attempt, adir, packet)
 
     def _dispatch_packet(self, attempt: str, adir: Path, packet: dict) -> dict:
@@ -1258,7 +1299,19 @@ class Controller:
         if pending is not None:
             with self._lease_guard():
                 return {"result": "ok", "settled": True, **_send(self.pl, pending, owner=packet.get("owner"))}
+        deadline = None
+        if isinstance(self.worker, AcpxWorker):
+            deadline = Deadline(
+                self.run, attempt, adir, self._lease_guard, _controller_doc, _write_controller_doc
+            )
+            self.worker.deadline = deadline
+            if deadline.data:
+                self.worker.timeout = max(0, math.ceil(deadline.remaining()))
         reply = rewrites.live_json(self.run.path, adir / "result.json")
+        if deadline and reply is not None:
+            deadline.observe_result(adir / "result.json")
+        if deadline and deadline.expired():
+            reply = deadline.failure()
         if reply is None:
             alias = packet.get("owner")
             if not isinstance(alias, str):
@@ -1267,9 +1320,21 @@ class Controller:
             self._require_ready(alias, st)
             reply = self._worker_reply(packet)
         with self._lease_guard():
+            if (
+                deadline
+                and deadline.data
+                and not deadline.data.get("expiry")
+                and (adir / "result.json").exists()
+            ):
+                deadline.observe_result(adir / "result.json")
+                if deadline.expired():
+                    deadline.data["expiry"] = "worker-timeout"
+                    deadline.save()
+                    reply = {"status": "failed", "summary": "worker-timeout"}
             ack = accept_reply(self.pl, attempt, reply, packet.get("owner"))
         self.beat("dispatched", attempt=attempt, owner=packet.get("owner"))
-        return {"result": "ok", "owner": packet.get("owner"), **ack}
+        expiry = deadline.data.get("expiry") if deadline and deadline.data else None
+        return {"result": "ok", "owner": packet.get("owner"), **ack, **({"reason": expiry} if expiry else {})}
 
     def _worker_reply(self, packet: dict) -> Any:
         Q.reject_dispatch(packet)
@@ -1627,7 +1692,69 @@ def state_digest(pl: P.Planner) -> str:
     ).hexdigest()
 
 
-def controller_packet(pl: P.Planner, sessions: Sessions, workspace: Path, prompt_id: str) -> dict:
+def _launch_timeout(run, doc):
+    prompt = doc.get("prompt") or {}
+    if not isinstance(prompt, dict) or not isinstance(doc.get("prompts", []), list):
+        raise MomoError("usage", "invalid controller launch record")
+    if (
+        "worker_timeout" not in doc
+        and "worker_timeout" not in prompt
+        and "worker_timeout_source" not in doc
+        and "worker_timeout_source" not in prompt
+        and "launch_run_id" not in doc
+        and "launch_run_id" not in prompt
+    ):
+        for receipt in (run.path / "controller").glob("prompt-*/receipt.json"):
+            if "worker_timeout" in (_read(receipt) or {}):
+                raise MomoError("usage", "missing controller launch timeout record")
+        return None
+    pinned = doc.get("worker_timeout")
+    if (
+        doc.get("launch_run_id") != run.run_id
+        or prompt.get("launch_run_id") != run.run_id
+        or type(pinned) is not int
+        or not 0 < pinned <= 2147483527
+        or type(prompt.get("worker_timeout")) is not int
+        or pinned != prompt["worker_timeout"]
+        or not prompt.get("prompt_id")
+        or (doc.get("prompts") or [None])[-1] != prompt["prompt_id"]
+    ):
+        raise MomoError("usage", "invalid controller launch timeout record")
+    return pinned
+
+
+def _dispatch_timeout(run, launch_prompt_id, requested):
+    doc = _controller_doc(run)
+    pinned = _launch_timeout(run, doc)
+    if launch_prompt_id is not None and (pinned is None or launch_prompt_id != doc["prompt"]["prompt_id"]):
+        raise MomoError("usage", "stale controller launch")
+    if pinned is not None and requested not in (None, pinned):
+        raise MomoError("usage", "dispatch conflicts with controller launch")
+    return pinned or requested or 1800
+
+
+def seconds(value):
+    if not value.isascii() or not value.isdecimal() or not 0 < int(value) <= 2147483527:
+        raise ValueError("expected positive whole seconds")
+    return int(value)
+
+
+def budget_args(p):
+    p.add_argument("--timeout", type=seconds, help="seconds per worker prompt")
+    p.add_argument(
+        "--controller-timeout",
+        type=seconds,
+        default=1800,
+        help="seconds for this controller prompt (default 1800)",
+    )
+    p.add_argument(
+        "--wait-timeout", type=seconds, help="caller wait seconds only (default controller timeout plus 120)"
+    )
+
+
+def controller_packet(
+    pl: P.Planner, sessions: Sessions, workspace: Path, prompt_id: str, timeout=1800
+) -> dict:
     """The attempt-scoped controller packet: the run, the pinned role and the only verbs the
     controller may use to change the graph (argv templates; ``{attempt}``/``{owner}`` filled in)."""
     run = pl.run
@@ -1653,7 +1780,18 @@ def controller_packet(pl: P.Planner, sessions: Sessions, workspace: Path, prompt
         "role": disp._role(CONTROLLER_PROCESS, CONTROLLER_ROLE),
         "verbs": {
             "step": [*base, "controller-step", *tail, *ws],
-            "dispatch": [*base, "dispatch", *tail, *ws, "--attempt", "{attempt}"],
+            "dispatch": [
+                *base,
+                "dispatch",
+                *tail,
+                *ws,
+                "--attempt",
+                "{attempt}",
+                "--launch-prompt-id",
+                prompt_id,
+                "--timeout",
+                str(timeout),
+            ],
             "close": [*base, "close", *tail, *ws, "--owner", "{owner}"],
             "observe": [*base, "observe", *tail],
         },
@@ -1662,20 +1800,59 @@ def controller_packet(pl: P.Planner, sessions: Sessions, workspace: Path, prompt
 
 
 @PB.read_scope()
+def _controller_expired(log):
+    """Only an explicit adapter timeout event establishes the cause of an exit."""
+    if not log.is_file():
+        return False
+    with log.open("rb") as stream:
+        stream.seek(max(0, log.stat().st_size - 65536))
+        for line in reversed(stream.readlines()):
+            try:
+                event = json.loads(line)
+            except (ValueError, UnicodeError):
+                continue
+            if isinstance(event, dict) and event.get("type") == "error":
+                return event.get("code") in ("TIMEOUT", "PROMPT_TIMEOUT", "ACPX_TIMEOUT")
+    return False
+
+
 def launch_controller(
-    pl: P.Planner, sessions: Sessions, workspace: Path, *, timeout: int = 1800, wait: bool = False
+    pl: P.Planner,
+    sessions: Sessions,
+    workspace: Path,
+    *,
+    timeout=None,
+    wait: bool = False,
+    controller_timeout=1800,
+    wait_timeout=None,
 ) -> dict:
     """Prompt the run's controller session with a fresh controller packet. Returns a receipt at
     once (session names and acpx ids, prompt id, pid, heartbeat file); ``wait`` also waits for
     the controller's turn to end and reports the run's state. Never runs the decision loop."""
     run = pl.run
     with _controller_lock(run):
-        proc, receipt, pdir = _launch_prompt(pl, sessions, workspace, timeout)
+        proc, receipt, pdir = _launch_prompt(
+            pl, sessions, workspace, timeout, controller_timeout, wait_timeout, wait
+        )
     if not wait:
         return {"result": "ok", "action": "launched", "receipt": receipt}
     PB.discard_read_view()
-    rc = proc.wait(timeout=timeout + 120)
+    try:
+        rc = proc.wait(timeout=receipt["wait_timeout"])
+    except subprocess.TimeoutExpired:
+        waiting = {**receipt, "wait_expiry": "caller-wait-timeout", "wait_ended_at": _now()}
+        with _controller_lock(run):
+            doc = _controller_doc(run)
+            current = doc.get("prompt") or {}
+            if current.get("prompt_id") == receipt["prompt_id"]:
+                current.update(wait_expiry=waiting["wait_expiry"], wait_ended_at=waiting["wait_ended_at"])
+                _write_controller_doc(run, doc)
+                waiting = current
+            T._write_json(pdir / "receipt.json", waiting)
+        return {"result": "in-progress", "reason": "caller-wait-timeout", "receipt": waiting}
     receipt.update(exit=rc, ended_at=_now())
+    if rc and _controller_expired(pdir / "acpx.log"):
+        receipt["controller_expiry"] = "controller-timeout"
     T._write_json(pdir / "receipt.json", receipt)
     with _controller_lock(run):
         doc = _controller_doc(run)
@@ -1697,6 +1874,7 @@ def launch_controller(
         "result": result,
         "action": "waited",
         "receipt": receipt,
+        **({"expiry": receipt["controller_expiry"]} if "controller_expiry" in receipt else {}),
         "observe": view,
         "redactions": view.get("redactions", []),
         **({"redaction_warning": view["redaction_warning"]} if "redaction_warning" in view else {}),
@@ -1709,7 +1887,7 @@ def launch_controller(
 
 
 def _launch_prompt(
-    pl: P.Planner, sessions: Sessions, workspace: Path, timeout: int
+    pl: P.Planner, sessions: Sessions, workspace: Path, timeout, controller_timeout, wait_timeout, wait
 ) -> tuple[subprocess.Popen, dict, Path]:
     """Launch and register one prompt while the caller holds the controller lock."""
     run = pl.run
@@ -1724,9 +1902,26 @@ def _launch_prompt(
     recs = {r: sessions.ensure(r) for r in ROLES}
     n = len(doc.get("prompts") or []) + 1
     prompt_id = f"prompt-{n:03d}"
+    previous = _launch_timeout(run, doc)
     pdir = run.path / "controller" / prompt_id
     pdir.mkdir(parents=True, exist_ok=True)
-    packet = controller_packet(pl, sessions, Path(workspace).resolve(), prompt_id)
+    effective = timeout if timeout is not None else previous or 1800
+    grace = 120 if wait and wait_timeout is None else 0
+    budgets = dict(
+        launch_run_id=run.run_id,
+        worker_timeout=effective,
+        previous_worker_timeout=previous,
+        worker_timeout_source="explicit"
+        if timeout is not None
+        else "inherited"
+        if previous is not None
+        else "default",
+        controller_timeout=controller_timeout,
+        wait_timeout=(wait_timeout or controller_timeout + grace) if wait else None,
+        wait_grace=grace,
+    )
+    packet = controller_packet(pl, sessions, Path(workspace).resolve(), prompt_id, effective)
+    packet.update(budgets)
     T._write_json(pdir / "packet.json", packet)
     prompt = pdir / "prompt.md"
     prompt.write_text(
@@ -1736,8 +1931,9 @@ def _launch_prompt(
         encoding="utf-8",
     )
     PB.discard_read_view()
-    proc = sessions.launch(CONTROLLER, prompt, timeout, pdir / "acpx.log", parent="execute")
+    proc = sessions.launch(CONTROLLER, prompt, controller_timeout, pdir / "acpx.log", parent="execute")
     receipt = {
+        **budgets,
         "prompt_id": prompt_id,
         "pid": proc.pid,
         "host": platform.node(),
@@ -1757,7 +1953,12 @@ def _launch_prompt(
         "exit": None,
     }
     T._write_json(pdir / "receipt.json", receipt)
-    doc.update(prompt=receipt, prompts=[*(doc.get("prompts") or []), prompt_id], sessions=packet["sessions"])
+    doc.update(
+        **budgets,
+        prompt=receipt,
+        prompts=[*(doc.get("prompts") or []), prompt_id],
+        sessions=packet["sessions"],
+    )
     _write_controller_doc(run, doc)
     return proc, receipt, pdir
 
@@ -1768,6 +1969,8 @@ def finish_prompt(run: G.Run) -> None:
         doc = _controller_doc(run)
         p = doc.get("prompt")
         if p and p.get("exit") is None and p.get("host") == platform.node() and not _alive(p.get("pid")):
+            if _controller_expired(run.path / "controller" / p["prompt_id"] / "acpx.log"):
+                p["controller_expiry"] = "controller-timeout"
             p["exit"] = "ended"
             _write_controller_doc(run, doc)
 

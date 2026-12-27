@@ -1,0 +1,14 @@
+{
+ "ack": {
+  "attempt": "538f987ca38b440248230aae3ff2e66213e5ff259e5701ca27a7ee805a9eb978",
+  "element": "plan-task#task/do",
+  "kind": "complete",
+  "n": 2,
+  "occurrence": "11ab5433b71ecadaeca865f9cccd43c05a5a7a39f8cb3a6793c5a7d1595314b4",
+  "result_sha256": "2985f4062ee8302adc879e43b59230ed3470c6039492c36fce096f5c4ef2fae3",
+  "run": "8798b40728dcf01f87dbe78717b3b8f862d4d3cfee3be9f1fbb48f7a40771c11"
+ },
+ "acked_at": "2026-12-27T03:56:00+00:00",
+ "kind": "complete",
+ "replayed": false
+}

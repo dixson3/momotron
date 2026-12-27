@@ -224,6 +224,8 @@ def test_installed_momorun_helpers(installed, tmp_path):
         sol.replace(" ", "/"),
         "--timeout",
         "3600",
+        "--controller-timeout",
+        "3600",
     ]
     assert cwd == str(delivery)
     assert (stdout, stderr, exit_code, session) == ("acpx prompt exit 17\n", "", 17, "raw output\n")

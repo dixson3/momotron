@@ -22,6 +22,7 @@ from momotron_lib import graph_execute as X
 from momotron_lib import graph_layout as G
 from momotron_lib import graph_policy as Y
 from momotron_lib import pim_backend as PB
+from momotron_lib import worker_deadline as WD
 from momotron_lib.errors import MomoError
 from test_graph_layout import ENTRY, _env, no_leaked_owners  # noqa: F401 - owner hygiene
 from test_graph_policy import policy, rule
@@ -548,8 +549,7 @@ def _x(tmp_path, pl, fake, verb, *args, env=None, historical=True) -> tuple[int,
         [
             sys.executable,
             str(ENTRY),
-            "graph",
-            verb,
+            *(["run"] if verb == "run" else ["graph", verb]),
             str(pl.run.plan.path),
             *(["--run", pl.run.run_id] if historical else []),
             *map(str, args),
@@ -717,6 +717,14 @@ def test_execute_prompts_the_controller_session_which_alone_dispatches_the_worke
     code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws, env=env)
     assert code == 0 and out["action"] == "launched", out
     rc = out["receipt"]
+    assert rc["worker_timeout"] == rc["controller_timeout"] == 1800
+    assert rc["wait_timeout"] is None
+    directory = pl.run.path / "controller" / rc["prompt_id"]
+    packet = json.loads((directory / "packet.json").read_text())
+    assert json.loads((directory / "receipt.json").read_text()) == rc
+    assert packet["worker_timeout"] == 1800
+    assert packet["verbs"]["dispatch"][-4:] == ["--launch-prompt-id", rc["prompt_id"], "--timeout", "1800"]
+    assert all(argv.count("--timeout") == int(name == "dispatch") for name, argv in packet["verbs"].items())
     names = {r: rc["sessions"][r]["name"] for r in X.ROLES}
     assert names["controller"] != names["worker"] and all(
         rc["sessions"][r]["acpx_record_id"] for r in X.ROLES
@@ -772,14 +780,157 @@ def test_execute_prompts_the_controller_session_which_alone_dispatches_the_worke
     one_result_per_attempt(X.Controller(pl, workspace, Worker()))
 
 
+def test_concurrent_launch_pins_only_winner(setup, workspace, tmp_path, fake_acpx):
+    from concurrent.futures import ThreadPoolExecutor
+
+    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
+    marker = tmp_path / "hold-worker"
+    marker.touch()
+
+    def launch(seconds):
+        return _x(
+            tmp_path,
+            pl,
+            fake_acpx,
+            "execute",
+            "--workspace",
+            workspace,
+            "--timeout",
+            seconds,
+            env={"FAKE_WORKER_PAUSE": str(marker)},
+        )
+
+    try:
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(launch, [3600, 5400]))
+        assert sorted(code for code, _ in results) == [0, 2], results
+        winner = next(out["receipt"] for code, out in results if code == 0)
+        doc = X._controller_doc(pl.run)
+        assert doc["prompts"] == [winner["prompt_id"]]
+        assert doc["worker_timeout"] == winner["worker_timeout"]
+    finally:
+        marker.unlink()
+    _wait_dead(winner["pid"])
+
+
+def test_stale_waiter_cannot_replace_new_launch(setup, workspace, tmp_path, fake_acpx, monkeypatch):
+    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
+    ws = ("--workspace", workspace)
+    code, launched = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--timeout", "5400")
+    assert code == 0
+    first = launched["receipt"]
+    directory = Path(first["packet"]).parent
+
+    class LateWaiter:
+        def wait(self, timeout):
+            _wait_dead(first["pid"])
+            code, newer = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--timeout", "3600", "--wait")
+            assert code == 0, newer
+            return 0
+
+    monkeypatch.setattr(X, "_launch_prompt", lambda *args: (LateWaiter(), first, directory))
+    X.launch_controller(pl, None, workspace, wait=True)
+    doc = X._controller_doc(pl.run)
+    assert doc["prompt"]["prompt_id"] != first["prompt_id"]
+    assert doc["previous_worker_timeout"] == 5400 and doc["worker_timeout"] == 3600
+    assert json.loads((directory / "receipt.json").read_text())["worker_timeout"] == 5400
+
+
+def test_run_waits_with_independent_budgets(setup, workspace, tmp_path, fake_acpx):
+    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
+    code, out = _x(
+        tmp_path,
+        pl,
+        fake_acpx,
+        "run",
+        "--workspace",
+        workspace,
+        "--timeout",
+        "5400",
+        "--controller-timeout",
+        "300",
+        "--wait-timeout",
+        "120",
+        historical=False,
+    )
+    assert code == 0, out
+    receipt = out["receipt"]
+    assert receipt["worker_timeout"] == 5400 and receipt["controller_timeout"] == 300
+    assert receipt["wait_timeout"] == 120 and receipt["wait_grace"] == 0
+
+
+def test_invalid_launch_budgets(setup, workspace, tmp_path, fake_acpx):
+    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
+    for value in ("0", "-1", "1.5", "abc", "99999999999999999999999999"):
+        code, out = _x(tmp_path, pl, fake_acpx, "execute", "--workspace", workspace, "--timeout", value)
+        assert code == 2, out
+    code, out = _x(tmp_path, pl, fake_acpx, "execute", "--workspace", workspace, "--wait-timeout", "2")
+    assert code == 2, out
+    assert not (pl.run.path / "controller").exists()
+
+
+def test_caller_wait_expiry_leaves_controller_live(setup, workspace, tmp_path, fake_acpx):
+    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
+    marker = tmp_path / "pause"
+    marker.touch()
+    try:
+        code, out = _x(
+            tmp_path,
+            pl,
+            fake_acpx,
+            "execute",
+            "--workspace",
+            workspace,
+            "--wait",
+            "--wait-timeout",
+            "1",
+            "--timeout",
+            "3600",
+            "--controller-timeout",
+            "3600",
+            "--acpx-agent",
+            "pi",
+            "--model",
+            "provider/model",
+            env={"FAKE_WORKER_PAUSE": str(marker)},
+        )
+        assert code == 12 and out["reason"] == "caller-wait-timeout", out
+        receipt = out["receipt"]
+        assert receipt["exit"] is None and receipt["wait_grace"] == 0
+        for _ in range(300):
+            workers = [p for p in _db(fake_acpx)["prompts"] if p["role"] == "worker"]
+            if workers:
+                break
+            time.sleep(0.1)
+        assert len(workers) == 1
+        os.kill(workers[0]["pid"], 0)
+        for prompt in _db(fake_acpx)["prompts"]:
+            argv = prompt["argv"]
+            assert argv[argv.index("--timeout") + 1] == "3600"
+            assert "pi" in argv and "provider/model" in argv
+        assert X.observe(pl)["controller"]["state"] == "running"
+        assert json.loads((Path(receipt["packet"]).parent / "receipt.json").read_text())["exit"] is None
+    finally:
+        marker.unlink()
+    _wait_dead(receipt["pid"])
+    assert all(node["closed"] for node in X.observe(pl)["graph"].values())
+    one_result_per_attempt(X.Controller(pl, workspace, Worker()))
+
+
 def test_a_decision_gate_through_the_controller_session(setup, workspace, tmp_path, fake_acpx):
     pl = setup(pol={**policy(EPIC_ADR, DOCS_MAY), "gates": [GATE]})
     ws = ("--workspace", workspace)
     before = X.state_digest(pl)
     assert X.observe(pl)["interventions"] == []
-    code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--wait")
+    code, out = _x(
+        tmp_path, pl, fake_acpx, "execute", *ws, "--wait", "--timeout", "5400", "--controller-timeout", "2400"
+    )
     assert code == 11 and out["result"] == "blocked-human", out
     first = out["receipt"]
+    assert first["wait_timeout"] == 2520 and first["wait_grace"] == 120
+    for prompt in _db(fake_acpx)["prompts"]:
+        argv = prompt["argv"]
+        assert argv[argv.index("--timeout") + 1] == ("2400" if prompt["role"] == "controller" else "5400")
     assert json.loads(Path(first["packet"]).read_text())["state_sha256"] == before
     assert out["observe"]["interventions"][0]["owner"] == "t2"
     assert out["observe"]["graph"]["e1"]["closed"]
@@ -804,9 +955,14 @@ def test_a_decision_gate_through_the_controller_session(setup, workspace, tmp_pa
         "operator",
     )
     assert code == 0, ans
-    code, done = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--wait")
+    code, done = _x(tmp_path, pl, fake_acpx, "execute", *ws, "--wait", env={"FAKE_DISPATCH_PROBES": "1"})
     assert code == 0 and done["result"] == "completed", done
     assert done["receipt"]["prompt_id"] != first["prompt_id"]
+    probes = [c for c in _db(fake_acpx)["controller"] if c["verb"] in ("conflict", "stale")]
+    assert {c["verb"] for c in probes} == {"conflict", "stale"}
+    assert all(c["exit"] == 2 for c in probes)
+    assert done["receipt"]["worker_timeout"] == 5400
+    assert done["receipt"]["controller_timeout"] == 1800
     code, seen = _x(tmp_path, pl, fake_acpx, "observe")
     assert code == 0 and seen["interventions"] == [] and all(g["closed"] for g in seen["graph"].values())
 
@@ -824,6 +980,173 @@ def test_a_decision_gate_through_the_controller_session(setup, workspace, tmp_pa
     assert len({p["record"] for p in ctl_prompts}) == 1  # the SAME controller session resumed
     assert {p["session"] for p in db["prompts"] if p["role"] == "worker"} == {names["worker"]}
     one_result_per_attempt(X.Controller(pl, workspace, Worker()))
+
+
+@pytest.mark.parametrize(
+    ("budget", "elapsed"), [(5400, 1801), (3600, 1801), (1800, 1799), (1800, 1800), (1800, 1801)]
+)
+def test_interrupted_prompt_keeps_original_deadline(setup, workspace, tmp_path, fake_acpx, budget, elapsed):
+    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
+    ws = ("--workspace", workspace, "--wait")
+    clock = tmp_path / "sitecustomize.py"
+    clock.write_text(
+        "import time, os\nreal = time.monotonic\nfixed = real()\ntime.monotonic = lambda: fixed + float(os.environ.get('OFFSET', 0))\n"
+    )
+    env = {"PYTHONPATH": str(tmp_path), "FAKE_INTERRUPT_DISPATCH": "yes"}
+    options = [] if budget == 1800 else ["--timeout", str(budget)]
+    code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws, *options, env=env)
+    assert code == 1, out
+    first = next(p for p in _db(fake_acpx)["prompts"] if p["role"] == "worker")
+    evidence = pl.run.path / "attempts" / first["attempt"] / "worker-deadline.json"
+    original = json.loads(evidence.read_text())
+    clock.write_text(f"import time\ntime.monotonic = lambda: {original['start'] + elapsed!r}\n")
+    if elapsed == budget:
+        late = tmp_path / "late.json"
+        late.write_text(json.dumps({"status": "succeeded", "summary": "late", "outputs": {}}))
+        code, out = _x(
+            tmp_path,
+            pl,
+            fake_acpx,
+            "worker-reply",
+            "--attempt",
+            first["attempt"],
+            "--result",
+            late,
+            env={"PYTHONPATH": str(tmp_path)},
+        )
+        assert code == 0, out
+        pending = json.loads(evidence.with_name("pending.json").read_text())
+        assert "worker-timeout" in json.dumps(pending)
+    elif elapsed > budget:
+        evidence.with_name("result.json").write_text(
+            json.dumps({"status": "succeeded", "summary": "late", "outputs": {}})
+        )
+    code, out = _x(
+        tmp_path, pl, fake_acpx, "execute", *ws, "--timeout", "3600", env={"PYTHONPATH": str(tmp_path)}
+    )
+    assert code == 0, out
+    resumed = json.loads(evidence.read_text())
+    assert resumed["deadline"] == original["deadline"] and resumed["seconds"] == budget
+    prompts = [p for p in _db(fake_acpx)["prompts"] if p.get("attempt") == first["attempt"]]
+    expected = [str(budget)]
+    if elapsed < budget:
+        expected.append(str(budget - elapsed))
+    else:
+        assert resumed["expiry"] == "worker-timeout"
+    assert [p["argv"][p["argv"].index("--timeout") + 1] for p in prompts] == expected
+    one_result_per_attempt(X.Controller(pl, workspace, Worker()))
+
+
+def test_cleanup_expiry_does_not_disclose_adapter_arguments(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    run = SimpleNamespace(run_id="run")
+    doc = {}
+    deadline = WD.Deadline(run, "a", tmp_path, nullcontext, lambda _: doc, lambda *_: None)
+    secret = "PRIVATE-CREDENTIAL-SENTINEL"
+    proc = Mock(pid=99999999)
+    proc.wait.side_effect = subprocess.TimeoutExpired([secret], 1, output=secret, stderr=secret)
+    monkeypatch.setattr(WD.subprocess, "Popen", Mock(return_value=proc))
+    monkeypatch.setattr(WD.os, "killpg", Mock())
+    with pytest.raises(MomoError) as error:
+        deadline.run_prompt(["fake", "--timeout", "1", secret], tmp_path, {}, 1)
+    assert proc.wait.call_args_list[-1] == call(timeout=60)
+    assert deadline.data["cleanup_expiry"] == "cleanup-timeout"
+    assert "terminated_at" not in deadline.data
+    assert secret not in deadline.path.read_text() + str(error.value.to_json())
+
+
+def test_controller_timeout_requires_explicit_evidence(tmp_path):
+    log = tmp_path / "acpx.log"
+    log.write_text("secret timeout exit 124\n")
+    assert not X._controller_expired(log)
+    log.write_text(json.dumps({"type": "error", "code": "PROMPT_TIMEOUT"}))
+    assert X._controller_expired(log)
+
+
+def test_detached_writer_prevents_redispatch(setup, workspace, tmp_path, fake_acpx):
+    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
+    gate = tmp_path / "writer.fifo"
+    os.mkfifo(gate)
+    ws = ("--workspace", workspace, "--wait")
+    with gate.open("r+b", buffering=0) as release:
+        code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws, env={"FAKE_DETACHED_WRITER": str(gate)})
+        assert code == 12, out
+        first = next(p for p in _db(fake_acpx)["prompts"] if p["role"] == "worker")
+        code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws)
+        assert code == 12, out
+        assert len([p for p in _db(fake_acpx)["prompts"] if p["role"] == "worker"]) == 1
+        release.write(b"1")
+    path = pl.run.path / "attempts" / first["attempt"] / "result.json"
+    for _ in range(100):
+        if path.exists() and path.stat().st_size:
+            break
+        time.sleep(0.01)
+    assert path.exists()
+    code, out = _x(tmp_path, pl, fake_acpx, "execute", *ws)
+    assert code == 0, out
+    assert len([p for p in _db(fake_acpx)["prompts"] if p.get("attempt") == first["attempt"]]) == 1
+    one_result_per_attempt(X.Controller(pl, workspace, Worker()))
+
+
+def test_legacy_launch_records_are_read_only():
+    from types import SimpleNamespace
+
+    root = Path(__file__).resolve().parents[1] / ".momotron/plans/okf-sync/runs/20261226-01"
+    run = SimpleNamespace(path=root, run_id=root.name)
+    records = sorted((root / "controller").glob("prompt-*/receipt.json"))
+    assert len(records) == 5
+    for path in records:
+        packet_path = path.with_name("packet.json")
+        original = (packet_path.read_bytes(), path.read_bytes())
+        packet, receipt = map(json.loads, original)
+        assert packet["prompt_id"] == receipt["prompt_id"]
+        assert "--timeout" not in packet["verbs"]["dispatch"]
+        assert X._launch_timeout(run, {"prompt": receipt}) is None
+        assert (packet_path.read_bytes(), path.read_bytes()) == original
+
+
+def test_deadline_rejects_uncertain_evidence(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    run = SimpleNamespace(run_id="run")
+    pin = dict(
+        run="run",
+        attempt="a",
+        host=WD.platform.node(),
+        writer_id="test-writer",
+        writer_tick=10**17,
+        boot=WD.boot(),
+        start=0,
+        seconds=1800,
+        deadline=1800,
+        started_at=WD.now().isoformat(),
+    )
+    doc = {"worker_starts": {"a": pin}}
+
+    def reopen():
+        return WD.Deadline(run, "a", tmp_path, nullcontext, lambda _: doc, None)
+
+    path = tmp_path / "worker-deadline.json"
+    for content in [
+        None,
+        "{",
+        json.dumps(dict(pin, pgid=os.getpgrp())),
+        json.dumps(dict(pin, pgid=99999999, deadline=1801)),
+        json.dumps(dict(pin, pgid=99999999, boot="other")),
+    ]:
+        if content is not None:
+            path.write_text(content)
+        with pytest.raises(MomoError):
+            reopen()
+    path.write_text(json.dumps(dict(pin, pgid=99999999, terminated_at=WD.now().isoformat())))
+    fifo = tmp_path / "worker-output.fifo"
+    os.mkfifo(fifo)
+    with fifo.open("r+b", buffering=0), pytest.raises(MomoError):
+        reopen()
+    assert reopen().data["seconds"] == 1800
 
 
 def test_a_controller_restart_resumes_with_the_same_attempts(setup, workspace, tmp_path, fake_acpx):

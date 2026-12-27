@@ -4,6 +4,15 @@ description: Plan, review and execute multi-step work through the Momotron graph
 ---
 # momotron
 
+### Prompt timeouts and recovery
+
+Use positive whole seconds. `momotron graph execute PLAN --timeout 5400 --controller-timeout 3600 --wait --wait-timeout 90` gives each new worker attempt 5400 seconds, the controller 3600 seconds and the caller 90 seconds. `momotron run PLAN --timeout 3600` waits implicitly. Detached execute rejects `--wait-timeout`. The default wait includes 120 seconds beyond the controller budget. An explicit wait has zero grace. Exit 12 with `caller-wait-timeout` leaves the run live. Use `momotron graph observe PLAN` to check progress.
+
+Worker and controller defaults are independently 1800 seconds. Relaunch inherits the run's worker budget. An explicit override applies to future attempts. Each controller launch gets its own lifetime. Momorun sets both to 3600. Archived receipts with missing fields have unknown budgets and exit causes. Their controller lifetime gives no evidence of the worker limit.
+
+After session setup, the first worker prompt pins a monotonic deadline in the attempt's `worker-deadline.json`. Recovery checks the host, boot and previous process group before using the remaining seconds. A live writer or uncertain evidence blocks redispatch. At expiry the worker fails and follows normal rework. Cleanup has up to 60 additional seconds. Only a new attempt receives a fresh budget. Pending acknowledgements replay without another prompt.
+
+
 Run the CLI shipped with this skill. Resolve it relative to this file, never the working directory. For worktree-isolated delivery with Astra reviews, Sol implementation and overseer progress reports, use the optional `momorun` companion alongside this skill.
 
 ```bash

@@ -54,6 +54,7 @@ def record_prompt(db, name, **kw):
     db["prompts"].append(
         {
             "order": len(db["prompts"]) + 1,
+            "argv": sys.argv[1:],
             "session": name,
             "record": db["sessions"][f"{cwd}\0{name}"]["record"],
             "role_env": os.environ.get("MOMOTRON_PROMPT_ROLE"),
@@ -89,7 +90,7 @@ def controller(name, packet_path):
             {"prompt": packet["prompt_id"], "verb": verb, "exit": p.returncode, "out": out}
         )
         save(db)
-        if p.returncode == 70:
+        if p.returncode == 70 or p.returncode == -9:
             os._exit(70)
         return out
 
@@ -101,7 +102,17 @@ def controller(name, packet_path):
             break
         d = last["decision"]
         if d["action"] == "dispatch":
-            r = run("dispatch", [a.replace("{attempt}", d["attempt"]) for a in verbs["dispatch"]])
+            command = [a.replace("{attempt}", d["attempt"]) for a in verbs["dispatch"]]
+            if os.environ.get("FAKE_DISPATCH_PROBES"):
+                conflict = command.copy()
+                conflict[conflict.index("--timeout") + 1] = "99"
+                run("conflict", conflict)
+                stale = command.copy()
+                stale[stale.index("--launch-prompt-id") + 1] = "prompt-001"
+                run("stale", stale)
+                index = command.index("--timeout")
+                del command[index : index + 2]
+            r = run("dispatch", command)
         else:
             r = run("close", [a.replace("{owner}", d["owner"]) for a in verbs["close"]])
         if r.get("result") == "error":
@@ -178,6 +189,28 @@ if words[:1] == ["prompt"]:
     packet = json.load(open(packet_path))
     owner = packet["owner"]
     record_prompt(db, name, role="worker", attempt=packet["attempt"], owner=owner, hook=packet.get("hook"))
+    if gate := os.environ.get("FAKE_DETACHED_WRITER"):
+        subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                'import sys; open(sys.argv[1]).read(); open(sys.argv[2],"w").write(sys.argv[3])',
+                gate,
+                result_path,
+                json.dumps({"status": "succeeded", "summary": "writer finished", "outputs": {}}),
+            ],
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        sys.exit(0)
+    if os.environ.get("FAKE_INTERRUPT_DISPATCH"):
+        os.kill(os.getppid(), 9)
+        sys.exit(70)
+    marker = os.environ.get("FAKE_WORKER_PAUSE")
+    while marker and os.path.exists(marker):
+        time.sleep(0.1)
     if f"{owner}:{packet.get('hook')}" in (os.environ.get("FAKE_GRAPH_HOOK_UPDATE") or "").split(","):
         reply = {
             "status": "succeeded",
