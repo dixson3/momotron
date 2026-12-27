@@ -1,0 +1,29 @@
+{
+ "notes": [
+  {
+   "id": "g1-r2-red-team-1",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "recovery",
+   "text": "Exercise the late-result rule through graph worker-reply as well as dispatch. verbs_graph.py calls accept_reply directly for this verb. Stop dispatch after the deadline is pinned, advance past expiry with no pending.json, then supply a late success via --result. Verify it cannot settle as success, while an already persisted on-time outcome still replays identically."
+  },
+  {
+   "id": "g1-r2-red-team-2",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "recovery",
+   "text": "Include a detached writer in the live-writer test. Momorun\u2019s transport wraps acpx, and acpx can delegate a prompt to a detached queue owner. Have the fake prompt client exit while a separate process can still write result.json. Redispatch must remain blocked until the writer is known to have stopped. The client PID alone cannot establish that."
+  },
+  {
+   "id": "g1-r2-review-1",
+   "role": "review",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "recovery",
+   "text": "Test reopening after expiry with a result recorded before the deadline and with one written afterward. Assert that the timely result settles once and the late result cannot succeed, so replay and expiry are tested together."
+  }
+ ],
+ "subject": "1eef7baf68e4db7ca2fb635495a18ed575ca029733db70db893e0ba362726fb1"
+}
