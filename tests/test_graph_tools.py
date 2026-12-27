@@ -118,7 +118,15 @@ def test_run_start_pins_the_bundled_tools(started):
     run, _ = started
     m = json.loads((run.inputs_dir / "manifest.json").read_text())
     tools = m["bundled_tools"]["tools"]
-    assert set(tools) == {"adr-index-check", "index-entry", "findings-check", "text-metrics", "md-link-check"}
+    assert set(tools) == {
+        "adr-index-check",
+        "index-entry",
+        "findings-check",
+        "text-metrics",
+        "md-link-check",
+        "okf-scan",
+        "okf-validate",
+    }
     for tid, t in tools.items():
         assert t["script_sha256"] == T.sha256_file(run.inputs_dir / "tools" / t["script"])
         assert t["script_sha256"] == T.sha256_file(T.REGISTRY_DIR / t["script"])
@@ -508,3 +516,110 @@ def test_the_link_check_decodes_percent_encoded_paths(tmp_path):
     out = json.loads(proc.stdout)
     assert proc.returncode == 1 and out["links"] == 3
     assert out["problems"] == [f"{(docs / 'index.md').as_posix()}: broken link attempt%232/result.json"]
+
+
+@pytest.mark.parametrize("tid", ["okf-scan", "okf-validate"])
+def test_okf_process(tmp_path, workspace, pim_binding, monkeypatch, tid):
+    from tests.test_okf_env import CACHE
+
+    if not CACHE.is_dir():
+        pytest.skip("Prime OKF fixture with uv run --no-project -m tests.test_okf_env")
+    monkeypatch.setenv("UV_CACHE_DIR", str(CACHE))
+    root = workspace / ".okf"
+    root.mkdir()
+    (root / "index.md").write_text('---\nokf_version: "0.3"\n---\n# Index\n')
+    page = root / "page.md"
+    page.write_text("---\ntype: concept\ntitle: SENTINEL\ndescription: SENTINEL\n---\n# Page\n")
+    args = '{:root ".okf" :now "2026-12-26T00:00:00Z"}'
+    run = _start(tmp_path, pim_binding, tool=tid, args=args, limits="{:timeout 15}")
+    with G.open_store(pim_binding, run.plan, run.store_dir) as store:
+        d = T.Dispatcher(run, pim_binding, store, workspace=workspace)
+        for bad in ({"root": "../outside"}, {"root": "/tmp"}, {"script": "override"}):
+            with pytest.raises(MomoError):
+                d._tool_call(tid, dict({"root": ".okf", "now": "2026-12-26T00:00:00Z"}, **bad), {}, "test")
+        for i in range(2):
+            if i:
+                page.write_text("---\ntype: concept\ntype: SENTINEL\n---\n")
+            pr = d.start_process("adr-tools")
+            out = d.dispatch_tool(pr, _row(d, pr, "check"))
+            report = out["tool_result"]["okf"]
+            assert report["verdict"] == ("fail" if i else "pass"), report["code"]
+            assert out["outcome"] == ("fail" if i else "complete")
+            assert report["membership"] and report["hashes"]["adapter/okf_adapter.py.lock"]
+            attempt = d.attempt_dir(out["attempt"])
+            for path in attempt.iterdir():
+                if path.is_file():
+                    assert b"SENTINEL" not in path.read_bytes()
+                    assert str(workspace).encode() not in path.read_bytes()
+            if tid == "okf-scan":
+                break
+
+
+def test_okf_negative_check(tmp_path, workspace, pim_binding, monkeypatch):
+    from tests.test_okf_env import CACHE
+
+    if not CACHE.is_dir():
+        pytest.skip("Prime the offline OKF integration cache")
+    monkeypatch.setenv("UV_CACHE_DIR", str(CACHE))
+    root = workspace / ".okf"
+    root.mkdir()
+    (root / "bad.md").write_text("---\ntype: [SENTINEL\n---\n")
+    monkeypatch.setitem(
+        globals(),
+        "PROCESS",
+        PROCESS.replace(
+            ':tool "adr-index-check" :args ARGS',
+            ':tool "okf-validate" :args {:root ".okf" :now "2026-12-26T00:00:00Z" :strict true}',
+        ),
+    )
+    run = _start(tmp_path, pim_binding)
+    with G.open_store(pim_binding, run.plan, run.store_dir) as store:
+        d = T.Dispatcher(run, pim_binding, store, workspace=workspace, params={"summary": "index"})
+        pr = d.start_process("adr-tools")
+        out = d.dispatch_tool(pr, _advance_to(d, pr, "record"))
+        assert out["outcome"] == "fail"
+        report = out["tool_result"]["checks"][0]["okf"]
+        assert report["policy"] == "strict" and report["counts"]["errors"]
+        assert "SENTINEL" not in json.dumps(out)
+        assert _status(d, pr, "record")["status"] != "succeeded"
+
+
+@pytest.mark.parametrize(
+    "member",
+    [
+        "okf/adapter/okf_adapter.py.lock",
+        "okf/okf-consume/references/trust.md",
+        "tools/okf_adapter.py",
+        "tools/registry.json",
+    ],
+)
+def test_okf_rechecks_before_claim(started, member):
+    run, make = started
+    d = make()
+    (run.inputs_dir / member).write_bytes(b"changed")
+    with pytest.raises(MomoError):
+        d._tool_call("okf-scan", {"root": ".okf", "now": "2026-12-26T00:00:00Z"}, {}, "test")
+
+
+@pytest.mark.parametrize("cold", [True, False])
+def test_okf_limits_and_setup(tmp_path, workspace, pim_binding, monkeypatch, cold):
+    from tests.test_okf_env import CACHE
+
+    if not cold and not CACHE.is_dir():
+        pytest.skip("Prime the offline OKF integration cache")
+    monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "cold" if cold else CACHE))
+    (workspace / ".okf").mkdir()
+    (workspace / ".okf/index.md").write_text("# Index\n")
+    run = _start(
+        tmp_path,
+        pim_binding,
+        tool="okf-scan",
+        args='{:root ".okf" :now "2026-12-26T00:00:00Z"}',
+        limits="{:max_output_bytes 65536}" if cold else "{:max_output_bytes 32}",
+    )
+    with G.open_store(pim_binding, run.plan, run.store_dir) as store:
+        d = T.Dispatcher(run, pim_binding, store, workspace=workspace)
+        pr = d.start_process("adr-tools")
+        out = d.dispatch_tool(pr, _row(d, pr, "check"))
+        assert out["outcome"] == "fail"
+        assert out["tool_result"]["okf"]["code"] == ("setup-required" if cold else "stdout-limit")

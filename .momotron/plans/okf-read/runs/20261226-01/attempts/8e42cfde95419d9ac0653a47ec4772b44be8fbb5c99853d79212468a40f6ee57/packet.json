@@ -1,0 +1,53 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "8e42cfde95419d9ac0653a47ec4772b44be8fbb5c99853d79212468a40f6ee57",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "Return sorted root-relative POSIX member names, sizes, SHA-256 of original file bytes and a deterministic membership digest. Bound entries, depth, bytes and time, clean up on failure and never modify the source. Resolve local links and path fields per trust.md Paths, including percent decoding, fragments, root-relative / and safe sibling references. Never fetch URLs or follow escapes. Report missing in-root targets as gaps. Test root, ancestor, index, nested and asset symlinks, swaps, special files, encoded escapes, traversal, oversized inputs and .momotron exclusion with read instrumentation proving no outside read. Verify stable digests across locations and drift on add, change or removal.",
+  "alias": "boundary",
+  "description": "scan.py Bundle.__init__ and validate.py Checker.read_okf_version read index.md before traversal checks. Dispatcher._bind_args resolves paths early and _path_digests gives a directory no digest. Add a shared stdlib reader for both adapters and manual research. Validate the raw root before generic resolution. Allow .okf or another explicit workspace-relative subdirectory. Reject absolute paths, traversal, workspace-wide selection and .momotron. Never create the root. Use a bounded private snapshot made by no-follow traversal from the workspace, rejecting symlinks and special files before reading them. Run tools only on that tree. Keep asset and directory presence for link checks. Exclude hidden descendants per the official traversal.",
+  "title": "Confine bundle reads and hash the exact membership used by the tools"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "d06bf0cbe46ddaec46b3cabdbaeef2d859369593916caa0cdebd579038a097cd",
+ "owner": "boundary",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r1-red-team-1",
+   "role": "red-team",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "boundary and portability \u2014 directory membership on resume",
+   "text": "The boundary task preserves directories for link checks but specifies hashes for file bytes. A file-only digest could miss the removal of an empty directory referenced by a local link. Include directory paths and entry types in the membership digest wherever directory presence affects a result. Test resuming after removing only that directory, with all Markdown and asset bytes unchanged, and require drift detection before further reads."
+  }
+ ],
+ "process_run": "0a9ab48ea32c1956233f10ccf27395ab69ce7233fd8248dc654887f750401d49",
+ "result_path": "{{momotron:run}}/attempts/8e42cfde95419d9ac0653a47ec4772b44be8fbb5c99853d79212468a40f6ee57/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261226-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "{{momotron:project}}"
+}

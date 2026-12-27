@@ -1,0 +1,61 @@
+{
+ "artifacts": {
+  "skills/momotron/scripts/momotron_lib/graph_tools.py": "11c68dfe3473a79a4531e727d261c0549759f845da8a6d3a65b43e9a185e764b",
+  "skills/momotron/scripts/momotron_lib/okf_dispatch.py": "9040dd6e603de29fca9287b5aeea56e3cac459b70ecd5384f2d4e0a8df728a8d",
+  "skills/momotron/scripts/momotron_lib/okf_env.py": "317ba6d4f38c89fab558a5884319b694bcf3e1c3518821b4fe6ff21f872c134c",
+  "skills/momotron/scripts/momotron_lib/okf_protocol.py": "841f966485f3d97e4cec0ad0a5f58b077bcbce797e9111ddac3297cbf1b27e13",
+  "skills/momotron/tools/registry.json": "c4a4e8498cdd0a72949cc7a6882017f4131a959f6b99e2d060b2a9a609eab696",
+  "tests/test_graph_tools.py": "aefa1e35ec66192bfc39e254e00283c9cad266f0906431bbbf86055733277f71"
+ },
+ "attempt": "c1cdf13f53d27cb4b60f976b359cc29532234f3c210e05dab006addac840975a",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [
+    "tests/test_graph_tools.py",
+    "skills/momotron/scripts/momotron_lib/graph_tools.py",
+    "skills/momotron/scripts/momotron_lib/okf_dispatch.py",
+    "skills/momotron/scripts/momotron_lib/okf_protocol.py"
+   ],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "tests/test_graph_tools.py",
+    "skills/momotron/scripts/momotron_lib/graph_tools.py",
+    "skills/momotron/scripts/momotron_lib/okf_dispatch.py",
+    "skills/momotron/scripts/momotron_lib/okf_env.py",
+    "skills/momotron/scripts/momotron_lib/okf_protocol.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "7aeac90a5827ec41f21e25aaca1b3beb16700f6e79d457e787ccfb15c12a1c39",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "da84f8fa5afe92faa58d37f01fea0200ddae92d43f24abe83ff89593f3f95835",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/tools/registry.json",
+    "tests/test_graph_tools.py",
+    "skills/momotron/scripts/momotron_lib/graph_tools.py",
+    "skills/momotron/scripts/momotron_lib/okf_dispatch.py",
+    "skills/momotron/scripts/momotron_lib/okf_env.py",
+    "skills/momotron/scripts/momotron_lib/okf_protocol.py"
+   ],
+   "summary": "Registered both read-only OKF tools, added shared pinned offline dispatch with bounded capture, retained structured failure evidence and returned check verdicts. All 77 graph tool and OKF tests passed offline, including real processes, cold cache, tightened limits and pin tampering."
+  },
+  "status": "succeeded",
+  "summary": "Registered both read-only OKF tools, added shared pinned offline dispatch with bounded capture, retained structured failure evidence and returned check verdicts. All 77 graph tool and OKF tests passed offline, including real processes, cold cache, tightened limits and pin tampering."
+ }
+}

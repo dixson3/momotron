@@ -1,0 +1,48 @@
+{
+ "artifacts": {
+  "skills/momotron/scripts/momotron_lib/okf_boundary.py": "61dff745083f30dfad5a9024a6abd77cf4c4e867322128762798a2858ace1b54",
+  "tests/test_okf_boundary.py": "a2cd190ce1dd6a1afdf6ec6fbd6ca3bf9acb9926f2e0ee391b60a10c2de5d542"
+ },
+ "attempt": "8e42cfde95419d9ac0653a47ec4772b44be8fbb5c99853d79212468a40f6ee57",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [
+    "skills/momotron/scripts/momotron_lib/okf_boundary.py",
+    "tests/test_okf_boundary.py"
+   ],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "skills/momotron/scripts/momotron_lib/okf_boundary.py",
+    "tests/test_okf_boundary.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "d06bf0cbe46ddaec46b3cabdbaeef2d859369593916caa0cdebd579038a097cd",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "65a314655c8b12f38e3b38fab55469fc7f48f4a34ef2521e8bf4dd1963c12be4",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/scripts/momotron_lib/okf_boundary.py",
+    "tests/test_okf_boundary.py"
+   ],
+   "summary": "Implemented descriptor-relative no-follow snapshot capture, directory-aware membership hashing and inventory-only link resolution. 29 offline boundary and provider tests passed. Dispatcher and adapter integration belongs to subsequent plan tasks."
+  },
+  "status": "succeeded",
+  "summary": "Implemented descriptor-relative no-follow snapshot capture, directory-aware membership hashing and inventory-only link resolution. 29 offline boundary and provider tests passed. Dispatcher and adapter integration belongs to subsequent plan tasks."
+ }
+}

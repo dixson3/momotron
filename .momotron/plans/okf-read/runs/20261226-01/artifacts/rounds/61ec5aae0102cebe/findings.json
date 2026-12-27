@@ -1,0 +1,22 @@
+{
+ "reviews": [
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "boundary and portability \u2014 directory membership on resume",
+     "text": "The boundary task preserves directories for link checks but specifies hashes for file bytes. A file-only digest could miss the removal of an empty directory referenced by a local link. Include directory paths and entry types in the membership digest wherever directory presence affects a result. Test resuming after removing only that directory, with all Markdown and asset bytes unchanged, and require drift detection before further reads."
+    }
+   ],
+   "role": "red-team",
+   "verdict": "accept"
+  },
+  {
+   "findings": [],
+   "role": "review",
+   "verdict": "accept"
+  }
+ ],
+ "round": "61ec5aae0102cebed0088d709b93c23175fb0177a352602dfecbedd90bfcc601"
+}

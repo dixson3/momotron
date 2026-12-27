@@ -1,0 +1,70 @@
+{
+ "artifacts": {
+  "skills/momotron/scripts/momotron_lib/okf.py": "162b2c1285bf7b97d70f43b72ffd224b95ef44295ea405e4ff8d2ae4f81bb2ef",
+  "skills/momotron/tools/okf/LICENSE.md": "8c6db340475136df3c1201d458fa5755698eace76e510471ecc9d857d6083dac",
+  "skills/momotron/tools/okf/manifest.json": "8f71938c386467cda2c63d8707a37c3f0dfbe8c10f4b2c4344cf6e5e9a1290d7",
+  "skills/momotron/tools/okf/okf-consume/guide.md": "52c247fb545ce0a5441afd6cd45d72410c7a71a0bd12372c9d2c2c23351eba7e",
+  "skills/momotron/tools/okf/okf-consume/references/trust.md": "a98fdcd29f6255c497fa17f353e743fda8baea08b7b4a6538da27b32c815c12f",
+  "skills/momotron/tools/okf/okf-consume/scripts/scan.py.txt": "18b3d9914faa0248ad6d3dff255cd9c27959c819228ed099b5ffb41be7057e6d",
+  "skills/momotron/tools/okf/okf-generate/guide.md": "ac0b0105b71b300c2c2a75d36846b0aeeb14630d5c4a2db98cec3563ee98d0af",
+  "skills/momotron/tools/okf/okf-generate/references/attested-computations.md": "f5b850051dd162605f07efed162adcbd1e203a65105e16a65e94011d10d3a238",
+  "skills/momotron/tools/okf/okf-generate/references/frontmatter.md": "09cf7e1c93faa98d4acb99101758b0f5c75a629706810be15e682e68dab187b1",
+  "skills/momotron/tools/okf/okf-generate/references/migration.md": "3892182f93cfbf0457b3234ee09ed07c06fb2defc6360a1a4b1c84a913b09179",
+  "skills/momotron/tools/okf/okf-generate/references/templates.md": "55ef992ec10fad7760131c7c6cdd5f9aa4d8c7d1eaea25b6f639f98807ca8f04",
+  "skills/momotron/tools/okf/okf-generate/scripts/validate.py.txt": "7f92df7d6a2118a5b7e5c388aa97de48f6ad31b942abc9e2fc7d344830661f49",
+  "tests/test_okf_provider.py": "54b98fa2eab39f74808b1097605ab733cc7b28a87c8b589f42f384b88f5c046c"
+ },
+ "attempt": "d69ad3a75f62783f3cfd73140516b69a783d5555b158648b1c809e44e810bcfe",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [
+    "skills/momotron/scripts/momotron_lib/okf.py",
+    "tests/test_okf_provider.py"
+   ],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "skills/momotron/scripts/momotron_lib/okf.py",
+    "tests/test_okf_provider.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "142beaa3cc22844ca68dc53edf2512bf994831fff3e674c296fcb0b3bcd3e2d9",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "468e220e29f80d3632f6f5e3ac5d51af7c894dd8a663ff01185d82003ff6bc5b",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/scripts/momotron_lib/okf.py",
+    "skills/momotron/tools/okf/LICENSE.md",
+    "skills/momotron/tools/okf/manifest.json",
+    "skills/momotron/tools/okf/okf-consume/guide.md",
+    "skills/momotron/tools/okf/okf-consume/references/trust.md",
+    "skills/momotron/tools/okf/okf-consume/scripts/scan.py.txt",
+    "skills/momotron/tools/okf/okf-generate/guide.md",
+    "skills/momotron/tools/okf/okf-generate/references/attested-computations.md",
+    "skills/momotron/tools/okf/okf-generate/references/frontmatter.md",
+    "skills/momotron/tools/okf/okf-generate/references/migration.md",
+    "skills/momotron/tools/okf/okf-generate/references/templates.md",
+    "skills/momotron/tools/okf/okf-generate/scripts/validate.py.txt",
+    "tests/test_okf_provider.py"
+   ],
+   "summary": "Packaged nine official resources and upstream license with pinned manifest. Independent byte-only resolution passed eight offline tests."
+  },
+  "status": "succeeded",
+  "summary": "Packaged nine official resources and upstream license with pinned manifest. Independent byte-only resolution passed eight offline tests."
+ }
+}

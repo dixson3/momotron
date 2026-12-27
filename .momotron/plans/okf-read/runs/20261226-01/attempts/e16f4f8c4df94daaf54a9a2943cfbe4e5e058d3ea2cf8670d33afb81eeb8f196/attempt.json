@@ -1,0 +1,51 @@
+{
+ "artifacts": {
+  "skills/momotron/scripts/momotron_lib/okf_env.py": "bc1605c334b56e7f2011cf6061b57e970c4d849bc2091a3fe5003fd9324ed37c",
+  "skills/momotron/scripts/momotron_lib/okf_protocol.py": "919dac91dff64c0c900000deadcdacefa9386a8f9715581bec0576b3162e44bb",
+  "skills/momotron/tools/okf_adapter.py": "0d29e86e69dbe5ed97c4680bcff0d49b5db61f65cbc50527d1235e6c9495affd",
+  "tests/test_okf_protocol.py": "34475b71db6b07289b66bc5899a891636d02546f20bb013a5be59840a59042e2"
+ },
+ "attempt": "e16f4f8c4df94daaf54a9a2943cfbe4e5e058d3ea2cf8670d33afb81eeb8f196",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "skills/momotron/scripts/momotron_lib/okf_env.py",
+    "skills/momotron/scripts/momotron_lib/okf_protocol.py",
+    "skills/momotron/tools/okf_adapter.py",
+    "tests/test_okf_protocol.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "9e3356f4520703938251eb8d05d705e4ee54a847e2735f53144eff6aafba841a",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "967bb1bc52e8446ee9377dd8091cb33de20c2487332e5703028011958ce0dd84",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/scripts/momotron_lib/okf_env.py",
+    "skills/momotron/scripts/momotron_lib/okf_protocol.py",
+    "skills/momotron/tools/okf_adapter.py",
+    "tests/test_okf_protocol.py"
+   ],
+   "summary": "Added fixed hash-verified isolated scan and validation execution, bounded process-group capture, policy and exit checks, and separate candidate metadata and safe evidence. All 40 offline OKF tests passed with the explicitly prepared cache, including both official provider locations."
+  },
+  "status": "succeeded",
+  "summary": "Added fixed hash-verified isolated scan and validation execution, bounded process-group capture, policy and exit checks, and separate candidate metadata and safe evidence. All 40 offline OKF tests passed with the explicitly prepared cache, including both official provider locations."
+ }
+}

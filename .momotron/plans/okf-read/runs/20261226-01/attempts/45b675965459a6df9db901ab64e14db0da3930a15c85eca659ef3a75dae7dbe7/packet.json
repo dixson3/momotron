@@ -1,0 +1,53 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "45b675965459a6df9db901ab64e14db0da3930a15c85eca659ef3a75dae7dbe7",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "Both installation forms ship the complete approved data, scripts, lock and license with no nested SKILL.md, YAML engine or PyYAML wheel requirement. Verify preflight and cold-cache behavior before setup and actual offline packaged scan and validation after explicit preparation, with no checkout imports or installed OKF copies. Compare decisions and registry hashes across forms. Clean basic planning works without OKF setup and creates no .okf tree. Separate any installation downloads from the offline checks.",
+  "alias": "distribution",
+  "description": "Extend tests/test_installation.py's independent tree, built distribution and scratch-home exercises. Inspect sdist and wheel contents, discover resources from the installed skill root and launch the installed entry points outside the checkout. Include an unrelated ordinary planning run with no official skills, no project bundle and an empty optional cache.",
+  "title": "Exercise packaged tools from a wheel and a standalone skill on clean hosts"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "3f5453b16a4e8a04f45593d453132cdfefa5db765d6a9e8729da12843e2463a6",
+ "owner": "distribution",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r1-red-team-1",
+   "role": "red-team",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "boundary and portability \u2014 directory membership on resume",
+   "text": "The boundary task preserves directories for link checks but specifies hashes for file bytes. A file-only digest could miss the removal of an empty directory referenced by a local link. Include directory paths and entry types in the membership digest wherever directory presence affects a result. Test resuming after removing only that directory, with all Markdown and asset bytes unchanged, and require drift detection before further reads."
+  }
+ ],
+ "process_run": "f0516f2336f53351a915f8e0c1fd8b6bce2526401d81af08f88431874f1c3892",
+ "result_path": "{{momotron:run}}/attempts/45b675965459a6df9db901ab64e14db0da3930a15c85eca659ef3a75dae7dbe7/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261226-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "{{momotron:project}}"
+}

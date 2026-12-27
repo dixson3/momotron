@@ -1,0 +1,15 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/tools/registry.json",
+   "tests/test_graph_tools.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/scripts/momotron_lib/okf_dispatch.py",
+   "skills/momotron/scripts/momotron_lib/okf_env.py",
+   "skills/momotron/scripts/momotron_lib/okf_protocol.py"
+  ],
+  "summary": "Registered both read-only OKF tools, added shared pinned offline dispatch with bounded capture, retained structured failure evidence and returned check verdicts. All 77 graph tool and OKF tests passed offline, including real processes, cold cache, tightened limits and pin tampering."
+ },
+ "status": "succeeded",
+ "summary": "Registered both read-only OKF tools, added shared pinned offline dispatch with bounded capture, retained structured failure evidence and returned check verdicts. All 77 graph tool and OKF tests passed offline, including real processes, cold cache, tightened limits and pin tampering."
+}

@@ -1,0 +1,13 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/okf_env.py",
+   "skills/momotron/scripts/momotron_lib/okf_protocol.py",
+   "skills/momotron/tools/okf_adapter.py",
+   "tests/test_okf_protocol.py"
+  ],
+  "summary": "Added fixed hash-verified isolated scan and validation execution, bounded process-group capture, policy and exit checks, and separate candidate metadata and safe evidence. All 40 offline OKF tests passed with the explicitly prepared cache, including both official provider locations."
+ },
+ "status": "succeeded",
+ "summary": "Added fixed hash-verified isolated scan and validation execution, bounded process-group capture, policy and exit checks, and separate candidate metadata and safe evidence. All 40 offline OKF tests passed with the explicitly prepared cache, including both official provider locations."
+}

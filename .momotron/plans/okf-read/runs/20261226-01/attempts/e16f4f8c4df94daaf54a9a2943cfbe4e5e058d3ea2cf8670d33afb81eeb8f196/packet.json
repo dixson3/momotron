@@ -1,0 +1,53 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "e16f4f8c4df94daaf54a9a2943cfbe4e5e058d3ea2cf8670d33afb81eeb8f196",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "Compare both providers offline at one UTC instant against the actual official scripts. Cover valid input, duplicate keys E007, malformed YAML E002, subdirectory frontmatter E004, x- extensions, unknown keys including concept okf_spec I203 and missing root index W125. Errors fail in either mode, warning-only passes by default and fails strict, info alone passes. Distinguish exit 2, crash, malformed or inconsistent JSON, timeout and oversized stdout/stderr. Enforce limits during capture and terminate children. No retries with another checker, raw messages, YAML excerpts, absolute local paths or stderr in logs. Prove with sentinel content and verify unchanged bundle bytes.",
+  "alias": "protocol",
+  "description": "Extend the locked adapter to run only the selected verified official scripts with ROOT --json --now TIME and validator-only --strict. Run scripts/scan.py and scripts/validate.py as fixed targets under the adapter interpreter with isolated imports, no shell and the private snapshot. Use the verified generate guide for interpreting validation only, never to repair a bundle. scan.py main emits an absolute bundle.path and concept data. validate.py main emits an absolute bundle and findings even on exit 1. Messages can quote source values. Separate bounded candidate metadata for research from log-safe evidence. Preserve counts, relative path, line, level, upstream code, exit, time, policy and verdict. Use stable Momotron codes for unavailable setup, invalid output, limits and execution failure.",
+  "title": "Adapt official JSON and exit codes to bounded, safe evidence"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "9e3356f4520703938251eb8d05d705e4ee54a847e2735f53144eff6aafba841a",
+ "owner": "protocol",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r1-red-team-1",
+   "role": "red-team",
+   "round": 1,
+   "severity": "nonblocking",
+   "subject": "boundary and portability \u2014 directory membership on resume",
+   "text": "The boundary task preserves directories for link checks but specifies hashes for file bytes. A file-only digest could miss the removal of an empty directory referenced by a local link. Include directory paths and entry types in the membership digest wherever directory presence affects a result. Test resuming after removing only that directory, with all Markdown and asset bytes unchanged, and require drift detection before further reads."
+  }
+ ],
+ "process_run": "cc567de96454452ff473dead19eae55d8799a35b1c49a690b51e8bae9cb336b3",
+ "result_path": "{{momotron:run}}/attempts/e16f4f8c4df94daaf54a9a2943cfbe4e5e058d3ea2cf8670d33afb81eeb8f196/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261226-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "{{momotron:project}}"
+}

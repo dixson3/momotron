@@ -52,3 +52,10 @@ def test_rerender_keeps_comments_saved_after_page_was_built(tmp_path):
         assert saved["comments"][0]["text"] == comment["text"]
     finally:
         server.server_close()
+
+
+def test_feedback_preserves_plan_profile_in_both_formats(tmp_path):
+    (tmp_path / "plan.html").write_text(render.review_scripts({"nodes": {}}))
+    snapshot = tmp_path / serve.import_feedback(tmp_path)["snapshot"]
+    assert json.loads(snapshot.read_bytes())["okf_spec"] == "MOMOTRON-PLAN"
+    assert "okf_spec: MOMOTRON-PLAN" in snapshot.with_suffix(".md").read_text().split("---")[1].splitlines()

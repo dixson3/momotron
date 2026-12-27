@@ -29,6 +29,21 @@ momotron resume demo
 
 Edit the EDN plan under `.momotron/plans/demo/plan.edn`. Follow each planning packet and submit its result with `graph plan-submit`. Use `graph observe` to see controller state and interventions. An operator answers through `graph answer` using the request ID, generation and recorded choice. A rejected decision gate blocks downstream work. `resume` reopens the same store. `graph rerun` creates a fresh one.
 
+## Read a local OKF bundle
+
+For a started plan, select the source explicitly. Basic research needs no bundle or optional setup. Run setup once with network access for official scanning and validation. Preflight and research work offline.
+
+```sh
+momotron okf setup
+momotron okf preflight
+momotron graph research demo --name budget --question 'What is the budget?' --okf-root .okf
+momotron graph research demo --name audit --question 'Which sources disagree?' --okf-root docs/knowledge --okf-validation required --okf-strict
+momotron graph plan-next demo
+momotron graph research-read demo --attempt "$ATTEMPT" --member index.md
+```
+
+Use the active retrieval attempt for `ATTEMPT`. The [research instructions](docs/graph-runtime.md#local-okf-research) cover manual reads, citations, recovery and archive verification.
+
 ## Review and publish
 
 ```bash
@@ -52,6 +67,13 @@ Use `uv sync` and `uv run pytest`. PIM-backed tests require an installed binding
 
 Run `momotron selftest` and the [slow install test](docs/handoff.md#release-check) for release verification.
 
+Prepare the separate OKF test cache explicitly before the offline integration suite. This setup can download the locked dependency. The installation tests also build distributions and exercise an explicit setup phase.
+
+```sh
+uv run --no-project -m tests.test_okf_env
+MOMOTRON_PIM_REQUIRE=1 uv run --offline pytest -q tests/test_okf_*.py
+```
+
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Momotron uses the [MIT license](LICENSE). The bundled OKF guides, references and scripts carry their [upstream Apache-2.0 license](skills/momotron/tools/okf/LICENSE.md) and [attribution](skills/momotron/tools/okf/manifest.json).

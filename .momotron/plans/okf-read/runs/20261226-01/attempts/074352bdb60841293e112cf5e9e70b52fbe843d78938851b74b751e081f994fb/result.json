@@ -1,0 +1,14 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/cli.py",
+   "skills/momotron/scripts/momotron_lib/okf_env.py",
+   "skills/momotron/tools/okf_adapter.py",
+   "skills/momotron/tools/okf_adapter.py.lock",
+   "tests/test_okf_env.py"
+  ],
+  "summary": "Added locked optional PyYAML 6.0.5 setup and offline preflight. Cold and explicitly primed relocated tests both passed. Verified skill and extracted wheel preflight and all 39 lock artifact hash entries."
+ },
+ "status": "succeeded",
+ "summary": "Added locked optional PyYAML 6.0.5 setup and offline preflight. Cold and explicitly primed relocated tests both passed. Verified skill and extracted wheel preflight and all 39 lock artifact hash entries."
+}

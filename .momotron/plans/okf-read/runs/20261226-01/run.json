@@ -1,0 +1,32 @@
+{
+ "created_at": "2026-12-26T18:13:48+00:00",
+ "inputs_manifest_sha256": "76855c75391085e4000deae1979f063fed3c6b3af368a97142d4f5db28279b72",
+ "pim": {
+  "contract": {
+   "compatible": [
+    3
+   ],
+   "name": "pim-plan-contract",
+   "version": 3
+  },
+  "manifest_sha256": "0d20539077e627feabc98e8f4c52eb5024f7d1d3e28244dbccbe0608c68b8bcf",
+  "source_revision": "98a48af550f51aee5c66c7ef9280d3328e76fdf9"
+ },
+ "plan": {
+  "digest": "e6194644185b5839ac8a3a428648b0a4c5bba4795e458957e2d12f3957b48953",
+  "inputs": "file:runs/20261226-01/inputs/plan.edn",
+  "mount": "plan",
+  "mount_sha256": "10e29a0eb359649e43510403c32b46b16e3ca0200b32cb7e10ddd63c885cdc68",
+  "namespace": "work",
+  "revision": "file:revisions/e6194644185b5839ac8a3a428648b0a4c5bba4795e458957e2d12f3957b48953.edn",
+  "source_sha256": "640a52caa417386dd28c4eb20ff53bfe406c3b6a2e9a316ab792c5f677670cc2"
+ },
+ "plan_name": "okf-read",
+ "rerun_of": null,
+ "run_id": "20261226-01",
+ "schema": "momotron-graph-run/1",
+ "store": {
+  "dsn": "edn:runs/20261226-01/store/store.edn",
+  "store_uuid": "a48aed9f-deb1-425b-aae6-3e66eb789882"
+ }
+}

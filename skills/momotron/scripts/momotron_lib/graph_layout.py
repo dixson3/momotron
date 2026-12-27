@@ -1194,6 +1194,9 @@ def resume(plan: PlanDir, pim: Any, run_id: str | None = None) -> dict:
     pinned plan revision is still mounted; report readiness. Never creates a store."""
     caps = require_capabilities(pim)
     run = plan.run(run_id)
+    from . import okf_pins
+
+    okf_pins.verify(run.inputs_dir.parent)
     store_dir = run.store_dir
     with open_run_store(pim, run) as store:
         uuid_now = store.store_identity()["store_id"]

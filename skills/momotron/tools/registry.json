@@ -248,6 +248,92 @@
     "timeout": 60,
     "max_output_bytes": 65536
    }
+  },
+  "okf-scan": {
+   "version": "1.0.0",
+   "script": "okf_adapter.py",
+   "mode": "read-only",
+   "description": "Inspect a private OKF snapshot with the approved scan script.",
+   "args": {
+    "root": {
+     "type": "path",
+     "required": true
+    },
+    "now": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "argv": [
+    "scan",
+    "<snapshot>",
+    "--json",
+    "--now",
+    "{now}"
+   ],
+   "outputs": {
+    "verdict": {
+     "type": "string",
+     "required": true
+    },
+    "code": {
+     "type": "string",
+     "required": true
+    },
+    "counts": {
+     "type": "object",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 60,
+    "max_output_bytes": 4194304
+   }
+  },
+  "okf-validate": {
+   "version": "1.0.0",
+   "script": "okf_adapter.py",
+   "mode": "read-only",
+   "description": "Inspect a private OKF snapshot with the approved validate script.",
+   "args": {
+    "root": {
+     "type": "path",
+     "required": true
+    },
+    "now": {
+     "type": "string",
+     "required": true
+    },
+    "strict": {
+     "type": "boolean",
+     "required": false
+    }
+   },
+   "argv": [
+    "validate",
+    "<snapshot>",
+    "--json",
+    "--now",
+    "{now}"
+   ],
+   "outputs": {
+    "verdict": {
+     "type": "string",
+     "required": true
+    },
+    "code": {
+     "type": "string",
+     "required": true
+    },
+    "counts": {
+     "type": "object",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 60,
+    "max_output_bytes": 4194304
+   }
   }
  }
 }

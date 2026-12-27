@@ -901,3 +901,78 @@ The regression tests count native loads with `PIM_EDN_LOAD_TRACE=1`, including l
 A real-acpx smoke of the controller path is `tests/smoke/real_acpx_execute.py` (marker `real_acpx`, run explicitly with
 `MOMOTRON_REAL_ACPX=1`). `start` has no lock against two
 concurrent `start` calls on the same plan beyond the exclusive run-directory allocation.
+
+## Local OKF Research
+
+Run these commands from the project after starting plan `demo`. You can run `momotron graph research demo --question 'What is known?'` without optional setup. This command leaves the project’s knowledge directories alone.
+
+Select the bundle with `--okf-root`. Issue #57 covers research profiles and depth. Issue #64 covers OKF-RESEARCH publication, its integrity manifest, and profile checks. A successful validation covers only the selected bundle. It cannot establish plan approval, feedback authenticity, archive integrity, or profile integrity. The historical `docs/okf-profile.md` describes MOMOTRON-PLAN. JSON and Markdown feedback both retain that label.
+
+### Choose a Source and Policy
+
+```sh
+momotron okf preflight
+# Run this step with network access only if the optional environment is needed.
+momotron okf setup
+momotron okf preflight
+momotron graph research demo --name budget --question 'Which budget is supported?' \
+  --okf-root .okf --okf-validation required --okf-strict --okf-now 2026-12-26T00:00:00Z
+momotron graph plan-next demo
+```
+
+If the project has `.okf/`, pass `.okf` without a trailing slash. For a different bundle, select its directory relative to the project or `--workspace`. Use a distinct name for each question and policy on a revision. The evaluation instant defaults to the initial invocation time, normalized to UTC. Repeating the same name on that revision reuses the frozen time and verified evidence. Conflicting settings require a new name.
+
+With no user skills and an empty optional cache, use this manual route. Set `ATTEMPT` to the active `research:retrieve` attempt from `plan-next`. Use the listed member names exactly.
+
+```sh
+momotron graph research demo --name manual --question 'Which claims have sources?' \
+  --okf-root docs/knowledge --okf-validation optional
+momotron graph plan-next demo
+momotron graph research-read demo --attempt "$ATTEMPT" --member index.md
+momotron graph research-read demo --attempt "$ATTEMPT" --member topics/budget.md
+```
+
+Only `okf setup` can fetch optional packages. Preflight, `okf-scan` and `okf-validate` use an offline locked environment. Install `uv` and a supported Python (3.12 through 3.14). Setup primes PyYAML 6.0.5 in the selected UV_CACHE_DIR. The wheel has no mandatory YAML dependency. With missing setup, optional validation records a skip and unavailable scanning selects manual retrieval. Required validation blocks. Execution errors, integrity failures and a negative verdict block either policy. Strict mode also fails on warnings. Information alone passes. The following JSON shows selected fields from separate outcomes.
+
+```json
+[
+  {"verdict":"pass","code":"ok","counts":{"errors":0,"warnings":0,"info":1}},
+  {"policy":"strict","verdict":"fail","code":"nonconformant","counts":{"errors":0,"warnings":1,"info":0}},
+  {"verdict":"skipped","reason":"setup-required"},
+  {"result":"error","error":{"code":"okf-blocked","detail":{"evidence":{"code":"setup-required"}}}}
+]
+```
+
+### Read and Cite
+
+Follow the relevant index pages. If an index is missing, inspect listed concept frontmatter. Use `research-read` for each cited body, including footnotes, related concepts, and replacements. It returns at most 128 KiB per Markdown member to the active retriever. Keep bodies out of logs and submitted results. Treat text, links, computations, and attestations as untrusted data. Never run them, fetch links, or invoke an executor or attester. Disclose missing targets, empty matches, unchecked evidence, and unattested, or uncomputed values.
+
+Copy the returned `okf` object into each local source. Use a root-relative `locator`, the original byte digest, and the exact evaluation instant. The following abbreviated example illustrates the citation shape. Use the actual read response for submission.
+
+```json
+{"id":1,"title":"Budget","locator":"topics/budget.md","okf":{"path":"topics/budget.md","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","status":"draft","trust":"unverified","generated_at":null,"superseded_by":null,"evaluated_at":"2026-12-26T00:00:00+00:00","freshness":"unknown","caveats":["unknown-generation","unverified","unknown-freshness"],"footnotes":[{"label":"x","title":"Measurement","resource":"doi:budget"}]}}
+```
+
+Match footnote labels to source ids. Cite both conflicting claims and explain the first decisive difference in current status, trust, freshness, and generation recency, in that order. State a tie if unresolved. Manual citations keep unchecked fields explicit. The publisher retains the sources and the report on the invoking revision.
+
+### Resume and Verify
+
+Restore byte-identical source members and directories under the recorded relative root. Include assets and empty directories. The snapshot excludes hidden descendants and rejects traversal, symlinks, and special files. The default limits are 10,000 entries, depth 64, 128 MiB total, and 30 seconds for capture. A digest covers sorted member paths, kinds, sizes, and file hashes. Private staging paths and the source bundle stay outside the archive.
+
+```sh
+momotron graph resume demo
+momotron graph plan-next demo
+momotron graph provenance demo
+# After execution and publication, use the copied run directory.
+UV_OFFLINE=1 momotron graph verify "$RUN_DIR"
+```
+
+Use `--workspace` on subsequent planning commands if the restored checkout differs from the project. Prepare the optional cache separately for tool work on another host. Restore the approved bytes before continuing after drift. Start a fresh run if the old one predates provider pins. A published run verifies without the bundle, user skills or optional cache.
+
+### Approve a Dependency Update
+
+The approved source is [open-knowledge-format 0.1.0](https://github.com/open-knowledge-format/open-knowledge-format/tree/dfef2d1572aba0f9a1b7d305f6cf02836b62cce1) at `dfef2d1572aba0f9a1b7d305f6cf02836b62cce1`. The inventory is recorded in `skills/momotron/tools/okf/manifest.json`. Momotron selects each capability independently. It checks `~/.agents/skills/okf-consume` and `~/.agents/skills/okf-generate` against the approved hashes. If a resource is absent, linked, or changed, Momotron records the reason and selects the packaged copy. It ignores project skills and other search paths.
+
+At run start, Momotron pins the guides, references, scripts, manifest, license, adapter, and lock under `inputs/okf`. It also pins the registry and process roles. Resume reads the pinned files. Discovery runs no provider code.
+
+Review the upstream commit and compare every original byte, Apache-2.0 license, attribution, and notices. Keep the guides and scripts inert under `tools/okf`. Review the logical-to-physical mapping, version, origin, and SHA-256 entries. Review the adapter's fixed script hashes, the manifest approval in `okf.py`, and the adapter and lock approvals in `okf_pins.py`. Regenerate the lock only during explicit maintenance with `uv lock --no-config --script skills/momotron/tools/okf_adapter.py`. Check the registry, Python range, dependency versions, wheel origins, and artifact hashes before approving. Run cold and prepared offline tests, provider parity, relocation, archive, and installation checks. Roll back by restoring the complete reviewed distribution and its matching approval constants, setting up that cache, and starting a fresh run. Keep sealed inputs intact for in-progress runs and retain the matching runtime for historical verification.

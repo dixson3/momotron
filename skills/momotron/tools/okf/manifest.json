@@ -1,0 +1,49 @@
+{
+  "origin": "https://github.com/open-knowledge-format/open-knowledge-format",
+  "revision": "dfef2d1572aba0f9a1b7d305f6cf02836b62cce1",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "attribution": "Open Knowledge Format contributors",
+  "files": {
+    "okf-consume/SKILL.md": {
+      "path": "okf-consume/guide.md",
+      "sha256": "52c247fb545ce0a5441afd6cd45d72410c7a71a0bd12372c9d2c2c23351eba7e"
+    },
+    "okf-consume/references/trust.md": {
+      "path": "okf-consume/references/trust.md",
+      "sha256": "a98fdcd29f6255c497fa17f353e743fda8baea08b7b4a6538da27b32c815c12f"
+    },
+    "okf-consume/scripts/scan.py": {
+      "path": "okf-consume/scripts/scan.py.txt",
+      "sha256": "18b3d9914faa0248ad6d3dff255cd9c27959c819228ed099b5ffb41be7057e6d"
+    },
+    "okf-generate/SKILL.md": {
+      "path": "okf-generate/guide.md",
+      "sha256": "ac0b0105b71b300c2c2a75d36846b0aeeb14630d5c4a2db98cec3563ee98d0af"
+    },
+    "okf-generate/references/attested-computations.md": {
+      "path": "okf-generate/references/attested-computations.md",
+      "sha256": "f5b850051dd162605f07efed162adcbd1e203a65105e16a65e94011d10d3a238"
+    },
+    "okf-generate/references/frontmatter.md": {
+      "path": "okf-generate/references/frontmatter.md",
+      "sha256": "09cf7e1c93faa98d4acb99101758b0f5c75a629706810be15e682e68dab187b1"
+    },
+    "okf-generate/references/migration.md": {
+      "path": "okf-generate/references/migration.md",
+      "sha256": "3892182f93cfbf0457b3234ee09ed07c06fb2defc6360a1a4b1c84a913b09179"
+    },
+    "okf-generate/references/templates.md": {
+      "path": "okf-generate/references/templates.md",
+      "sha256": "55ef992ec10fad7760131c7c6cdd5f9aa4d8c7d1eaea25b6f639f98807ca8f04"
+    },
+    "okf-generate/scripts/validate.py": {
+      "path": "okf-generate/scripts/validate.py.txt",
+      "sha256": "7f92df7d6a2118a5b7e5c388aa97de48f6ad31b942abc9e2fc7d344830661f49"
+    },
+    "LICENSE.md": {
+      "path": "LICENSE.md",
+      "sha256": "8c6db340475136df3c1201d458fa5755698eace76e510471ecc9d857d6083dac"
+    }
+  }
+}
