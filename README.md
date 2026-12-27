@@ -29,6 +29,14 @@ momotron resume demo
 
 Edit the EDN plan under `.momotron/plans/demo/plan.edn`. Follow each planning packet and submit its result with `graph plan-submit`. Use `graph observe` to see controller state and interventions. An operator answers through `graph answer` using the request ID, generation and recorded choice. A rejected decision gate blocks downstream work. `resume` reopens the same store. `graph rerun` creates a fresh one.
 
+### Choose a controller
+
+`momotron run demo` advances a fresh run with a local Python controller. It waits until completion, failure or a decision. Only worker attempts use acpx. `momotron graph execute demo` detaches and returns the launch ID and PID. Add `--wait` to follow that launch. `--wait-timeout 90` limits how long you wait, and `--timeout 3600` gives each new worker attempt an hour. The native loop has no turn deadline.
+
+Select `--controller agent` on the first launch for a separate acpx controller session. Later launches reuse the run's mode and protocol. Existing two-session runs use agent mode. Momorun selects agent mode explicitly for both pi sessions. Check the receipt under `controller/<launch-id>/receipt.json` or use `momotron graph observe demo` before relaunching.
+
+At exit 11, inspect the request, generation, reason and options. Relay the operator's choice with `graph answer`. At exit 12 check for `foreground` and use `graph okf-context` and `graph worker-reply` for the indicated attempt. Run `momotron run demo` again after the decision or reply. After an interruption, keep the same workspace and store, check `resume`, then explicitly execute the same run. Inspect unknown effects before retrying. See [launch and recovery](docs/graph-runtime.md#execution-controller-worker-and-observer).
+
 ## Read a local OKF bundle
 
 For a started plan, select the source explicitly. Basic research needs no bundle or optional setup. Run setup once with network access for official scanning and validation. Preflight and research work offline.

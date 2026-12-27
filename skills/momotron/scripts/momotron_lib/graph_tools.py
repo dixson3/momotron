@@ -249,6 +249,11 @@ def persist_agent(adir: Path, oc: Outcome) -> None:
             if finding not in oc.evidence["redactions"]:
                 oc.evidence["redactions"].append(finding)
     _write_json(attempt_file, oc.evidence)
+    # Keep the original writer bytes and timestamps when ingress did not redact the reply.
+    if (adir / "native-worker").exists() and json.loads((adir / "result.json").read_bytes()) == oc.evidence[
+        "submitted"
+    ]:
+        return
     _write_json(adir / "result.json", oc.evidence["submitted"])
 
 

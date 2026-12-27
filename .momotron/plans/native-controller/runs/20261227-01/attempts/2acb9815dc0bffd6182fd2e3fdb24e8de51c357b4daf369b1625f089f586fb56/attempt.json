@@ -1,0 +1,60 @@
+{
+ "artifacts": {
+  "skills/momotron/scripts/momotron_lib/engine.py": "b2cd77e515008caca23394cb2a412e01d734d0e1fd7df86f70b181a58889be54",
+  "skills/momotron/scripts/momotron_lib/graph_execute.py": "9c9e9dacae36120c7394a1da5aa99952e8ac1abc2eb76b9bc966f19f648e0ac5",
+  "skills/momotron/scripts/momotron_lib/graph_record.py": "f29765804547e345eae37e0164c794f952d4d2654b96bf10ca6862e66f9cd290",
+  "skills/momotron/scripts/momotron_lib/native_controller.py": "906ad6c7f90a027d0f6bb610e6e27b47d0c12f832152785b7a5bfc90f4cece28",
+  "skills/momotron/scripts/momotron_lib/verbs_graph.py": "613ec8cbbf79623d2829a9a117c38086adcbbe602a768098d6aad9c664ade207",
+  "skills/momotron/scripts/momotron_lib/verbs_run.py": "40323148d3ceea880cea584d6c746c34cd7dd4e80aea50c9bc0e74c1a8428d67",
+  "tests/test_native_controller.py": "a2567542c22a28f808dcd5b8d53d659b25f7fe01a20e1cc3b974df8ae31e1a31"
+ },
+ "attempt": "2acb9815dc0bffd6182fd2e3fdb24e8de51c357b4daf369b1625f089f586fb56",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "skills/momotron/scripts/momotron_lib/engine.py",
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/graph_record.py",
+    "skills/momotron/scripts/momotron_lib/native_controller.py",
+    "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+    "skills/momotron/scripts/momotron_lib/verbs_run.py",
+    "tests/test_native_controller.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "f940ab238259b21e67c244f160ced6296dd0f5881ed7fefdd04e2c9c1b3002fe",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "0f02c6255f4758ac2b1e591d05a17ae959826cc013437f0549480345e9fa0772",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/scripts/momotron_lib/engine.py",
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/graph_record.py",
+    "skills/momotron/scripts/momotron_lib/native_controller.py",
+    "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+    "skills/momotron/scripts/momotron_lib/verbs_run.py",
+    "tests/test_native_controller.py"
+   ],
+   "summary": "Implemented opt-in detached native execution for run and graph execute with reservation, lease fencing and renewal, worker-only dispatch, guarded close, durable outcomes and observe. Required native and lease suites passed (18 tests, EDN and Ladybug), plus four agent regression tests. Ruff formatted changed Python. The complete graph suite was not run."
+  },
+  "status": "succeeded",
+  "summary": "Implemented opt-in detached native execution for run and graph execute with reservation, lease fencing and renewal, worker-only dispatch, guarded close, durable outcomes and observe. Required native and lease suites passed (18 tests, EDN and Ladybug), plus four agent regression tests. Ruff formatted changed Python. The complete graph suite was not run."
+ }
+}

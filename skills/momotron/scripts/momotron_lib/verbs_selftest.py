@@ -245,7 +245,7 @@ class Selftest:
 
     def run_and_verify(self, project: Path, workspace: Path, *, fresh: bool) -> None:
         label = project.name
-        self.step(
+        _, launched = self.step(
             f"{label}: run",
             project,
             "run",
@@ -254,6 +254,15 @@ class Selftest:
             workspace,
             accept=lambda d: d.get("result") == "completed",
         )
+        if fresh:
+            receipt = launched.get("receipt", {})
+            self.check(
+                f"{label}: native controller",
+                receipt.get("mode") == "native"
+                and receipt.get("protocol") == 1
+                and receipt.get("ready") is True,
+                {"mode": receipt.get("mode"), "protocol": receipt.get("protocol")},
+            )
         _, pub = self.step(
             f"{label}: publish",
             project,

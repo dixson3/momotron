@@ -163,10 +163,10 @@ def test_launch_serializes_prompt_registration(planner, monkeypatch):
 
     sessions: Any = SimpleNamespace(ensure=lambda r: {"session_name": r, "native": {}}, launch=launch)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        first = pool.submit(X.launch_controller, planner, sessions, planner.run.path)
+        first = pool.submit(X.launch_controller, planner, sessions, planner.run.path, controller="agent")
         try:
             assert launched.wait(timeout=5)
-            second = pool.submit(X.launch_controller, planner, sessions, planner.run.path)
+            second = pool.submit(X.launch_controller, planner, sessions, planner.run.path, controller="agent")
         finally:
             can_register.set()
         assert first.result(timeout=5)["receipt"]["prompt_id"] == "prompt-001"
@@ -189,7 +189,10 @@ def test_old_waiter_does_not_overwrite_new_prompt(planner, monkeypatch):
         alive.remove(pid)
         alive.add(pid + 1)
         X.finish_prompt(run)
-        assert X.launch_controller(planner, sessions, workspace)["receipt"]["prompt_id"] == "prompt-002"
+        assert (
+            X.launch_controller(planner, sessions, workspace, controller="agent")["receipt"]["prompt_id"]
+            == "prompt-002"
+        )
         controller(planner, lease_pid=pid + 1).acquire()
         return 0
 
@@ -197,7 +200,7 @@ def test_old_waiter_does_not_overwrite_new_prompt(planner, monkeypatch):
         return SimpleNamespace(pid=pid if pid in alive else pid + 1, wait=wait)
 
     sessions: Any = SimpleNamespace(ensure=lambda r: {"session_name": r, "native": {}}, launch=launch)
-    out = X.launch_controller(planner, sessions, workspace, wait=True)
+    out = X.launch_controller(planner, sessions, workspace, wait=True, controller="agent")
     assert out["receipt"]["prompt_id"] == "prompt-001" and out["receipt"]["exit"] == 0
     doc = X._controller_doc(run)
     assert doc["prompt"]["prompt_id"] == "prompt-002" and doc["prompt"]["exit"] is None

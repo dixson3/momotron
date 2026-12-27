@@ -113,7 +113,7 @@ def _args(p):
     p.add_argument(
         "--workspace", help="execute: the target checkout tools and the worker work in (default: project)"
     )
-    p.add_argument("--max-steps", type=int, default=500, help="execute: bound on controller steps")
+    p.add_argument("--max-steps", type=int, default=500, help="controller-step: bound on automatic steps")
     p.add_argument("--acpx-agent", default="claude", help="execute/sessions: the acpx agent of the sessions")
     from .graph_execute import budget_args
 
@@ -141,7 +141,7 @@ def _args(p):
     p.add_argument(
         "--wait",
         action="store_true",
-        help="execute: wait for the controller's turn to end and report the run",
+        help="execute: wait for completion or a decision (detached by default)",
     )
 
 
@@ -370,7 +370,7 @@ def _execution(args, pd, run, pl) -> dict:
     sessions = X.Sessions(run, agent=args.acpx_agent, cwd=workspace, model=args.model)
     if a == "sessions":
         return {"result": "ok", "sessions": {r: sessions.ensure(r) for r in X.ROLES}}
-    if a == "execute":  # the operator's entry: prompt the controller session, return a receipt
+    if a == "execute":
         return X.launch_controller(
             pl,
             sessions,
@@ -379,6 +379,7 @@ def _execution(args, pd, run, pl) -> dict:
             wait=args.wait,
             controller_timeout=args.controller_timeout,
             wait_timeout=args.wait_timeout,
+            controller=args.controller,
         )
     # the controller agent's verbs: one bounded step each, under the controller lease
     prompt = X.active_prompt(run)

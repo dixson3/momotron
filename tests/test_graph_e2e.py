@@ -142,7 +142,7 @@ def test_fresh_plans_use_the_graph_runtime_end_to_end(pim_binding, tmp_path, fak
     # normal execution entry: the controller session dies mid-dispatch (t1's result accepted,
     # its acknowledgement not recorded) ...
     fail_docs = {"FAKE_GRAPH_HOOK_UPDATE": "e1:docs-sync"}  # e1's docs hook links a missing guide
-    code, out = momo("run", "svc", "--workspace", ws,
+    code, out = momo("run", "svc", "--controller", "agent", "--workspace", ws,
                      env={**fail_docs, "FAKE_CONTROLLER_CRASH": "dispatch=after-submit:do:t1"})  # fmt: skip
     assert code == 1 and out.get("receipt", {}).get("exit") == 70, out
     run_dir = next((project / ".momotron" / "plans" / "svc" / "runs").iterdir())

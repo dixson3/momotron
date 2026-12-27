@@ -23,7 +23,7 @@ returns the first planning packet.
 | `momotron status` | graph plans and their runs |
 | `momotron status <plan>` | revisions and runs (`graph show`), the observer view and the validated digest |
 | `momotron render <plan> [--out F]` | a self-contained `plan.html`: nodes, edges, runs of the current revision |
-| `momotron run <plan> [--workspace W]` | `graph execute --wait`: prompt the controller session and wait for its turn |
+| `momotron run <plan> [--workspace W]` | `graph execute --wait`: wait for the pinned controller to complete or pause (native on a fresh run) |
 | `momotron resume <plan>` | `graph resume`: reopen the same store |
 | `momotron feedback import <plan>` | snapshot comments and rendered provenance under `reviews/` |
 
@@ -205,7 +205,7 @@ Momotron discards the session before a write, subprocess, worker call, acpx prom
 
 `<plan>` is a plan name or a plan directory path.
 
-The self-test runs in a temporary directory with a fake controller and worker. Use `--keep` to retain its files and include the scratch path in the report. With `--continue-from REV --checkout DIR`, the earlier revision creates one additional run on its original default backend. The current release resumes the run, validates the plan, executes it, publishes the run record and verifies the archive. See the [release check](handoff.md#release-check).
+The self-test runs in a temporary directory with the native controller and a scripted worker. Use `--keep` to retain its files and include the scratch path in the report. With `--continue-from REV --checkout DIR`, the earlier revision creates one additional run on its original default backend. The current release resumes the run, validates the plan, executes it, publishes the run record and verifies the archive. See the [release check](handoff.md#release-check).
 
 ## Start
 
@@ -453,17 +453,17 @@ plan. Three roles, each with its own identity:
 
 | Role | Who | Does |
 | :-- | :-- | :-- |
-| Controller | the run's acpx controller session, prompted by `graph execute` | the only execution decision maker: loops `controller-step` → `dispatch` / `close` through Momotron verbs |
-| Worker | the run's acpx worker session, prompted only by `graph dispatch` | receives one attempt-scoped `packet.json`, writes `result.json` |
+| Controller | a detached Python loop by default or the pinned acpx agent with `--controller agent` | the only execution decision maker: loops `controller-step` → `dispatch` / `close` through Momotron verbs |
+| Worker | the run's acpx worker session, prompted by the guarded dispatch path | receives one attempt-scoped `packet.json`, writes `result.json` |
 | Observer | the foreground session (neither of the above): `graph observe`, `graph answer` | reads the heartbeat, graph state and open requests; relays the operator's answers |
 
 | Command | Effect |
 | :-- | :-- |
-| `momotron graph execute <plan> [--workspace DIR] [--acpx-agent A] [--model M] [--timeout S] [--wait]` | the operator's entry: ensure both sessions, write a controller packet, prompt the controller session (detached) and return a receipt; `--wait` waits for the controller's turn and reports the run (exit 0 completed, 11 blocked-human, 12 in-progress, 1 failed). Refused (`controller-busy`) while a controller prompt still runs |
+| `momotron graph execute <plan> [--workspace DIR] [--acpx-agent A] [--model M] [--timeout S] [--wait]` | the operator's entry: launch the pinned controller and return its receipt; `--wait` waits for the controller's turn and reports the run (exit 0 completed, 11 blocked-human, 12 in-progress, 1 failed). Refused (`controller-busy`) while a controller prompt still runs |
 | `momotron graph controller-step <plan> --workspace DIR` | controller verb: settle, prepare, progress automatic steps, return the next decision (`work-ready` with `dispatch` or `close`) or `completed` / `blocked-human` (with request ids) / `in-progress` |
 | `momotron graph dispatch <plan> --attempt A --workspace DIR` | controller verb: prompt the worker session with that attempt's packet and accept its reply |
 | `momotron graph close <plan> --owner X --workspace DIR` | controller verb: the guarded close of a finished owner (`close-guarded` from pim while a sealed hook is unsatisfied) |
-| `momotron graph observe <plan> [--run ID] [--compact] [--expect-run ID]` | returns immediately, takes no lease, prompts nothing: controller `state` (`running` while a prompt runs, `stopped`, `lost`), `health` (`healthy`, `quiet`, `stalled`, `lost`, `stopped`, `unknown`), the lease, the current prompt, phase, heartbeat age and restarts; every owner's state; open interventions; session names |
+| `momotron graph observe <plan> [--run ID] [--compact] [--expect-run ID]` | returns immediately, takes no lease, prompts nothing: controller `state` (`running` during a live launch, `stopped`, `lost`), `health` (`healthy`, `quiet`, `stalled`, `lost`, `stopped`, `unknown`), the lease, the current prompt, phase, heartbeat age and restarts; every owner's state; open interventions; session names |
 | `momotron graph worker-reply <plan> --attempt A [--result FILE]` | hand a worker's result to the controller's acceptance path (replays are acknowledged, conflicts refused) |
 | `momotron graph mount <plan>` | mount the latest validated revision for execution (also done by `execute`) |
 | `momotron graph sessions <plan>` | create or reuse the controller and worker sessions; write their receipts |
@@ -485,12 +485,19 @@ return before opening a store. For historical observation use `--run ID`. Combin
 The Momorun `progress WORKTREE PLAN RUN_ID` helper passes through the compact JSON with the
 expected-run check, maps status 11 to success, and preserves error and supersession statuses.
 
-**Operator flow.** `execute` returns a receipt (prompt id, pid, session names with their acpx
-record, ACP and agent session ids, heartbeat file); `observe` while it runs; when the controller
-stops on `blocked-human`, the operator `answer`s each request; `execute` again prompts the same
-controller session, which resumes from graph state.
+### Controller selection and operator flow
 
-**Controller packet and verbs.** `runs/<id>/controller/<prompt-id>/packet.json` names the plan,
+`momotron run PLAN` and `momotron graph execute PLAN --wait` use one launcher. `graph execute` also accepts `--run ID` to select a historical run. `--controller native` is the first-launch default. A local Python process calls the bounded step, dispatches only the requested agent attempt and closes only the owner named by a close decision. Only the worker uses acpx. Select `--controller agent` at first execution for a separate acpx controller prompt. Momorun selects agent mode to retain both pi sessions on its pinned Sol ID. The agent's packet and receipt identify both sessions.
+
+The first launch pins `mode` and `protocol` (version 1) in controller state and receipts. Omission reuses the recorded choice. A historical two-session prompt pins agent mode, including runs created before worker budgets were recorded. Conflicting selections or damaged pins stop before dispatch. A run missing the pinned controller process needs a newly validated run through `graph rerun`.
+
+Detached native execution returns a ready receipt with `launch_id`, `pid`, run and store identity, owner, token and budgets. Inspect `runs/<id>/controller/<launch-id>/receipt.json` and `graph observe PLAN --run ID`. Observation is read-only. `--compact` includes progress counts and the current owner. The native process releases its lease and persists its outcome on completion or a wait. Exit 0 means completion for a waiting caller and successful startup for detached execute. Exit 1 reports failure.
+
+* Exit 11 (`blocked-human`) exposes `interventions`. Read each `request_id`, `generation`, `reason` and `options`. Relay the operator's selected option with `graph answer`. A stale generation fails. A rejection keeps the owner blocked.
+* Exit 12 (`in-progress`) with `foreground` identifies the exact `okf-context` attempt. Inspect it using `graph okf-context`, then use `graph worker-reply` for that attempt. The operator retains review and write authority. The controller never delegates the comparison to another agent.
+* After an answer or foreground reply, explicitly launch the same run again. `resume` verifies and reopens the existing store. Execution requires a separate command.
+
+**Agent controller packet and verbs.** `runs/<id>/controller/<prompt-id>/packet.json` names the plan,
 run, store DSN and heartbeat file (plan-relative), the workspace, both session names, a digest of
 the current graph state and open requests, the pinned controller role (bundled process
 `plan-controller`, `agents/controller.md`, verified against its pinned sha256) and the only
@@ -541,12 +548,12 @@ controller receives `controller-busy`. A controller with an expired or supersede
 `controller-fenced`. Long worker dispatches renew the lease and check it again before accepting
 a reply. A takeover advances the fencing token.
 
-**Sessions.** A plan run has two named, persistent acpx sessions,
+**Agent sessions.** An agent run has two named, persistent acpx sessions,
 `momo-<plan>-<run-id>-controller-<hash>` and `momo-<plan>-<run-id>-worker-<hash>`. The hash
 covers the plan, run id, store uuid and role. Each is created once and reused after restarts.
 Receipts in `runs/<id>/sessions/<role>.json` record the name, the native ids acpx reports, when
 the session was created, whether it was reused, and the host. The controller session is
-prompted only by `execute`, the worker session only by `dispatch`; each prompt carries
+prompted only by `execute`, the worker session by the dispatch path; each prompt carries
 `MOMOTRON_PROMPT_ROLE` and `MOMOTRON_PROMPT_PARENT` (`execute` or `dispatch:<attempt>`) and is
 appended to `runs/<id>/sessions/prompts.jsonl`.
 
@@ -860,11 +867,13 @@ already wrote its terminal record keeps the report in its stored index.
 
 ### Prompt timeouts and recovery
 
-Use positive whole seconds. `momotron graph execute PLAN --timeout 5400 --controller-timeout 3600 --wait --wait-timeout 90` gives each new worker attempt 5400 seconds, the controller 3600 seconds and the caller 90 seconds. `momotron run PLAN --timeout 3600` waits implicitly. Detached execute rejects `--wait-timeout`. The default wait includes 120 seconds beyond the controller budget. An explicit wait has zero grace. Exit 12 with `caller-wait-timeout` leaves the run live. Use `momotron graph observe PLAN` to check progress.
+All budgets use positive whole seconds. `momotron run PLAN --timeout 5400 --wait-timeout 90` gives a new worker attempt 5400 seconds and the caller 90 seconds. `--timeout` defaults to 1800 seconds and is inherited on relaunch. A new value applies to future attempts. Native execution has no turn deadline and waits indefinitely unless the caller sets `--wait-timeout`. Detached execute rejects a caller timeout. Exit 12 with `caller-wait-timeout` leaves the controller running. Check `graph observe` and the launch receipt before taking action.
 
-Worker and controller defaults are independently 1800 seconds. Relaunch inherits the run's worker budget. An explicit override applies to future attempts. Each controller launch gets its own lifetime. Momorun sets both to 3600. Archived receipts with missing fields have unknown budgets and exit causes. Their controller lifetime gives no evidence of the worker limit.
+In agent mode, `--controller-timeout` bounds one controller prompt (default 1800 seconds). Default caller wait adds 120 seconds to that budget. An explicit caller limit has zero grace. Momorun sets both worker and controller budgets to 3600 seconds. A historical prompt lifetime gives no evidence of the worker budget.
 
-After session setup, the first worker prompt pins a monotonic deadline in the attempt's `worker-deadline.json`. On Linux and macOS, recovery checks the host and boot session before using the remaining seconds. A successful synchronous prompt with a saved result can finish while its acpx queue stays idle. An explicit end of turn without a result follows normal worker failure handling. If the dispatcher was interrupted or a writer detached, recovery checks the previous process group and requires the adapter to write `MOMOTRON_WRITER_ID` to `MOMOTRON_WRITER_DONE` after all writing stops. A live writer, an unconfirmed exit without a result or incomplete evidence returns `controller-busy`. Check the worker session before retrying. At expiry the worker fails and follows normal rework unless the saved reply can be verified as timely. Cleanup has up to 60 additional seconds. Only a new attempt receives a fresh budget. Pending acknowledgements replay without another prompt.
+The worker's first prompt records the monotonic deadline in `worker-deadline.json`. The native waiter owns adapter cleanup and records the writer, host, boot, result and artifact digests in the attempt evidence. Agent adapters can acknowledge release with `MOMOTRON_WRITER_ID` and `MOMOTRON_WRITER_DONE`. A verified timely result can be recovered even after the original deadline. Pending submissions replay using the original claimant, attempt and digest.
+
+After interruption, check the existing run and workspace with `graph observe`, verify the same store with `resume`, then explicitly use `graph execute PLAN --run ID --workspace DIR`. For a live or uncertain writer, changed evidence or possible external tool effects, keep the workspace and attempt files intact. Inspect the named attempt, worker session and external effects with the operator. Process disappearance and the presence of a reply file alone do not prove safe completion. Only a new eligible attempt receives a fresh clock.
 
 ## Store owners (Ladybug)
 

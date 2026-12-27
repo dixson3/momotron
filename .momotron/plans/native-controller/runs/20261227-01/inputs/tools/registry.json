@@ -1,0 +1,520 @@
+{
+ "schema": "momotron-tool-registry/1",
+ "tools": {
+  "okf-sync-scope": {
+   "version": "1.0.0",
+   "script": "scripts/okf_sync.py",
+   "mode": "read-only",
+   "description": "Read selected evidence and discover bundle destinations.",
+   "args": {
+    "bundle": {
+     "type": "path",
+     "required": true
+    },
+    "selection": {
+     "type": "path",
+     "required": true
+    },
+    "selection_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "strict": {
+     "type": "boolean",
+     "required": true
+    }
+   },
+   "argv": [
+    "scope",
+    "--bundle",
+    "{bundle}",
+    "--selection",
+    "{selection}",
+    "--selection-sha256",
+    "{selection_sha256}",
+    "--strict",
+    "{strict}"
+   ],
+   "outputs": {
+    "scope_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "destination_binding_sha256": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 60,
+    "max_output_bytes": 16384
+   }
+  },
+  "okf-sync-stage": {
+   "version": "1.0.0",
+   "script": "scripts/okf_sync.py",
+   "mode": "write",
+   "description": "Draft and validate proposed changes.",
+   "args": {
+    "bundle": {
+     "type": "path",
+     "required": true
+    },
+    "selection": {
+     "type": "path",
+     "required": true
+    },
+    "selection_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "scope_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "destination_binding_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "proposal_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "strict": {
+     "type": "boolean",
+     "required": true
+    }
+   },
+   "argv": [
+    "stage",
+    "--bundle",
+    "{bundle}",
+    "--selection",
+    "{selection}",
+    "--selection-sha256",
+    "{selection_sha256}",
+    "--strict",
+    "{strict}",
+    "--operation-key",
+    "{operation_key}"
+   ],
+   "postcondition": [
+    "--check"
+   ],
+   "outputs": {
+    "staged_manifest_sha256": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 60,
+    "max_output_bytes": 16384
+   }
+  },
+  "okf-sync-finish": {
+   "version": "1.0.0",
+   "script": "scripts/okf_sync.py",
+   "mode": "write",
+   "description": "Verify, apply reviewed changes and publish a receipt.",
+   "args": {
+    "bundle": {
+     "type": "path",
+     "required": true
+    },
+    "selection": {
+     "type": "path",
+     "required": true
+    },
+    "selection_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "scope_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "destination_binding_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "proposal_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "staged_manifest_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "strict": {
+     "type": "boolean",
+     "required": true
+    }
+   },
+   "argv": [
+    "finish",
+    "--bundle",
+    "{bundle}",
+    "--selection",
+    "{selection}",
+    "--selection-sha256",
+    "{selection_sha256}",
+    "--strict",
+    "{strict}",
+    "--operation-key",
+    "{operation_key}"
+   ],
+   "postcondition": [
+    "--check"
+   ],
+   "outputs": {
+    "disposition": {
+     "type": "string",
+     "required": true
+    },
+    "receipt_sha256": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 60,
+    "max_output_bytes": 16384
+   }
+  },
+  "adr-index-check": {
+   "version": "1.0.0",
+   "script": "scripts/adr_index_check.py",
+   "mode": "read-only",
+   "description": "Every ADR is titled and linked from the index; every index link resolves.",
+   "args": {
+    "index": {
+     "type": "path",
+     "required": true,
+     "must_exist": true
+    },
+    "adr_dir": {
+     "type": "path",
+     "required": true,
+     "must_exist": true
+    }
+   },
+   "argv": [
+    "--index",
+    "{index}",
+    "--adr-dir",
+    "{adr_dir}"
+   ],
+   "outputs": {
+    "ok": {
+     "type": "boolean",
+     "required": true
+    },
+    "adrs": {
+     "type": "integer",
+     "required": true
+    },
+    "links": {
+     "type": "integer",
+     "required": true
+    },
+    "problems": {
+     "type": "array",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 60,
+    "max_output_bytes": 65536
+   }
+  },
+  "index-entry": {
+   "version": "1.0.0",
+   "script": "scripts/index_entry.py",
+   "mode": "write",
+   "description": "Ensure one index entry line for a key, tagged with the operation key.",
+   "args": {
+    "index": {
+     "type": "path",
+     "required": true
+    },
+    "key": {
+     "type": "string",
+     "required": true
+    },
+    "text": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "argv": [
+    "--index",
+    "{index}",
+    "--key",
+    "{key}",
+    "--text",
+    "{text}",
+    "--operation-key",
+    "{operation_key}"
+   ],
+   "postcondition": [
+    "--check"
+   ],
+   "outputs": {
+    "index": {
+     "type": "string",
+     "required": true
+    },
+    "key": {
+     "type": "string",
+     "required": true
+    },
+    "entry_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "operation_key": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 60,
+    "max_output_bytes": 16384
+   }
+  },
+  "findings-check": {
+   "version": "1.1.0",
+   "script": "scripts/findings_check.py",
+   "mode": "read-only",
+   "description": "Every validation finding carries a subject, a severity and a disposition; routes accept (no open blocking finding) or revise.",
+   "args": {
+    "findings": {
+     "type": "path",
+     "required": true,
+     "must_exist": true
+    }
+   },
+   "argv": [
+    "--findings",
+    "{findings}"
+   ],
+   "outputs": {
+    "ok": {
+     "type": "boolean",
+     "required": true
+    },
+    "route": {
+     "type": "string",
+     "required": true
+    },
+    "verdict": {
+     "type": "string",
+     "required": true
+    },
+    "findings": {
+     "type": "integer",
+     "required": true
+    },
+    "open": {
+     "type": "integer",
+     "required": true
+    },
+    "blocking": {
+     "type": "integer",
+     "required": true
+    },
+    "notes": {
+     "type": "integer",
+     "required": true
+    },
+    "problems": {
+     "type": "array",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 60,
+    "max_output_bytes": 65536
+   }
+  },
+  "text-metrics": {
+   "version": "1.0.0",
+   "script": "scripts/text_metrics.py",
+   "mode": "read-only",
+   "description": "Count lines, words and pattern-matching lines of a file (experiment measurement).",
+   "args": {
+    "path": {
+     "type": "path",
+     "required": true,
+     "must_exist": true
+    },
+    "pattern": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "argv": [
+    "--path",
+    "{path}",
+    "--pattern",
+    "{pattern}"
+   ],
+   "outputs": {
+    "path": {
+     "type": "string",
+     "required": true
+    },
+    "lines": {
+     "type": "integer",
+     "required": true
+    },
+    "words": {
+     "type": "integer",
+     "required": true
+    },
+    "matches": {
+     "type": "integer",
+     "required": true
+    },
+    "pattern": {
+     "type": "string",
+     "required": true
+    },
+    "sha256": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 60,
+    "max_output_bytes": 16384
+   }
+  },
+  "md-link-check": {
+   "version": "1.0.1",
+   "script": "scripts/md_link_check.py",
+   "mode": "read-only",
+   "description": "Every relative Markdown link under a docs root resolves.",
+   "args": {
+    "root": {
+     "type": "path",
+     "required": true,
+     "must_exist": true
+    }
+   },
+   "argv": [
+    "--root",
+    "{root}"
+   ],
+   "outputs": {
+    "ok": {
+     "type": "boolean",
+     "required": true
+    },
+    "files": {
+     "type": "integer",
+     "required": true
+    },
+    "links": {
+     "type": "integer",
+     "required": true
+    },
+    "problems": {
+     "type": "array",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 60,
+    "max_output_bytes": 65536
+   }
+  },
+  "okf-scan": {
+   "version": "1.0.0",
+   "script": "okf_adapter.py",
+   "mode": "read-only",
+   "description": "Inspect a private OKF snapshot with the approved scan script.",
+   "args": {
+    "root": {
+     "type": "path",
+     "required": true
+    },
+    "now": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "argv": [
+    "scan",
+    "<snapshot>",
+    "--json",
+    "--now",
+    "{now}"
+   ],
+   "outputs": {
+    "verdict": {
+     "type": "string",
+     "required": true
+    },
+    "code": {
+     "type": "string",
+     "required": true
+    },
+    "counts": {
+     "type": "object",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 60,
+    "max_output_bytes": 4194304
+   }
+  },
+  "okf-validate": {
+   "version": "1.0.0",
+   "script": "okf_adapter.py",
+   "mode": "read-only",
+   "description": "Inspect a private OKF snapshot with the approved validate script.",
+   "args": {
+    "root": {
+     "type": "path",
+     "required": true
+    },
+    "now": {
+     "type": "string",
+     "required": true
+    },
+    "strict": {
+     "type": "boolean",
+     "required": false
+    }
+   },
+   "argv": [
+    "validate",
+    "<snapshot>",
+    "--json",
+    "--now",
+    "{now}"
+   ],
+   "outputs": {
+    "verdict": {
+     "type": "string",
+     "required": true
+    },
+    "code": {
+     "type": "string",
+     "required": true
+    },
+    "counts": {
+     "type": "object",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 60,
+    "max_output_bytes": 4194304
+   }
+  }
+ }
+}
