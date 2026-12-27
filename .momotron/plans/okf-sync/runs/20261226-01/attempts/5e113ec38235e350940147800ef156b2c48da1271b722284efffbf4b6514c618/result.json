@@ -1,0 +1,39 @@
+{
+ "outputs": {
+  "findings": [
+   {
+    "disposition": "open",
+    "severity": "blocking",
+    "subject": "scope, review and apply \u2014 bind approval to the selected destination (plan lines 15, 30, 34)",
+    "text": "Approve a change in checkout A, then resume the same store with --workspace pointing to checkout B containing identical relative paths, inputs and base bytes. verbs_graph.py:354-371 takes a workspace on each call. The listed scope and request bindings omit workspace and bundle directory identity. Dispatcher.operation_key (graph_tools.py:528-540) returned identical keys in a two-workspace probe with the same args. B has its own lock and no intent from A, so the reviewed operation can write a different bundle or leave a partial apply in A. Bind the verified workspace and bundle directory identities privately at scope, include their binding digest in review and operation identity, and verify them again under the lock on apply and recovery. Test switching identical checkouts and replacing the bundle directory with a byte-identical copy after approval and after interruption. Refuse the switch without writing or adopting the old approval."
+   },
+   {
+    "disposition": "open",
+    "severity": "blocking",
+    "subject": "staging \u2014 keep formatter writes inside the draft (plan line 25)",
+    "text": "graph_execute.format_artifacts (435-485) changes the subprocess working directory and appends staged files to the configured command. graph_policy.format_problems (89-111) accepted a Markdown rule whose command was [\"prettier\", \"--write\", \"/live/kb/id.md\"] in a read-only probe. Such a rule can format the live concept before review even when the staged tree passes every check. Pinning the policy and rescanning the draft cannot undo that write on rejection. Require a confined formatter execution path for sync or fail closed before launching unsupported commands. Add a formatter fixture that attempts a write outside the draft, then verify the original bundle and an unrelated sentinel stay byte-identical even on rejection or failure."
+   },
+   {
+    "disposition": "open",
+    "severity": "blocking",
+    "subject": "review, apply and recovery \u2014 resolve a third state while an intent is active (plan lines 29-35, 40)",
+    "text": "Crash after replacing the first file, then let a human edit the next file. The owning operation must stop on the third state. Fresh staging and review are required for the changed base, but the intent forbids even discovery by another operation and can be cleared only after durable verification of the original manifest. No transition is specified that preserves the edit and makes the bundle usable again. Define an operator-controlled recovery procedure under the same lock that preserves the human bytes, records how the partial files and owned intent are reconciled, and prevents the old approval from authorizing a different diff. A documented backup, restore and re-review procedure is sufficient if it identifies the recoverable bytes and ownership checks. Extend the conflict test through successful recovery and a subsequent writer, checking the retained edit, one log event, no abandoned intent and no success for partial content."
+   },
+   {
+    "disposition": "open",
+    "severity": "blocking",
+    "subject": "apply and recovery \u2014 distinguish first submission from acknowledgement replay (plan lines 35, 40)",
+    "text": "Crash at before-submit for finish after pending.json is written, then remove the receipt or change a destination file. The plan puts revalidation inside finish and preserves pending replay. graph_execute.py:352-359 and 972-980 send the pending success directly to _send without invoking finish. A mocked settlement probe confirmed that a missing receipt reaches _send. PIM can therefore accept success for the first time without a matching verified destination or receipt. Before first completion of a still-running sync finish, check the bound receipt and live postconditions under the bundle lock on every pending submission path. Block on drift without overwriting edits. If PIM already accepted completion, replay its exact acknowledgement without applying again. Test the changed and missing evidence cases at before-submit separately from after-submit."
+   },
+   {
+    "disposition": "open",
+    "severity": "nonblocking",
+    "subject": "staging \u2014 advance generated.at relative to its prior value (plan line 25)",
+    "text": "The clock conflict rule compares the frozen instant with prior verification only. A concept with no verification can already have generated.at equal to or later than that instant. A semantic change could keep or decrease its generation time. Compare the new instant with the prior generated.at as well and test equal and future timestamps while preserving the formatting-only case."
+   }
+  ],
+  "verdict": "revise"
+ },
+ "status": "succeeded",
+ "summary": "Independent red-team review by magpie/codex/gpt-6.3-astra of #67, revision 5f6c097886f28520a4952237e96a1ada97d1306a36a78c40a3d1976ae5001def. Revise for four blocking gaps involving destination identity, pre-approval formatter writes, partial-apply conflicts and completion replay. One nonblocking note concerns generation timestamps. Evidence comes from the pinned plan, issue, runtime and read-only probes of the existing code."
+}

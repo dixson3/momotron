@@ -1,0 +1,53 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "97b9278d954dacb35c8fb206bb4501d54385d6b8ef6f1a2b9da61e9ef62b6029",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "Validate raw roots and source names before resolution, including CLI workspace handling and Dispatcher._bind_args. At first scope bind the host, canonical workspace, relative bundle path and both directory identities from verified no-follow descriptors (device, inode and stable birth or generation data against reuse, never mutable timestamps). Fail closed on unverifiable identity. Pin once per store, run, mount, owner generation and process invocation in the private project cache independent of --workspace. Reuse across retries. Expose only its digest in accepted scope and downstream arguments. Check the original binding on every access, including context, staging, review and recovery. Refuse lost pins, identical copies and swaps without rebinding. Reuse okf_boundary.snapshot and bounded no-follow descriptor reads. Require a distinct existing bundle subdirectory, exclude .momotron, Git, plans, runs, archived evidence, research exports and overlapping inputs as destinations. Reject escapes, absolute paths, swaps, links, hardlink aliases, special files, excessive sizes and case collisions. Use okf_dispatch.run_pinned for okf-scan and okf_pins.verify/provider for both guides at dfef2d1572aba0f9a1b7d305f6cf02836b62cce1. Require the offline environment. Freeze one UTC instant per invocation across retries, registry, process, provider and policy hashes, store UUID, run and process run, exec_mount name and digest, owner id and generation, params, actual evidence and sorted base membership. Persist bounded canonical evidence by digest for replay, with no absolute paths or source payloads. Test substitutions, missing files and secret sentinels including a deleted paired JSON where official Markdown validation still passes. Prepare the #66 fixture with uv run --no-project -m tests.test_okf_env before offline tests. Use uv run pytest, uv run ruff check and uv run ruff format before digesting changed code.",
+  "alias": "scope",
+  "description": "Implement okf-sync-scope behind graph_tools.Dispatcher with the #66 pin and pre-claim checks. Define a bounded versioned selection JSON with a stable change id, accepted statement, named target paths and intended edits, source ids, titles, resources, kinds, relative paths and full SHA-256s. Bind its expected hash from the plan. Allow a public selection under evidence/ and individually named public Markdown or JSON under evidence/ or docs/, plus a narrow feedback selector. Require an explicit digest per input including sidecars. Refuse credential findings before exposing data. Never crawl plans, logs, sessions, raw comments, credentials or private artifacts. Reject unexpected fields, duplicate keys, aliases and unsafe input. For feedback allow only an explicit same-stem reviews/feedback-*.json and .md, that plan's rendered plan.html and matching revision evidence. Check every digest and serve.import_feedback's Feedback/Review, MOMOTRON-PLAN, html, html_sha256, definition_digest, comments_revision, ids and Markdown rendering against render.extract_comments and the HTML meta revision backed by the validated EDN revision. Compare in memory and expose only safe references to the accepted change. Missing, stale or inconsistent parts are blocking gaps. Never regenerate a source.",
+  "title": "Bind one accepted change, check source sidecars and discover the current bundle"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "479cf56c8b1624d3f1d51b9124ef7674b446f802d8c9edda4a456f7ab4c99cc4",
+ "owner": "scope",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r2-red-team-1",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "apply",
+   "text": "Exercise an editor save after the last base-hash check. Pause finish immediately before replacing an existing concept, save a third version via a sibling rename without taking the directory flock, then resume. A plain replace can discard that edit while final validation sees the approved bytes. The plan already identifies cooperative locking. For protection in this window, preserve the actual displaced file during replacement, compare it with the approved base and retain any unexpected version for recovery without issuing a receipt. Include the lock boundary in the operator instructions."
+  }
+ ],
+ "process_run": "ca5eb7ed069e6737f2ec3e608fedcd116e5366f79f2e48d653f17aa5401fb614",
+ "result_path": "{{momotron:run}}/attempts/97b9278d954dacb35c8fb206bb4501d54385d6b8ef6f1a2b9da61e9ef62b6029/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261226-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "{{momotron:project}}"
+}

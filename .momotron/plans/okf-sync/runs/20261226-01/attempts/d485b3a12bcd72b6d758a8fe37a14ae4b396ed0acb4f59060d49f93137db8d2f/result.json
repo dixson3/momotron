@@ -1,0 +1,17 @@
+{
+ "outputs": {
+  "artifacts": [
+   "README.md",
+   "skills/momotron/SKILL.md",
+   "docs/graph-runtime.md",
+   "docs/architecture.md",
+   "docs/requirements-matrix.md",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "tests/test_installation.py",
+   "tests/test_okf_sync_e2e.py"
+  ],
+  "summary": "Verified distribution contents and exercised the installed wheel and standalone skill with real PIM, deterministic role replies and isolated offline checkouts. Both refused cold sync, resumed after explicit setup, staged, reviewed, applied, verified receipts and published using packaged providers. Fixed catalog resolution to accept the built-in process and reject overrides. Updated operator and architecture documentation and REQ-MOMO-020 coverage. uv sync --locked and optional cache setup succeeded. Installation: 9 passed in 128.17s. Required offline regression suite: 351 passed in 1461.60s. No skipped tests or live agents. Documentation and matrix checks also passed (7). Ruff check passed, changed Python formatted and format --check passed for 145 files. git diff --check passed. Locking requires cooperating writers and does not provide atomic multi-file visibility. For an interrupted apply, preserve the private cache and intent and resume in the original directories. Reconcile reviewed matching installs only, preserve human edits and obtain fresh approval for a revision. Before first acceptance restore exact bound evidence. After acceptance replay only the acknowledgement and check drift."
+ },
+ "status": "succeeded",
+ "summary": "Verified distribution contents and exercised the installed wheel and standalone skill with real PIM, deterministic role replies and isolated offline checkouts. Both refused cold sync, resumed after explicit setup, staged, reviewed, applied, verified receipts and published using packaged providers. Fixed catalog resolution to accept the built-in process and reject overrides. Updated operator and architecture documentation and REQ-MOMO-020 coverage."
+}

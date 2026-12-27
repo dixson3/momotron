@@ -1,0 +1,25 @@
+{
+ "attempt": "2134fe1627925b0a9b432a291aee7b3e0290ae0700ab1057b2e311ec2500ff71",
+ "element": "plan-validation#round/review",
+ "kind": "complete",
+ "occurrence": "fd96ebb638b2e5a6596ab5f48fb9711317484ef061268921575ac4f1d2942342",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "497ab6189edb856da331d73a9ad8ca4f83b5bdb45c8fe35c52de8174661c7e32",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "recovery",
+     "text": "Include a human edit specifically after the finish before-submit crash. graph_execute.submit has already persisted pending.json at that point, and _send replays the recorded result without running the tool checks again. Verify that resume preserves the edit, the original receipt and artifact hashes remain unchanged, and publish --refuse-drift detects the changed path. This distinguishes post-receipt drift from a conflict between file replacements."
+    }
+   ],
+   "verdict": "accept"
+  },
+  "status": "succeeded",
+  "summary": "magpie/codex/gpt-6.3-astra reviewed revision 5f6c097886f28520a4952237e96a1ada97d1306a36a78c40a3d1976ae5001def against #67. The #66 prerequisite is present. All eight issues form an acyclic chain with the required dependencies. The acceptance criteria cover both provider paths, evidence and content preservation, review, recovery, installation and documentation. No blocking findings. One test clarification concerns edits during pending result replay."
+ }
+}

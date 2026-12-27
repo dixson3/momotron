@@ -1,0 +1,22 @@
+{
+ "reviews": [
+  {
+   "findings": [
+    {
+     "disposition": "open",
+     "severity": "nonblocking",
+     "subject": "apply",
+     "text": "Exercise an editor save after the last base-hash check. Pause finish immediately before replacing an existing concept, save a third version via a sibling rename without taking the directory flock, then resume. A plain replace can discard that edit while final validation sees the approved bytes. The plan already identifies cooperative locking. For protection in this window, preserve the actual displaced file during replacement, compare it with the approved base and retain any unexpected version for recovery without issuing a receipt. Include the lock boundary in the operator instructions."
+    }
+   ],
+   "role": "red-team",
+   "verdict": "accept"
+  },
+  {
+   "findings": [],
+   "role": "review",
+   "verdict": "accept"
+  }
+ ],
+ "round": "9072ad2b006a7b48b5fd67cacf71b1cce9d1d94c9f25ad00c589b31f9053d6d8"
+}

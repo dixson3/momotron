@@ -1,0 +1,53 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "ee6434b56ba6a1e8c7b43b29364b0ce64c67dd0f8fd1f3aa01878731b097d870",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "Revalidate final membership, actual bytes, generation and trust, official validation, links, selection and sidecars under lock. Only on full verification write one atomic durable artifacts/okf-sync receipt keyed by operation with bindings, review identity, disposition, checks and actual workspace-relative hashes. Retain a private verified backup. Clear only matching intent after durable verification. For evidenced no-change recheck scope, preserve compared paths, proof and rationale, issue a distinct receipt and never write bundle files or intent. Return deterministic success only for a verified receipt and matching destination. Put changed-file hashes in Outcome.result.artifacts before digest for graph_record._workspace_snapshot and _drift. Never reformat live files. Keep Dispatcher.execute and pending/ack persistence. Guard every sync finish completion at _send, including initial submit after pending.json, Driver.drive replay and Controller._settle_pending (also used by publish). Pass the execution workspace explicitly. Identify the real attempt and process from fresh PIM state, never from pending flags or ack presence alone. For a current running attempt hold the lease and verified bundle lock through run_complete. Recheck destination identity, intent status, operation, pins, review where required, all live postconditions and exact artifact hashes. Reopen and hash the bound receipt, verify its contents and digest against trusted inputs, pending outputs and result, and recompute the result digest. Block missing, altered or stale evidence before submission without changing pending, receipt, hashes or workspace. Retry only after exact restoration. If PIM already accepted this attempt and identical result digest, resend only the exact payload for its replayed acknowledgement, even on subsequent drift. Never touch the bundle, recreate a receipt or apply again on that branch. Refuse ambiguous or conflicting state. Preserve all other submission paths. Test first submission, both replay paths, stale approval, crash windows and concurrent controllers with real PIM. Run MOMOTRON_PIM_REQUIRE=1 uv run pytest and uv run ruff check then uv run ruff format before hashes.",
+  "alias": "apply",
+  "description": "Implement okf-sync-finish as the sole destination writer. Include destination binding, scope, proposal and manifest digests in resolved Dispatcher.operation_key args. Follow _run_tool's check, apply, check and identical-output replay. Require the active invocation, pins, permission and persisted approval in tool and controller. Fence takeover with the lease guard and keepalive. Use flock on the verified no-follow bundle directory descriptor across writers. On apply, recovery and reconciliation recheck both directory identities under lock against scope and the named paths. Reopen ancestors and targets without following links and recheck before mutations. Refuse a switch before writing anything. Check selection, sidecars, policy, review, stage and full base membership before starting. Privately save and fsync verified preimages, modes or absence for every manifest path. Only after approval create a disclosed hidden intent exclusively and durably in the root, bound to destination, store, invocation, attempt, operation, backup and manifest. Check it explicitly even during discovery because snapshot skips hidden files. Exclude other operations until resolved. Never adopt a foreign intent. Include directory creations and order log.md last. Preflight all entries and recheck each before install. Resume only the owning operation. Recognize exact after bytes, install only over recorded base or expected absence and stop on a third state or unrelated drift. Use same-directory exclusive temporaries, preserve permissions, fsync and atomic replacement or no-clobber creation. Recover owned temporaries and intent after crashes. Report path, expected and observed hashes and safe resume steps. Keep interruptions after intent resumable on the same attempt, distinct from pre-apply failures. For unresolved partial work without a receipt or pending success, offer a persisted reconcile or stop intervention via graph answer bound to the exact intent, observed hashes and restore list. Stop leaves it blocked. On reconcile, under the same lease and lock verify owner, identities, backups, approval of this recovery and unchanged observations. Privately back up affected current bytes. Durably revoke the old operation and journal restoration before mutation. Restore verified preimages only over proven installs still matching their after hashes. Remove only proven new files still matching and empty owned directories. Leave all human edits and third states intact. Verify the restored and retained hashes, record the disposition, then clear only this intent and fail the old attempt through PIM without a success receipt. Resume interrupted reconciliation idempotently, never resume apply once revoked. Block on uncertainty. Require fresh scope, proposal, staging and approval for the revised change.",
+  "title": "Apply under a bundle lock, recover the same operation and attest the destination"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "a0d4302ab6346da18619e2cfb76bf051b41b0a5239bc4bdd06a471990f04f4a1",
+ "owner": "apply",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r2-red-team-1",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "apply",
+   "text": "Exercise an editor save after the last base-hash check. Pause finish immediately before replacing an existing concept, save a third version via a sibling rename without taking the directory flock, then resume. A plain replace can discard that edit while final validation sees the approved bytes. The plan already identifies cooperative locking. For protection in this window, preserve the actual displaced file during replacement, compare it with the approved base and retain any unexpected version for recovery without issuing a receipt. Include the lock boundary in the operator instructions."
+  }
+ ],
+ "process_run": "680d7f168324fc4d64d0eb7257161a01cd84e84ed5225b5bdf8d48fc631a4443",
+ "result_path": "{{momotron:run}}/attempts/ee6434b56ba6a1e8c7b43b29364b0ce64c67dd0f8fd1f3aa01878731b097d870/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261226-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "{{momotron:project}}"
+}

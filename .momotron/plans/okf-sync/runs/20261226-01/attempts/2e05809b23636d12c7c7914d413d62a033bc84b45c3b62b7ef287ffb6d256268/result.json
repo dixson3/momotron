@@ -1,0 +1,15 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/scripts/momotron_lib/okf_proposal.py",
+   "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+   "skills/momotron/graph/processes/okf-sync/agents/generator.md",
+   "tests/test_okf_proposal.py"
+  ],
+  "summary": "Foreground compare now pauses the loop and controller step and reports the active attempt through observe. graph okf-context verifies the active PIM work invocation, scope, pinned role, guides and bounded evidence. worker-reply checks the data-only JSON contract before formatting or persistence, including recovery and replay. The view contract describes compared_paths, evidence and proposed_changes for the stage task. 92 real-PIM tests passed across proposal, execution, graph tools and scope. Ruff format and check passed. The CLI handlers were exercised in process. No live external generator was launched."
+ },
+ "status": "succeeded",
+ "summary": "Foreground compare now pauses the loop and controller step and reports the active attempt through observe. graph okf-context verifies the active PIM work invocation, scope, pinned role, guides and bounded evidence. worker-reply checks the data-only JSON contract before formatting or persistence, including recovery and replay. The view contract describes compared_paths, evidence and proposed_changes for the stage task. 92 real-PIM tests passed across proposal, execution, graph tools and scope. Ruff format and check passed. The CLI handlers were exercised in process. No live external generator was launched."
+}

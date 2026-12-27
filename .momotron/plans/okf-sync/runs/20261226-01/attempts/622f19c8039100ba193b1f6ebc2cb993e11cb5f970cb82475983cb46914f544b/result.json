@@ -1,0 +1,17 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_planning.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/scripts/momotron_lib/okf_protocol.py",
+   "skills/momotron/scripts/momotron_lib/okf_draft.py",
+   "skills/momotron/scripts/momotron_lib/okf_stage.py",
+   "skills/momotron/tools/scripts/okf_sync.py",
+   "tests/test_okf_stage.py"
+  ],
+  "summary": "Implemented private OKF staging and a pinned, locked YAML span reader. Stage binds the accepted compare, destination, effective formatter policy and scope, preserves human text and trust history, rescans final bytes with the official validator and scanner, and returns staged_manifest_sha256. For downstream review and finish use okf_stage.accepted_stage(dispatcher, pr, sha) to load the exact accepted draft and recheck its bytes and policy. Stage makes no live edits. The nonmatching formatter test models a declined review by leaving the draft private. Review and application remain separate tasks. 149 offline real-PIM and OKF tests passed, including all intents, timeline conflicts, strict warnings, citation failures, tampering and formatter refusal. Ruff check and format passed on all eight changed files."
+ },
+ "status": "succeeded",
+ "summary": "Implemented private OKF staging and a pinned, locked YAML span reader. Stage binds the accepted compare, destination, effective formatter policy and scope, preserves human text and trust history, rescans final bytes with the official validator and scanner, and returns staged_manifest_sha256. For downstream review and finish use okf_stage.accepted_stage(dispatcher, pr, sha) to load the exact accepted draft and recheck its bytes and policy. Stage makes no live edits. The nonmatching formatter test models a declined review by leaving the draft private. Review and application remain separate tasks. 149 offline real-PIM and OKF tests passed, including all intents, timeline conflicts, strict warnings, citation failures, tampering and formatter refusal. Ruff check and format passed on all eight changed files."
+}

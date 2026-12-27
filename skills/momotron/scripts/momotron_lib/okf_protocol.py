@@ -22,7 +22,7 @@ class Result:
     candidates: list = field(default_factory=list, repr=False)
 
 
-def capture(argv, cwd, env, timeout, stdout_limit=4 << 20, stderr_limit=65536):
+def capture(argv, cwd, env, timeout, stdout_limit=4 << 20, stderr_limit=65536, *, stdin=subprocess.DEVNULL):
     deadline = time.monotonic() + timeout
     output = bytearray()
     with (
@@ -34,7 +34,7 @@ def capture(argv, cwd, env, timeout, stdout_limit=4 << 20, stderr_limit=65536):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=True,
-            stdin=subprocess.DEVNULL,
+            stdin=stdin,
         ) as child,
     ):
         try:

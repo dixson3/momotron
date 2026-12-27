@@ -1,0 +1,24 @@
+{
+ "exit": null,
+ "heartbeat_file": "{{momotron:run}}/controller.json",
+ "host": "d3-ubuntu",
+ "log": "{{momotron:run}}/controller/prompt-005/acpx.log",
+ "packet": "{{momotron:run}}/controller/prompt-005/packet.json",
+ "pid": 2948882,
+ "prompt_id": "prompt-005",
+ "sessions": {
+  "controller": {
+   "acp_session_id": "01a2b400-b862-7024-843e-0b8c9516c3c1",
+   "acpx_record_id": "1fada86d-e697-4746-a4fe-164a478425d9",
+   "agent_session_id": null,
+   "name": "momo-okf-sync-20261226-01-controller-a16e3d581ed09149"
+  },
+  "worker": {
+   "acp_session_id": "01a2b400-c1aa-72f5-9009-a1b5939c6c53",
+   "acpx_record_id": "bd483292-c002-4e79-9a6d-2709367a386e",
+   "agent_session_id": null,
+   "name": "momo-okf-sync-20261226-01-worker-4b5a29a787a0d25f"
+  }
+ },
+ "started_at": "2026-12-27T00:21:39+00:00"
+}

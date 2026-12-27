@@ -1,0 +1,17 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/scripts/momotron_lib/okf_boundary.py",
+   "skills/momotron/scripts/momotron_lib/okf_sync.py",
+   "skills/momotron/scripts/momotron_lib/serve.py",
+   "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+   "tests/test_graph_tools.py",
+   "tests/test_okf_sync_scope.py"
+  ],
+  "summary": "Implemented OKF sync scope pre-claim validation and execution, selected evidence and feedback provenance checks, stable invocation and destination pins, offline discovery and digest-addressed replay. Selection v1 uses version, change_id, accepted_statement, targets [{path, edit}], sources [{id, title, resource, kind (public or feedback), files [{path, sha256}]}]. Recheck via okf_sync.scope(dispatcher, pr, params, initial=False) before proposal access. Offline fixture prepared. 113 focused real-PIM tests passed and Ruff format/check passed. Stage, finish and foreground proposal delivery are separate tasks."
+ },
+ "status": "succeeded",
+ "summary": "Implemented OKF sync scope pre-claim validation and execution, selected evidence and feedback provenance checks, stable invocation and destination pins, offline discovery and digest-addressed replay. Selection v1 uses version, change_id, accepted_statement, targets [{path, edit}], sources [{id, title, resource, kind (public or feedback), files [{path, sha256}]}]. Recheck via okf_sync.scope(dispatcher, pr, params, initial=False) before proposal access. Offline fixture prepared. 113 focused real-PIM tests passed and Ruff format/check passed. Stage, finish and foreground proposal delivery are separate tasks."
+}

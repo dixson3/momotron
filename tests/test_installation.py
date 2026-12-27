@@ -336,6 +336,7 @@ def test_uvx_and_uv_run_parity(tmp_path):
 
 
 @pytest.mark.req("REQ-MOMO-002")
+@pytest.mark.req("REQ-MOMO-020")
 def test_source_and_wheel_ship_only_graph_runtime(tmp_path):
     proc = subprocess.run(
         ["uv", "build", "--out-dir", str(tmp_path)],
@@ -350,6 +351,9 @@ def test_source_and_wheel_ship_only_graph_runtime(tmp_path):
     with zipfile.ZipFile(next(tmp_path.glob("*.whl"))) as wheel:
         wheel_paths = wheel.namelist()
         metadata = wheel.read(next(p for p in wheel_paths if p.endswith("/METADATA")))
+    for module in ("okf_sync", "okf_review", "okf_finish", "okf_proposal", "okf_stage", "okf_draft"):
+        assert "momotron_lib/" + module + ".py" in wheel_paths
+        assert any(name.endswith("/scripts/momotron_lib/" + module + ".py") for name in source_paths)
     assert "momotron_lib/cli.py" in wheel_paths
     assert "momotron_lib/__main__.py" in wheel_paths
     assert "momotron_lib/_skill/selftest/fake_acpx_graph.py" in wheel_paths
@@ -519,6 +523,21 @@ def approved_okf_files():
         "tools/okf_adapter.py.lock",
         "tools/registry.json",
     ]
+    names.extend(
+        [
+            "tools/scripts/okf_sync.py",
+            "graph/processes/okf-sync/process.edn",
+            "graph/processes/okf-sync/agents/generator.md",
+            "graph/examples/okf-sync/plan.edn",
+            "graph/examples/okf-sync/proposal.json",
+            "graph/examples/okf-sync/README.md",
+            "graph/examples/okf-sync/workspace/bundle/change.md",
+            "graph/examples/okf-sync/workspace/bundle/index.md",
+            "graph/examples/okf-sync/workspace/bundle/notes.txt",
+            "graph/examples/okf-sync/workspace/evidence/change.md",
+            "graph/examples/okf-sync/workspace/evidence/choice.json",
+        ]
+    )
     for row in manifest["files"].values():
         assert hashlib.sha256((root / row["path"]).read_bytes()).hexdigest() == row["sha256"]
         names.append("tools/okf/" + row["path"])
@@ -526,6 +545,7 @@ def approved_okf_files():
 
 
 @pytest.mark.req("REQ-MOMO-012")
+@pytest.mark.req("REQ-MOMO-020")
 def test_okf_clean_install_parity(tmp_path, pim_binding):
     import hashlib
 
@@ -533,13 +553,23 @@ def test_okf_clean_install_parity(tmp_path, pim_binding):
 
     def launch(argv, cwd, environment, expected=0):
         proc = subprocess.run(argv, cwd=cwd, env=environment, capture_output=True, text=True, timeout=180)
-        assert proc.returncode == expected, (argv, proc.stdout, proc.stderr)
+        assert proc.returncode in (expected if isinstance(expected, tuple) else (expected,)), (
+            argv,
+            proc.stdout,
+            proc.stderr,
+        )
         return proc.stdout
 
     launch(["uv", "build", "--wheel", "--out-dir", tmp_path, ROOT], tmp_path, env)
     launch(["uv", "tool", "install", "--from", next(tmp_path.glob("*.whl")), "momotron"], tmp_path, env)
+    env.pop("PYTHONPATH", None)
+    env.pop("PYTHONHOME", None)
+    env.pop("VIRTUAL_ENV", None)
+    env["PYTHONSAFEPATH"] = "1"
     standalone = home / "skills/momotron"
-    shutil.copytree(SKILL, standalone, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copytree(
+        SKILL, standalone, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".lsp", ".clj-kondo")
+    )
     forms = {
         "wheel": [home / ".local/bin/momotron"],
         "skill": [sys.executable, "-I", standalone / "scripts/momotron.py"],
@@ -562,6 +592,9 @@ def test_okf_clean_install_parity(tmp_path, pim_binding):
 
         root = Path(cli("version")["skill_root"])
         assert root.resolve().is_relative_to(home)
+        assert (root.resolve() == standalone.resolve()) == (label == "skill")
+        assert not root.resolve().is_relative_to(ROOT.resolve())
+        assert not offline.get("PYTHONPATH") and not offline.get("VIRTUAL_ENV")
         assert [p.relative_to(root).as_posix() for p in root.rglob("SKILL.md")] == ["SKILL.md"]
         assert not (home / ".agents/skills").exists()
         for name, data in approved_okf_files().items():
@@ -589,11 +622,20 @@ def test_okf_clean_install_parity(tmp_path, pim_binding):
             expected=2,
         )
         assert cold["error"]["code"] == "okf-blocked"
+        sync = installed_okf_example(project, root, cli)
+        baseline = sync.bundle.joinpath("change.md").read_bytes()
+        blocked = sync.cli("controller-step", codes=(2,))
+        assert blocked["result"] == "error" and blocked["error"]["code"].startswith("okf-")
+        assert sync.bundle.joinpath("change.md").read_bytes() == baseline
+        assert not list(sync.bundle.glob(".okf-*")) and not list(sync.root.rglob("*.receipt.json"))
         # Only this explicit setup phase can populate the optional dependency cache.
         setup_env = dict(offline)
         setup_env.pop("UV_OFFLINE")
         assert json.loads(launch([*command, "okf", "setup"], project, setup_env))["available"]
         assert cli("okf", "preflight")["version"] == "6.0.5"
+        sync.cli("resume")
+        installed_okf_finish(sync)
+        assert not (home / ".agents/skills").exists()
         (bundle / "page.md").write_text(
             "---\ntype: concept\ntitle: Page\ndescription: Example\n---\n# Page\n"
         )
@@ -617,3 +659,53 @@ def test_okf_clean_install_parity(tmp_path, pim_binding):
         assert result["reports"]["okf-scan"]["counts"]["concepts"] == 1
         decisions.append(result["reports"])
     assert decisions[0] == decisions[1]
+
+
+def installed_okf_example(project, root, invoke):
+    """Planning actors supply JSON only. Each command runs under the selected installation."""
+    from test_graph_planning import AGENTS
+    from test_okf_sync_e2e import Session
+
+    example = root / "graph/examples/okf-sync"
+
+    class Installed(Session):
+        def __init__(self):
+            self.base = project
+            self.ws = shutil.copytree(example / "workspace", project / "checkout")
+            self.bundle = self.ws / "bundle"
+            self.example = example
+            invoke("graph", "new", "sync-example", "--template", example / "plan.edn")
+            info = invoke("graph", "start", "sync-example")
+            self.run_id = info["run_id"]
+            self.root = Path(info["run_dir"])
+            assert self.root.resolve().is_relative_to(project.resolve())
+
+        def cli(self, verb, *args, codes=(0,)):
+            if verb in {"controller-step", "observe", "okf-context", "worker-reply", "close", "publish"}:
+                args = ("--workspace", self.ws, *args)
+            return invoke("graph", verb, "sync-example", "--run", self.run_id, *args, expected=codes)
+
+    case = Installed()
+    ready = case.cli("plan-next", codes=(10,))
+    for _ in range(12):
+        answer = AGENTS[ready["kind"]](ready["packet"])
+        case.cli("plan-submit", "--attempt", ready["attempt"], "--result", case.packet(answer))
+        ready = case.cli("plan-next", codes=(0, 10))
+        if ready.get("state") == "validated":
+            return case
+    pytest.fail("installed example did not validate")
+
+
+def installed_okf_finish(case):
+    from test_okf_sync_e2e import check_update, providers, reviewed, sha
+
+    assert providers(case) == {"consume": "packaged", "generate": "packaged"}
+    manifest = reviewed(case)
+    case.finish()
+    receipt = check_update(case, manifest)
+    assert set(providers(case).values()) == {"packaged"}
+    assert manifest["validation"]["verdict"] == "pass"
+    payload = json.loads(receipt.read_bytes())
+    assert all(sha(case.ws / name) == want for name, want in payload["artifacts"].items())
+    case.cli("publish", "--refuse-drift")
+    assert case.cli("verify")["problems"] == []

@@ -1,0 +1,39 @@
+(pim {:format :pim/document :version 1 :role :definition :id "okf-sync"}
+  (namespace okf-sync {:app process}
+    (process sync {:title "Sync selected OKF evidence"
+                   :parameters {:bundle {:type :string :required true}
+                                :selection {:type :string :required true}
+                                :selection_sha256 {:type :string :required true}
+                                :strict {:type :boolean :required true}}}
+      (start begin)
+      (task scope {:title "Read selected evidence and discover destinations"
+                   :executor {:kind :tool :tool "okf-sync-scope"
+                              :args {:bundle "{param:bundle}" :selection "{param:selection}" :selection_sha256 "{param:selection_sha256}" :strict "{param:strict}"}}
+                   :rework {:max_cycles 2}})
+      (task compare {:title "Propose bundle changes"
+                     :executor {:kind :agent :role "agents/generator.md"}
+                     :rework {:max_cycles 2}
+                     :accepts {:scope_sha256 {:type :string :required true}
+                               :destination_binding_sha256 {:type :string :required true}
+                               :route {:type :string :required true}
+                               :compared_paths {:type :array :required true}
+                               :evidence {:type :array :required true}
+                               :rationale {:type :string :required true}
+                               :proposed_changes {:type :array :required true}}})
+      (exclusive-gateway changed {:title "Update required?" :outcomes [:update :no-change] :default :no-change})
+      (task stage {:title "Draft and validate changes"
+                   :executor {:kind :tool :tool "okf-sync-stage"
+                              :args {:bundle "{param:bundle}" :selection "{param:selection}" :selection_sha256 "{param:selection_sha256}" :strict "{param:strict}"}}
+                   :rework {:max_cycles 2}})
+      (task finish {:title "Apply reviewed changes, verify and publish receipt"
+                   :executor {:kind :tool :tool "okf-sync-finish"
+                              :args {:bundle "{param:bundle}" :selection "{param:selection}" :selection_sha256 "{param:selection_sha256}" :strict "{param:strict}"}}
+                   :rework {:max_cycles 2}})
+      (end done {:outputs {:disposition {:type :string :from :finish} :receipt_sha256 {:type :string :from :finish}}})
+      (sequence-flow f1 begin scope)
+      (sequence-flow f2 scope compare)
+      (sequence-flow f3 compare changed)
+      (sequence-flow f4 changed stage {:outcome :update})
+      (sequence-flow f5 changed finish {:outcome :no-change})
+      (sequence-flow f6 stage finish)
+      (sequence-flow f7 finish done))))

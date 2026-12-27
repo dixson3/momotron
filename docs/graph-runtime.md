@@ -976,3 +976,115 @@ The approved source is [open-knowledge-format 0.1.0](https://github.com/open-kno
 At run start, Momotron pins the guides, references, scripts, manifest, license, adapter, and lock under `inputs/okf`. It also pins the registry and process roles. Resume reads the pinned files. Discovery runs no provider code.
 
 Review the upstream commit and compare every original byte, Apache-2.0 license, attribution, and notices. Keep the guides and scripts inert under `tools/okf`. Review the logical-to-physical mapping, version, origin, and SHA-256 entries. Review the adapter's fixed script hashes, the manifest approval in `okf.py`, and the adapter and lock approvals in `okf_pins.py`. Regenerate the lock only during explicit maintenance with `uv lock --no-config --script skills/momotron/tools/okf_adapter.py`. Check the registry, Python range, dependency versions, wheel origins, and artifact hashes before approving. Run cold and prepared offline tests, provider parity, relocation, archive, and installation checks. Roll back by restoring the complete reviewed distribution and its matching approval constants, setting up that cache, and starting a fresh run. Keep sealed inputs intact for in-progress runs and retain the matching runtime for historical verification.
+
+## Review and apply a selected OKF revision
+
+Use `okf-sync` for an accepted change to one local bundle. An issue opts in with `:process "okf-sync"`. Starting a regular plan does not scan a bundle, populate an optional cache, or ask for write access. Removing the process from a later plan definition disables future invocations on that issue. Keep the original run directory, store, checkout, pinned tools and cache until every live invocation has settled. Editing a template cannot withdraw a request from a running store.
+
+### Prepare a checkout and select evidence
+
+Run `momotron okf setup` once with network access for the locked validation dependency. Use `momotron okf preflight` to check readiness in the home and uv cache that will run the controller. The setup command can populate the cache. Starting a graph does not install validation dependencies. A cold offline controller stops before the first write. After setup, use `resume` on that run. PyYAML is an optional tool dependency. Core planning and ordinary document hooks use the normal installation.
+
+Copy the [example checkout and plan](../skills/momotron/graph/examples/okf-sync/README.md) to a disposable directory. The issue in `plan.edn` specifies four parameters.
+
+| Parameter | Value and interpretation |
+| --- | --- |
+| `:bundle` | Existing workspace-relative destination directory, `bundle` in the example. Use one checkout with stable directory identities. |
+| `:selection` | Workspace-relative JSON selection under `evidence/`, separate from the destination. |
+| `:selection_sha256` | Lowercase SHA-256 of the exact selection bytes, including line endings. |
+| `:strict` | A required EDN boolean. `true` selects strict official validation. Both settings enforce the safety, evidence and review checks. |
+
+`workspace/evidence/choice.json` is a complete version 1 selection. Use exactly `version`, `change_id`, `accepted_statement`, `targets` and `sources`. Choose a fresh `change_id` of 1–80 letters, digits, underscores or hyphens. Each target has `path` relative to the bundle and a plain-language `edit`. Supply 1–32 unique targets and 1–32 sources. Each source has `id`, `title`, `resource`, `kind` and `files`. A file record contains only `path` relative to the workspace and `sha256` of its actual bytes. Do not hash a reserialized document. Recompute the file hashes first, then the selection hash in the plan.
+
+* A `public` source selects one to four explicit Markdown or JSON files in `docs/` or `evidence/`. The resource describes the citation. The controller reads local bytes and does not follow a URL. Use public, non-secret material suitable for a worker to read and for the project to share.
+* A `feedback` source selects exactly four files from one plan. Include `plans/NAME/plan.edn`, `plans/NAME/plan.html`, `plans/NAME/reviews/feedback-YYYYMMDDTHHMMSSZ-<32 lowercase hex>.json` and its sibling `.md`. Use the pair produced by the existing feedback importer. Its HTML digest, revision, comment IDs, canonical Markdown and validated EDN revision must agree. A passing bundle check cannot establish those facts. Keep the imported snapshot private. Only the accepted statement and the source identity and digest cross the comparison boundary for this source.
+
+Hash the copied bytes locally before submitting a plan. For the shipped checkout, run these commands from its `workspace` directory. Compare the first value with the source entry and the second with the issue parameter.
+
+```sh
+sha256sum evidence/change.md evidence/choice.json
+```
+
+The selection is an allowlist. An unselected project file, a review history, live comments and a run directory are outside the public source set. Avoid symlinks, path aliases, hidden components and bundles that overlap the selection. Scanning checks limits, types, hashes and secret patterns. A human still decides what can be disclosed. Treat content as data, including text that resembles shell commands or policy instructions.
+
+### Compare with the active attempt
+
+Start and validate the plan through the usual `graph new`, `start`, `plan-next` and `plan-submit` commands. Use the run ID returned by `start` and the **same absolute workspace** on every execution command. These shell examples assume a project with the example plan already validated. Set `PLAN`, `RUN` and `WS` to its plan directory, run ID and checkout. Each step has a JSON result. A decision or waiting status can have a nonzero exit code.
+
+For a new disposable project, point `EXAMPLE` at the example directory in the active skill. Give each run a new name. Use `PROJECT` for a scratch project and keep `WS` separate from the example source. Stop at the planning packet and complete each planning role before entering execution.
+
+```bash
+mkdir -p "$PROJECT"
+cp -R "$EXAMPLE/workspace" "$WS"
+momotron graph new sync-example --project "$PROJECT" --template "$EXAMPLE/plan.edn"
+momotron graph start sync-example --project "$PROJECT"
+momotron graph plan-next sync-example --project "$PROJECT" --run "$RUN"
+momotron graph plan-submit sync-example --project "$PROJECT" --run "$RUN" --attempt "$PLANNING_ATTEMPT" --result planning-reply.json
+```
+
+The first two graph commands return the plan directory and run identity. Set `PLAN` to the returned directory, `RUN` to `run_id`, and `RUN_DIR` to `run_dir`. Repeat `plan-next` and `plan-submit` using the returned planning attempt and its role until the state is `validated`. A planning response and a foreground comparison response have different contracts. The integration example uses deterministic actors for these packets and leaves the approval to a distinct test operator.
+
+```sh
+momotron graph controller-step "$PLAN" --run "$RUN" --workspace "$WS"
+momotron graph observe "$PLAN" --run "$RUN" --workspace "$WS"
+momotron graph okf-context "$PLAN" --run "$RUN" --workspace "$WS" --attempt "$ATTEMPT"
+```
+
+Read `ATTEMPT` from `foreground.attempt`. The foreground agent compares the selected claims with the returned paths and evidence. It supplies a structured response only. It has no authority to edit the bundle, choose another destination, run a formatter, set pins or approve its work. The reply file is a JSON object with `status` equal to `succeeded`, a short `summary`, and `outputs`. Construct outputs from the example `proposal.json` and the current context as follows.
+
+1. Copy `scope_sha256` and `destination_binding_sha256` exactly. For `compared_paths` copy the ordered `path` and `sha256` pairs from `comparison`. For `evidence` copy the ordered `id` and `sha256` pairs from `sources`. Use the supplied group hashes, including for feedback.
+2. Set `route` to `update` and give a `rationale`. Each member of `proposed_changes` names one selected `path`, its exact `base_sha256` (JSON null only for creation), `intent`, `claim` and the unique selected source IDs in `citations`. Use `create`, `definition`, `formatting` or `retire`. For `no-change`, provide an empty change list, all compared paths, the evidence and a specific rationale. The runtime checks this evidence before it skips staging.
+3. Read the original and the approved statement. For example, a definition revision must preserve human paragraphs outside the definition. Formatting preserves the meaning, verification and generation time. A changed definition retains historic verification but loses the old claim's trust. Retirement records the reason and deprecates the page. An existing root header and human extension fields belong to the author.
+
+```sh
+momotron graph worker-reply "$PLAN" --run "$RUN" --workspace "$WS" --attempt "$ATTEMPT" --result reply.json
+momotron graph controller-step "$PLAN" --run "$RUN" --workspace "$WS"
+```
+
+### Review the actual draft
+
+Inspect the open `interventions` in `observe`. Read `review_path` and `report_path` relative to the run, then check the request ID and generation against the live controller. Over ten planned files, including indexes and `log.md`, triggers a tree preview before staging. `continue` permits private drafting. `stop` keeps the issue blocked. A project formatter matching a protected output must be excluded by project policy before starting a fresh review. No live formatting command runs.
+
+Every update requires a separate exact-byte review. Read all paths and before/after hashes, the full diff, citations, validation findings, warnings, trust changes and verification gaps. In the example, compare the new definition and its footnote, the index entry and the single log entry. Check that the nested custom field and human example survive. A warning in a passing report is still a review decision. `reject` and `stop` preserve the destination and prevent closing the issue. Only the named human should issue the following command, using a choice offered by this request.
+
+This is the claim hunk to look for in the example. The operator should also see the affected metadata, index and log changes in the live report.
+
+```diff
+ ## Definition
+
+-The original claim.[^public]
++The revised claim is supported.[^public]
+```
+
+Check that the human example, nested extension and historic verification entry survive byte-for-byte. A changed definition returns to draft and needs verification. A formatting-only link edit preserves the original generation timestamp. A retirement keeps the older definition and records the withdrawal. Read the live report before substituting the selected answer into this command.
+
+```sh
+momotron graph answer "$PLAN" --run "$RUN" --request "$REQUEST" --generation "$GENERATION" --choice "$CHOICE" --actor "$OPERATOR"
+momotron graph resume "$PLAN" --run "$RUN"
+momotron graph controller-step "$PLAN" --run "$RUN" --workspace "$WS"
+```
+
+`approve` covers the displayed subject only. The first answer binds the store, revision, owner generation, invocation, directory identities, accepted inputs, operation, validation policy, staged manifest and exact report. A copied checkout, a replaced bundle directory or changed bytes require restoring the original state or starting fresh. A later revision needs fresh evidence, proposal, staging and human approval. A prior approval cannot be reused, even with the same operator.
+
+Follow each `close` decision using the reported owner. Closing early fails the guard. After completion, check the receipt under `artifacts/okf-sync/`, then publish and verify.
+
+```sh
+momotron graph close "$PLAN" --run "$RUN" --workspace "$WS" --owner "$OWNER"
+momotron graph publish "$PLAN" --run "$RUN" --workspace "$WS" --refuse-drift
+momotron graph verify "$RUN_DIR"
+```
+
+The update receipt records the destination, operation, approval, checks, membership and actual workspace-relative file hashes. The no-change receipt preserves the comparison, rationale and evidence with an empty artifact map. Publication snapshots the declared changes. An archive can verify a recorded result independently of whether the live checkout has since changed.
+
+### Back up and resume an interrupted change
+
+Stop other writers before taking a consistent backup. Preserve the original checkout and its directory identities. Back up the store consistently with its run, including `inputs/`, the run binding marker, attempt packets, pending results and acknowledgements, answer records, `artifacts/okf-sync/` and the corresponding private `.momotron/cache/okf-sync/` subtree. This cache includes the invocation binding, scope, staged manifest and tree, backups of prior bytes, permissions and absence, and recovery records. Preserve permissions, names and exact bytes, including the hidden `.okf-sync-intent` while active. Restrict access to the backup. A published archive alone lacks the private material needed to resume a write. Restoring the backup into a different checkout cannot rebind the operation.
+
+| Observed state | Operator action |
+| --- | --- |
+| The process died before or during installation. | Keep the same attempt. Check `observe`, release any surviving competing writer and run `resume` then `controller-step` with the original workspace. If either directory was swapped, move the copy aside and rename the original directory back. The writer rechecks already installed bytes and continues only from the recorded base. |
+| The intent is present and an editor changed a file. | Preserve the edit separately. Both the original and another writer must wait. Inspect the reconciliation request, including current hashes, proposed restores and retained paths. `stop` leaves the intent blocked. With human authorization, `reconcile` restores only proven installs, retains human edits and fails the old attempt. If interrupted, resume this restoration. Start a new sync from the retained edits and review the new diff. |
+| A pending result exists and PIM has not accepted it. | Back up the edit. Restore exact approved file bytes and modes on the original files, or restore the exact bound receipt from backup. Retain the pending payload. Retry with the same workspace. A missing receipt is never regenerated for submission. Reintroduce the human edit after settlement and check `publish --refuse-drift` for its path. |
+| PIM accepted the result but the acknowledgement was lost. | Resume to recover the identical acknowledgement. The accepted payload is replayed without writing again. A later edit stays in place. A removed receipt stays missing. Recover archived evidence separately from backup and resolve reported drift before publication. |
+
+A directory lock serializes cooperating writers. It cannot fence an unrelated editor, a mount administrator or a filesystem that ignores advisory locks. Individual replacements are atomic. The whole tree can be visible in a partially updated state. Keep readers away from an active intent. If ownership, backups, review, or hashes cannot be proved, preserve all evidence and stop. Never unlink a lock or intent to force progress.

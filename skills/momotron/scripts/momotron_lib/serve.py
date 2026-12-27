@@ -232,6 +232,16 @@ def import_feedback(root: Path) -> dict:
         "imported_at": now(),
     }
     atomic_write(base.with_suffix(".json"), (json.dumps(snap, indent=1) + "\n").encode())
+    atomic_write(base.with_suffix(".md"), feedback_markdown(base, digest, doc))
+    return {
+        "snapshot": str(base.with_suffix(".json").relative_to(root)),
+        "comments": len(doc["comments"]),
+        "html_sha256": digest,
+    }
+
+
+def feedback_markdown(base: Path, digest: str, doc: dict) -> bytes:
+    """Render the same review for import and read-only provenance checks."""
     lines = [
         "---",
         "type: Review",
@@ -247,9 +257,4 @@ def import_feedback(root: Path) -> dict:
     for c in doc["comments"]:
         body = c["text"].replace("\n", "\n  > ")
         lines.append(f"- `{c['id']}` on `{c['target']}` by {c['author']}:\n  > {body}")
-    atomic_write(base.with_suffix(".md"), ("\n".join(lines) + "\n").encode())
-    return {
-        "snapshot": str(base.with_suffix(".json").relative_to(root)),
-        "comments": len(doc["comments"]),
-        "html_sha256": digest,
-    }
+    return ("\n".join(lines) + "\n").encode()

@@ -1,0 +1,14 @@
+{
+ "attempt": "d46346bc8f52e3c317e38f5e3bb76f08b2271bcb3ec721df5c17c9691c30b687",
+ "element": "plan-task#task/do",
+ "kind": "fail",
+ "occurrence": "d637c8de397c6a656838d8cdfb14d54543e09a1df4d6f5077ad4b284dbd07ed1",
+ "reason": "agent reported failure: the worker wrote no result (acpx exit 3)",
+ "redactions": [],
+ "result_sha256": "9dc4c8a85b7670d741a0b61d3e64f7df04e6ef815f1fc5aaa63d75bc6d154664",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "status": "failed",
+  "summary": "the worker wrote no result (acpx exit 3)"
+ }
+}

@@ -1,0 +1,53 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "0f9dd7ea1ff31814273581b1e307011addc7620755989439a7f9cf1d8a253a4e",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "Run focused recovery cases once with the packaged provider. Target finish via MOMOTRON_EXEC_CRASH after-claim, before-submit and after-submit plus faults between replacements and after the last before receipt. Reopen across processes. Clean retries keep the same attempt/key, pending result, PIM history, one change, one event and one success receipt. After approval and mid-apply, parameterize an identical second checkout and replacement of the bundle directory by a byte-identical copy. Refuse both without writes or approval transfer. Restore original directories for retry. Race two stores on one bundle. Interrupt after one install, edit the next file, prove both writers blocked and no partial success. Reconcile, verify the edit survives, the original install is undone and the old approval cannot replay. Finish via a freshly reviewed second writer with the edit, one event and no abandoned intent. At before-submit change a declared file, remove the receipt or alter it in separate cases. Resume must block first acceptance, retaining the human edit, pending artifact hashes and original evidence without repair. Back up the edit, restore exact approved bytes or receipt explicitly and retry to completion. Reapply that edit after acceptance and require publish --refuse-drift to name the path. Separately at after-submit change a file or remove the receipt. Require exact PIM ack replay without reapply, evidence regeneration or hash changes. Check drift on the edited file. Delete feedback JSON while official validation still passes and exercise HTML, Markdown and revision mismatch. Compare byte inventories of archived YAML plans, published evidence and ordinary ADR/docs hook fixtures. Verify rejection and stop, no approval carryover or accidental close, safe logs and archive hashes. Use pytest's default prepend imports like test_okf_portability.py. Import test_graph_layout and test_graph_planning directly, CACHE from tests.test_okf_env and runtime modules from momotron_lib. Run from repo root. tests/test_graph_layout._env strips PYTHONPATH and MOMOTRON_PIM variables, so pass the resolved pim_binding site explicitly. Prime uv run --no-project -m tests.test_okf_env separately. Run MOMOTRON_PIM_REQUIRE=1 UV_OFFLINE=1 UV_PYTHON_DOWNLOADS=never uv run pytest -q tests/test_okf_sync*.py with tests.test_okf_env.CACHE passed to optional-tool subprocesses. Run uv run ruff check then uv run ruff format on changed Python before digesting artifacts.",
+  "alias": "recovery",
+  "description": "Add tests/test_okf_sync_e2e.py and a runnable example plan plus small synthetic workspace, selection with real hashes and deterministic proposal under skills/momotron/graph/examples/okf-sync. Follow tests/test_okf_portability.py and test_graph_execute.py with actual PIM stores, isolated homes and public CLI subprocesses. Use deterministic planning and foreground agent answers. Drive controller-step, context, worker-reply, observe, answer, resume, guarded close and existing publish --refuse-drift and verify. Run the same update, evidenced no-change, deprecation, declined review, missing source, validation failure and later revision with approved user copies and with both external skills absent. Check mixed and altered provider fallback, removal after pinning, cold offline setup failure and tampered pins. Compare behavior and content while accounting for recorded provider identity. Verify the actual staged diff against the destination, scope and receipt, including preserved human paragraph, nested field, historic verification, root frontmatter, unaffected files, lost old trust and unchanged formatting-only time.",
+  "title": "Exercise public PIM execution, interruptions and protected evidence with both providers"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "2e7f3d7d24d27dc2b757e6bbed5a0a6aa6b969c117dc61bd2cc14d1cbdc2a618",
+ "owner": "recovery",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r2-red-team-1",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "apply",
+   "text": "Exercise an editor save after the last base-hash check. Pause finish immediately before replacing an existing concept, save a third version via a sibling rename without taking the directory flock, then resume. A plain replace can discard that edit while final validation sees the approved bytes. The plan already identifies cooperative locking. For protection in this window, preserve the actual displaced file during replacement, compare it with the approved base and retain any unexpected version for recovery without issuing a receipt. Include the lock boundary in the operator instructions."
+  }
+ ],
+ "process_run": "84b6e528c7c653e27281b1f88771dbe16a507d93c7afbb186682baf883b6c1a1",
+ "result_path": "{{momotron:run}}/attempts/0f9dd7ea1ff31814273581b1e307011addc7620755989439a7f9cf1d8a253a4e/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261226-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "{{momotron:project}}"
+}

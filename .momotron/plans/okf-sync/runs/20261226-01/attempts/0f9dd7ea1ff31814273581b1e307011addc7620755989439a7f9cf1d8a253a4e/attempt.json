@@ -1,0 +1,61 @@
+{
+ "artifacts": {
+  "skills/momotron/graph/examples/okf-sync/README.md": "0ea264c559b8f4f66c654a5cf965b0f2a28ba44bcf4394d0a341a4dd15fc13d5",
+  "skills/momotron/graph/examples/okf-sync/plan.edn": "04eb001c5259727bfcee67e6093cc256db7ad62afc61229e1a7d4dd11d5133a8",
+  "skills/momotron/graph/examples/okf-sync/proposal.json": "61638b98628689a9e5352812c3e893279e538477913a6d37df21f7fe0922672e",
+  "skills/momotron/graph/examples/okf-sync/workspace/bundle/change.md": "0392d3713b12a24c79e37e1ba8a888d415f49b16464af7e9ea9fe752384f841b",
+  "skills/momotron/graph/examples/okf-sync/workspace/bundle/index.md": "a3af39fb4f2e6a6c567f314a3bdf8816b93741610708880547d193e373f3777e",
+  "skills/momotron/graph/examples/okf-sync/workspace/bundle/notes.txt": "1123f0bc01c3e38284de18d3575b718e1aaa8f01c0708a972f9005738a979499",
+  "skills/momotron/graph/examples/okf-sync/workspace/evidence/change.md": "c46dafde55db516680f26ceaf8ca6e82920badba41f85833cdb051fe1b124200",
+  "skills/momotron/graph/examples/okf-sync/workspace/evidence/choice.json": "0fddbf4bcd8693837966b5b3407e1c98793888f86dd1dcb778f71e0db64403fc",
+  "skills/momotron/scripts/momotron_lib/okf_finish.py": "5fc03fea925b7c0f16f66461b95a5fc38d2fd0a805c21506ca663fc558438428",
+  "tests/test_okf_sync_e2e.py": "eabfd6fb4eb43a029e2c8f78f2448827532a49ee16521c74efb169261846ae2f"
+ },
+ "attempt": "0f9dd7ea1ff31814273581b1e307011addc7620755989439a7f9cf1d8a253a4e",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "tests/test_okf_sync_e2e.py",
+    "skills/momotron/scripts/momotron_lib/okf_finish.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "2e7f3d7d24d27dc2b757e6bbed5a0a6aa6b969c117dc61bd2cc14d1cbdc2a618",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "609aee765b472f3a996cc6b6e96fa18cb2ea2f553fae4fdc1a512144098749ef",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "tests/test_okf_sync_e2e.py",
+    "skills/momotron/scripts/momotron_lib/okf_finish.py",
+    "skills/momotron/graph/examples/okf-sync/README.md",
+    "skills/momotron/graph/examples/okf-sync/plan.edn",
+    "skills/momotron/graph/examples/okf-sync/proposal.json",
+    "skills/momotron/graph/examples/okf-sync/workspace/bundle/change.md",
+    "skills/momotron/graph/examples/okf-sync/workspace/bundle/index.md",
+    "skills/momotron/graph/examples/okf-sync/workspace/bundle/notes.txt",
+    "skills/momotron/graph/examples/okf-sync/workspace/evidence/change.md",
+    "skills/momotron/graph/examples/okf-sync/workspace/evidence/choice.json"
+   ],
+   "summary": "Added a runnable digest-pinned OKF example and 45 real-PIM end-to-end cases covering provider parity, review, crash recovery, destination identity, reconciliation, receipt and pending replay, drift and offline publication. Fixed a race that leaked a destination membership error as an uncaught ValueError. The requested offline sync suite passed all 68 tests. Additional archive corruption and official validation checks passed on focused reruns. Ruff check, Ruff format and git diff --check passed."
+  },
+  "status": "succeeded",
+  "summary": "Added a runnable digest-pinned OKF example and 45 real-PIM end-to-end cases covering provider parity, review, crash recovery, destination identity, reconciliation, receipt and pending replay, drift and offline publication. Fixed a race that leaked a destination membership error as an uncaught ValueError. The requested offline sync suite passed all 68 tests. Additional archive corruption and official validation checks passed on focused reruns. Ruff check, Ruff format and git diff --check passed."
+ }
+}

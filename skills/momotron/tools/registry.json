@@ -1,6 +1,187 @@
 {
  "schema": "momotron-tool-registry/1",
  "tools": {
+  "okf-sync-scope": {
+   "version": "1.0.0",
+   "script": "scripts/okf_sync.py",
+   "mode": "read-only",
+   "description": "Read selected evidence and discover bundle destinations.",
+   "args": {
+    "bundle": {
+     "type": "path",
+     "required": true
+    },
+    "selection": {
+     "type": "path",
+     "required": true
+    },
+    "selection_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "strict": {
+     "type": "boolean",
+     "required": true
+    }
+   },
+   "argv": [
+    "scope",
+    "--bundle",
+    "{bundle}",
+    "--selection",
+    "{selection}",
+    "--selection-sha256",
+    "{selection_sha256}",
+    "--strict",
+    "{strict}"
+   ],
+   "outputs": {
+    "scope_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "destination_binding_sha256": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 60,
+    "max_output_bytes": 16384
+   }
+  },
+  "okf-sync-stage": {
+   "version": "1.0.0",
+   "script": "scripts/okf_sync.py",
+   "mode": "write",
+   "description": "Draft and validate proposed changes.",
+   "args": {
+    "bundle": {
+     "type": "path",
+     "required": true
+    },
+    "selection": {
+     "type": "path",
+     "required": true
+    },
+    "selection_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "scope_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "destination_binding_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "proposal_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "strict": {
+     "type": "boolean",
+     "required": true
+    }
+   },
+   "argv": [
+    "stage",
+    "--bundle",
+    "{bundle}",
+    "--selection",
+    "{selection}",
+    "--selection-sha256",
+    "{selection_sha256}",
+    "--strict",
+    "{strict}",
+    "--operation-key",
+    "{operation_key}"
+   ],
+   "postcondition": [
+    "--check"
+   ],
+   "outputs": {
+    "staged_manifest_sha256": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 60,
+    "max_output_bytes": 16384
+   }
+  },
+  "okf-sync-finish": {
+   "version": "1.0.0",
+   "script": "scripts/okf_sync.py",
+   "mode": "write",
+   "description": "Verify, apply reviewed changes and publish a receipt.",
+   "args": {
+    "bundle": {
+     "type": "path",
+     "required": true
+    },
+    "selection": {
+     "type": "path",
+     "required": true
+    },
+    "selection_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "scope_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "destination_binding_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "proposal_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "staged_manifest_sha256": {
+     "type": "string",
+     "required": true
+    },
+    "strict": {
+     "type": "boolean",
+     "required": true
+    }
+   },
+   "argv": [
+    "finish",
+    "--bundle",
+    "{bundle}",
+    "--selection",
+    "{selection}",
+    "--selection-sha256",
+    "{selection_sha256}",
+    "--strict",
+    "{strict}",
+    "--operation-key",
+    "{operation_key}"
+   ],
+   "postcondition": [
+    "--check"
+   ],
+   "outputs": {
+    "disposition": {
+     "type": "string",
+     "required": true
+    },
+    "receipt_sha256": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 60,
+    "max_output_bytes": 16384
+   }
+  },
   "adr-index-check": {
    "version": "1.0.0",
    "script": "scripts/adr_index_check.py",

@@ -1,0 +1,53 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "678863431865c513d3acf88598411cc972680e879b3ba9abf9cef27208976421",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "Before stage for more than ten planned files including indexes and log, show the complete tree and wait for continue or stop. Before claiming finish for updates, expose a readable exact diff, provenance, paths, digests, validation and trust report and wait for approve, reject or stop. Use Planner.raise_request, interventions and graph answer with unique execution hooks added to graph_planning.EXEC_HOOKS. Bind request key and subject to phase, store, mount revision, owner generation, invocation, destination binding digest, scope, accepted proposal and tree or final manifest/report digest. Surface the request and review location in controller-step, observe and resume. Pause the owner without spinning or consuming an attempt. Check the persisted first human answer and current subject again at use. Ignore superseded requests for readiness while preserving history. Changed inputs, base, policy, diff or stage require new scope, staging and review. Never transfer approval to another destination. Resolve an active intent first via finish. Rejection and stop keep work blocked and untouched. No-change bypasses write review only with verified evidence. Test real PIM across restarts, 10/11 files, stale, forged and repeated answers, refusal, newer revision, tamper, bypass and early close. Use MOMOTRON_PIM_REQUIRE=1 uv run pytest, uv run ruff check and uv run ruff format before declaring changed code.",
+  "alias": "review",
+  "description": "Controller._leaf currently passes only owner params and Dispatcher._expand supports {param:name}. For okf-sync alone derive reserved digest params from graph_planning._accepted_outputs in Driver.drive's show data, never caller overrides. Resolve calls through Dispatcher._tool_call. Use a narrowly scoped sync adapter in _run_tool like okf_dispatch, enforcing pinned scripts, operation_key, limits, output shapes and write pre/postconditions. Recompute current work identity from the executing mount for every call. Bind resolved args to accepted upstream digests, including a distinct no-change result when stage is absent. Reject attempts to call these tools as generic checks or from a different process. Persist the reviewed manifest and bounded report under run artifacts/okf-sync by digest. Keep recoverable staged bytes private and immutable by operation in the project .momotron/cache/okf-sync area, with restrictive permissions, atomic writes, fsync and rehash on reuse. No raw evidence copies. Restore missing staged bytes only from verified inputs with identical reviewed hashes, otherwise block. Stage check returns the same result on replay. Do not write bundle files here.",
+  "title": "Connect deterministic staging and a persisted review of the exact proposed bytes"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "d637c8de397c6a656838d8cdfb14d54543e09a1df4d6f5077ad4b284dbd07ed1",
+ "owner": "review",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r2-red-team-1",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "apply",
+   "text": "Exercise an editor save after the last base-hash check. Pause finish immediately before replacing an existing concept, save a third version via a sibling rename without taking the directory flock, then resume. A plain replace can discard that edit while final validation sees the approved bytes. The plan already identifies cooperative locking. For protection in this window, preserve the actual displaced file during replacement, compare it with the approved base and retain any unexpected version for recovery without issuing a receipt. Include the lock boundary in the operator instructions."
+  }
+ ],
+ "process_run": "3de916169382542b37a3614bd7bc24cdd996222abefa239b53e13e6b5f63283e",
+ "result_path": "{{momotron:run}}/attempts/678863431865c513d3acf88598411cc972680e879b3ba9abf9cef27208976421/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261226-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "{{momotron:project}}"
+}

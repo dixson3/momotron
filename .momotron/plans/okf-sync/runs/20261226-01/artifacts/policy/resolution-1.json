@@ -1,0 +1,13 @@
+{
+ "conflicts": [],
+ "decisions": [],
+ "gates": [],
+ "guidance_mount": null,
+ "id": "ff1d9b0adc652e0b86c30e67eb3cf2e2ff6c58b9bd8674cc8059140fd76eda92",
+ "n": 1,
+ "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9",
+ "revision": "74b67ebbd682f492e79dc9618e835117d39a3e7da08607830b745740d08fa5c1",
+ "revision_n": 2,
+ "sealed": null,
+ "title": "Policy resolution 1"
+}

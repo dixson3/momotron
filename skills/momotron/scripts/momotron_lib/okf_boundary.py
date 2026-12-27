@@ -77,7 +77,15 @@ def _copy_file(fd, destination, remaining, check):
 
 @contextmanager
 def snapshot(
-    workspace, raw_root, *, max_entries=10000, max_depth=64, max_bytes=128 * 1024 * 1024, timeout=30
+    workspace,
+    raw_root,
+    *,
+    sync=False,
+    owned_entries=frozenset(),
+    max_entries=10000,
+    max_depth=64,
+    max_bytes=128 * 1024 * 1024,
+    timeout=30,
 ):
     """Keep the private copy alive only for the duration of the caller's with block."""
     parts = os.fspath(raw_root).split("/")
@@ -104,7 +112,11 @@ def snapshot(
                 count += 1
                 if count > max_entries:
                     raise ValueError("entry-limit")
+                if entry.name.startswith(".") and prefix + entry.name in owned_entries:
+                    continue
                 if entry.name.startswith("."):
+                    if sync:
+                        raise ValueError("hidden-destination")
                     continue
                 if depth > max_depth:
                     raise ValueError("depth-limit")
@@ -125,6 +137,8 @@ def snapshot(
                         members.append(Member(name, "directory", 0, None))
                         visit(fd, target, name + "/", depth + 1)
                     else:
+                        if sync and current.st_nlink != 1:
+                            raise ValueError("aliased-destination")
                         if current.st_size > remaining:
                             raise ValueError("byte-limit")
                         size, digest = _copy_file(fd, target, remaining, check)

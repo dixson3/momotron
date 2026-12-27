@@ -44,6 +44,14 @@ momotron graph research-read demo --attempt "$ATTEMPT" --member index.md
 
 Use the active retrieval attempt for `ATTEMPT`. The [research instructions](docs/graph-runtime.md#local-okf-research) cover manual reads, citations, recovery and archive verification.
 
+## Review an OKF update
+
+Use the bundled `okf-sync` process on a single issue to revise a local bundle from accepted evidence. The [runnable example](skills/momotron/graph/examples/okf-sync/README.md) includes a plan, an initial bundle, a selection with real SHA-256 values and a deterministic proposal. Copy its `workspace/` first. Keep the evidence outside the destination. Set `:bundle`, `:selection`, `:selection_sha256` and `:strict` on the issue. Omit `:process "okf-sync"` on issues that need no synchronization. Other plans can start and validate with an empty optional cache.
+
+Run `momotron okf setup` explicitly while connected. Keep that uv cache available offline. A run pins its approved consumer and generator independently, including the packaged fallback for each. The controller checks the workspace, evidence and destination again on resume. A foreground comparison can propose edits. The operator sees a tree preview for more than ten planned files and reviews the exact diff before a write. Inspect the citations, lost verification and warnings before approving. Rejection or stop keeps the issue blocked. A supported no-change result has its own receipt.
+
+Use `momotron graph observe` to find a paused request. Keep the checkout, private cache and intent together after a crash. Read the [review and recovery procedure](docs/graph-runtime.md#review-and-apply-a-selected-okf-revision) before retrying an interrupted update or publishing a changed checkout. It covers evidence selection, the foreground reply, partial installation, reconciliation, acknowledgement replay and drift checks.
+
 ## Review and publish
 
 ```bash

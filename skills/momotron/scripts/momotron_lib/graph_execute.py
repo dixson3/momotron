@@ -67,6 +67,8 @@ from . import graph_rewrites as rewrites
 from . import graph_secrets as secrets
 from . import graph_tools as T
 from . import ledger as L
+from . import okf_proposal as Q
+from . import okf_review as R
 from . import pim_backend as PB
 from . import sessions as S
 from .errors import MomoError
@@ -287,10 +289,12 @@ class AcpxWorker:
         self.sessions, self.timeout = sessions, timeout
 
     def __call__(self, packet: dict) -> dict:
-        self.sessions.ensure(WORKER)
+        Q.reject_dispatch(packet)
         adir = Path(packet["result_path"]).parent
         pf = adir / "packet.json"
         packet = rewrites.live_packet(self.sessions.run.path, pf) or packet
+        Q.reject_dispatch(packet)
+        self.sessions.ensure(WORKER)
         if _read(pf) != packet:
             T._write_json(pf, packet)
         prompt = adir / "prompt.md"
@@ -345,6 +349,8 @@ class Driver:
             d = self.pl._disp(P.MOMOTRON)
             show = d.show(pr)
             p = params(show) if params else {}
+            if pr.pid == Q.PID:
+                self.sync_inputs = R.reserved(show)
             running = [o for o in show["occurrences"] if o.get("status") == "running" and o.get("attempts")]
             if running:  # claimed before a crash: settle or re-drive the same attempt
                 o = running[0]
@@ -353,7 +359,11 @@ class Driver:
                     self.pl.run.path, self.pl.run.path / "attempts" / attempt / "pending.json"
                 )
                 if pending is not None:
-                    _send(self.pl, pending, owner=self.owner)
+                    if o["element"] == "okf-sync#sync/finish":
+                        with self.controller._keepalive(), self.controller._lease_guard():
+                            _send(self.pl, pending, owner=self.owner, workspace=self.raw_workspace)
+                    else:
+                        _send(self.pl, pending, owner=self.owner)
                 else:
                     row = {**d.row(pr, o["occurrence"]), "kind": o.get("kind")}
                     self._step(pr, row, attempt, p, extra, agent_actor)
@@ -376,6 +386,11 @@ class Driver:
         agent_actor: str,
     ) -> None:
         d = self.pl._disp(P.MOMOTRON, self.workspace, params)
+        if pr.pid == "okf-sync":
+            d.sync_context = getattr(self, "sync_context", None)
+            d.sync_inputs = getattr(self, "sync_inputs", None)
+            d.sync_owner = self.owner
+            d.raw_workspace = getattr(self, "raw_workspace", self.workspace)
         if row.get("kind") not in (None, "task"):  # a gateway: pim routes on the previous outputs
             if attempt is None:
                 d.claim(pr, row["occurrence"])
@@ -387,18 +402,61 @@ class Driver:
                 by=P.MOMOTRON,
             )
             return
-        step = d.resolve(pr, row)
+        if row["element"] == "okf-sync#sync/finish" and attempt is not None:
+            from . import okf_finish as F
+
+            with self.controller._keepalive(), self.controller._lease_guard():
+                try:
+                    step = d.resolve(pr, row)
+                except F.Restored as restored:
+                    submit(
+                        self.pl,
+                        pr,
+                        row["occurrence"],
+                        attempt,
+                        T.Outcome("fail", reason=str(restored)),
+                        d.claimant,
+                        self.owner,
+                        row["element"],
+                        workspace=self.raw_workspace,
+                    )
+                    raise R.Waiting(
+                        dict(
+                            hook="okf-reconciled",
+                            request_id=attempt,
+                            review_path="Start a fresh sync with revised inputs",
+                        )
+                    ) from None
+        else:
+            step = d.resolve(pr, row)
         if step.kind == "tool":
             if attempt is None:
                 attempt = str(d.claim(pr, step.occurrence)["attempt"])
                 _crash("after-claim", step.element, self.owner)
-            oc = d.execute(step, attempt)  # write tools: postcondition first, keyed by operation
-            submit(self.pl, pr, step.occurrence, attempt, oc, d.claimant, self.owner, step.element)
+            with contextlib.ExitStack() as fence:
+                if step.element == "okf-sync#sync/finish":
+                    fence.enter_context(self.controller._keepalive())
+                    fence.enter_context(self.controller._lease_guard())
+                dispatch = d.execute
+                oc = dispatch(step, attempt)
+                submit(
+                    self.pl,
+                    pr,
+                    step.occurrence,
+                    attempt,
+                    oc,
+                    d.claimant,
+                    self.owner,
+                    step.element,
+                    workspace=d.raw_workspace if pr.pid == Q.PID else None,
+                )
             return
         ad = self.pl._disp(agent_actor, self.workspace, params)
         if attempt is None:
             attempt = str(ad.claim(pr, step.occurrence)["attempt"])
             _crash("after-claim", step.element, self.owner)
+        if pr.pid == Q.PID:
+            raise Deferred(Q.pause(ad, step, attempt, self.owner))
         packet = ad.agent_packet(step, attempt)
         packet.update(
             pid=pr.pid,
@@ -432,6 +490,16 @@ class Driver:
             self.deliver(attempt, packet, self.owner)
 
 
+def formatter_matches(entry, rels):
+    """The formatter selection rule shared with the sync refusal check."""
+    return [
+        rel
+        for rel in rels
+        if Path(rel).parts[:1] != (".momotron",)
+        and any(fnmatch.fnmatchcase(Path(rel).name, pat) for pat in entry["match"])
+    ]
+
+
 def format_artifacts(pl: P.Planner, ws: Path, rels: list[str]) -> list[dict]:
     """Run the formatters of the plan project's policy (``format`` key) on declared artifacts,
     before their digests are taken. Each entry runs once, in the workspace, on the artifacts its
@@ -441,12 +509,7 @@ def format_artifacts(pl: P.Planner, ws: Path, rels: list[str]) -> list[dict]:
     doc, source = Y.Policy(pl).load()
     records = []
     for i, entry in enumerate(doc.get("format") or []):
-        files = [
-            rel
-            for rel in rels
-            if Path(rel).parts[:1] != (".momotron",)
-            and any(fnmatch.fnmatchcase(Path(rel).name, pat) for pat in entry["match"])
-        ]
+        files = formatter_matches(entry, rels)
         if not files:
             continue
         before = {rel: T.sha256_file(ws / rel) for rel in files}
@@ -492,6 +555,7 @@ def _outcome(
     recorded with their sha256 in the result (part of its digest). With ``formatting`` (the
     first acceptance of an attempt) the configured formatters run before the digests are taken,
     so the accepted digest is of the formatted bytes."""
+    Q.reject_dispatch(packet)
     d = pl._disp(packet.get("actor") or WORKER, Path(packet.get("workspace") or pl.run.path))
     oc = d.agent_outcome(packet, reply)
     if oc.kind == "complete" and isinstance((oc.outputs or {}).get("artifacts"), list):
@@ -550,6 +614,8 @@ def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | No
     packet = rewrites.live_packet(pl.run.path, pf)
     if packet is None:
         raise MomoError("unknown-attempt", f"no packet for attempt {attempt}", attempt=attempt)
+    if Q.protected(packet) or Q.is_attempt(pl, attempt):
+        return Q.accept(pl, attempt, reply, owner)
     pr = T.ProcRun(packet["pid"], packet["process_run"], packet["namespace"])
     d = pl._disp(packet.get("actor") or WORKER)
     occ = d.occurrence(pr, packet["occurrence"])
@@ -623,6 +689,8 @@ def submit(
     claimant: str,
     owner: str | None,
     element: str,
+    *,
+    workspace=None,
 ) -> dict:
     """Persist the attempt id and result digest, then submit to pim, then record the ack."""
     adir = pl.run.path / "attempts" / attempt
@@ -646,11 +714,37 @@ def submit(
         pending["accepted_seq"] = sum(1 for _ in (pl.run.path / "attempts").glob("*/pending.json")) + 1
         T._write_json(adir / "pending.json", pending)
     _crash("before-submit", element, owner)
-    return _send(pl, pending, owner=owner)
+    return _send(pl, pending, owner=owner, workspace=workspace)
 
 
-def _send(pl: P.Planner, pending: dict, *, owner: str | None = None, persist_ack: bool = True) -> dict:
+def _send(
+    pl: P.Planner, pending: dict, *, workspace=None, owner: str | None = None, persist_ack: bool = True
+) -> dict:
+    current = R.verify_pending(pl, pending, workspace) if R.protected_pending(pl, pending) else None
+    if current:
+        from . import okf_finish as F
+
+        d, step, oc = current
+        with F.locked(d, step, pending["attempt"]) as job:
+            proc = d.require_current(step.pr, step.occurrence, pending["attempt"])
+            if proc["status"] == "succeeded":
+                R.check(R.verify_pending(pl, pending, workspace) is None)
+                return _send_verified(pl, pending, owner=owner, persist_ack=persist_ack)
+            R.check(proc["status"] == "running")
+            R.check(
+                job.finish(oc.evidence["tool"]["sync"], verify_only=True)
+                == (oc.outputs, oc.result["artifacts"])
+            )
+            return _send_verified(pl, pending, owner=owner, persist_ack=persist_ack)
+    return _send_verified(pl, pending, owner=owner, persist_ack=persist_ack)
+
+
+def _send_verified(pl, pending, *, owner, persist_ack):
     h = pl._h(pending["namespace"])
+    if pending.get("element") == Q.COMPARE or (
+        pending.get("claimant") == WORKER and Q.is_attempt(pl, pending["attempt"])
+    ):
+        Q.verify_pending(pl, pending)
     if pending["kind"] == "complete":
         ack = pl._call(
             "run-complete",
@@ -727,7 +821,11 @@ class Controller:
     ):
         self.pl, self.run = pl, pl.run
         self.pol = Y.Policy(pl)
-        self.workspace = Path(workspace).resolve()
+        self.raw_workspace = getattr(pl, "sync_workspace", workspace)
+        if "okf-sync" in getattr(pl, "manifest", {}).get("processes", {}):
+            self.workspace = T.okf_sync.workspace_path(self.raw_workspace)
+        else:
+            self.workspace = Path(workspace).resolve()
         self.worker = worker
         self.owner = owner or f"controller-{uuid.uuid4().hex[:8]}"
         self.sessions = sessions
@@ -903,6 +1001,13 @@ class Controller:
         }
         open_requests, refusals = [], []
         for iv in self.pl.interventions():
+            if iv["hook"] in R.HOOKS:
+                if R.live(self.pl, iv):
+                    if iv["status"] == "open":
+                        open_requests.append(iv)
+                    elif iv.get("action") not in ("continue", "approve", "reconcile"):
+                        refusals.append(iv)
+                continue
             gate = active.get(iv["request_id"])
             if iv["status"] == "open":
                 if iv["hook"] != GATE_HOOK or gate is not None:
@@ -917,7 +1022,11 @@ class Controller:
         return "approve" if "approve" in gate["options"] else gate["options"][0]
 
     def _open(self) -> list[dict]:
-        return [iv for iv in self.pl.interventions() if iv["status"] == "open"]
+        return [
+            iv
+            for iv in self.pl.interventions()
+            if iv["status"] == "open" and (iv["hook"] not in R.HOOKS or R.live(self.pl, iv))
+        ]
 
     # -- graph state ---------------------------------------------------------------------
 
@@ -962,10 +1071,27 @@ class Controller:
         for pf in sorted((self.run.path / "attempts").glob("*/pending.json")):
             with self._lease_guard():
                 ack = pf.parent / "ack.json"
-                if ack.is_file():
+                if ack.is_file() and Q.PID not in getattr(self.pl, "manifest", {}).get("processes", {}):
                     continue
                 pending = rewrites.live_json(self.run.path, pf)
+                if ack.is_file():
+                    if pending and pending.get("element") == "okf-sync#sync/finish":
+                        R.check(pending.get("attempt") == pf.parent.name)
+                        if pending.get("kind") == "complete":
+                            proc = T.ProcRun(Q.PID, pending["process_run"], self.pl._ns(Q.PID))
+                            row = self.pl._disp(P.MOMOTRON).require_current(
+                                proc, pending["occurrence"], pending["attempt"]
+                            )
+                            if row["status"] == "succeeded":
+                                R.verify_pending(self.pl, pending, self.raw_workspace)
+                                continue
+                            R.check(row["status"] == "running")
+                        else:
+                            continue
+                    else:
+                        continue
                 if pending is not None:
+                    R.check(pending["attempt"] == pf.parent.name)
                     out.append(self._settle_pending(pending, ack))
         return out
 
@@ -976,7 +1102,7 @@ class Controller:
         refusal = rewrites.live_json(self.run.path, recovery)
         if refusal is None:
             try:
-                return _send(self.pl, pending)
+                return _send(self.pl, pending, workspace=self.raw_workspace)
             except MomoError as e:
                 answer = e.detail.get("pim") or {}
                 code = answer.get("contract_code")
@@ -1010,6 +1136,8 @@ class Controller:
         try:
             if self.sessions:
                 for role in ROLES:
+                    if role == WORKER and Q.PID in getattr(self.pl, "manifest", {}).get("processes", {}):
+                        continue  # A normal worker is started lazily by AcpxWorker.
                     self.sessions.ensure(role)
             self.beat("settling")
             settled = self.settle()
@@ -1018,7 +1146,14 @@ class Controller:
                 self.release("blocked")
                 return {**blocked, "settled": settled, **secrets.report(self.run.path)}
             for _ in range(max_steps):
-                act = self.step()
+                try:
+                    act = self.step()
+                except Deferred as pause:
+                    if pause.decision.get("action") != "okf-context":
+                        raise
+                    self.release("in-progress")
+                    return {"result": "in-progress", "foreground": pause.decision, "settled": settled}
+
                 self.log.append(act)
                 if act["kind"] != "progress":
                     break
@@ -1069,6 +1204,9 @@ class Controller:
             try:
                 act = self.step()
             except Deferred as d:
+                if d.decision.get("action") == "okf-context":
+                    self.release("in-progress")
+                    return {"result": "in-progress", "foreground": d.decision, "settled": settled}
                 self.beat("decided", **{k: v for k, v in d.decision.items() if k != "packet"})
                 return {
                     "result": "work-ready",
@@ -1095,6 +1233,7 @@ class Controller:
         self.acquire()
         adir = self.run.path / "attempts" / attempt
         packet = rewrites.live_packet(self.run.path, adir / "packet.json")
+        Q.reject_dispatch(packet)
         if packet is None or packet.get("kind") != "agent":
             raise MomoError("unknown-attempt", f"no agent packet for attempt {attempt}", attempt=attempt)
         # Verbs from one prompt share a token. Exclude duplicate workers for this attempt,
@@ -1107,6 +1246,9 @@ class Controller:
             return self._dispatch_packet(attempt, adir, packet)
 
     def _dispatch_packet(self, attempt: str, adir: Path, packet: dict) -> dict:
+        Q.reject_dispatch(packet)
+        Q.check(not Q.is_attempt(self.pl, attempt))
+        Q.check(packet.get("attempt", attempt) == attempt)
         self.beat("dispatch", attempt=attempt, owner=packet.get("owner"))
         pending = rewrites.live_json(self.run.path, adir / "pending.json")
         if pending is not None:
@@ -1126,6 +1268,7 @@ class Controller:
         return {"result": "ok", "owner": packet.get("owner"), **ack}
 
     def _worker_reply(self, packet: dict) -> Any:
+        Q.reject_dispatch(packet)
         if self.worker is None:
             raise MomoError("usage", "dispatch needs a worker")
         self.beat()  # Refresh and fence immediately before handing off to the worker.
@@ -1308,11 +1451,29 @@ class Controller:
             issue = {
                 k: o["props"].get(k) for k in ("title", "description", "acceptance") if o["props"].get(k)
             }
-            Driver(self.pl, self.workspace, self.worker, alias, deliver=self._deliver).drive(
-                pr,
-                params=lambda show: o["props"].get("params") or {},
-                extra={"owner": alias, "issue": {"alias": alias, **issue}},
-            )
+            driver = Driver(self.pl, self.workspace, self.worker, alias, deliver=self._deliver)
+            if pid == "okf-sync":
+                driver.controller = self
+                driver.raw_workspace = self.raw_workspace
+                mount = self.pol.exec_mount()
+                driver.sync_context = dict(
+                    owner=o["id"],
+                    generation=o["generation"],
+                    mount=mount["name"],
+                    mount_sha256=mount["digest"],
+                    process_run=pr.run,
+                )
+            try:
+                driver.drive(
+                    pr,
+                    params=lambda show: o["props"].get("params") or {},
+                    extra={"owner": alias, "issue": {"alias": alias, **issue}},
+                )
+            except R.Waiting as wait:
+                self.paused[alias] = (
+                    f"{wait.request['hook']} {wait.request['request_id']}: {wait.request['review_path']}"
+                )
+                return None
             return {"kind": "progress", "owner": alias, "action": "work", "run": pr.run}
         if not outcome.get("success"):
             if self._exhausted(alias, WORK_HOOK, inv, outcome):
@@ -1647,6 +1808,7 @@ def observe(pl: P.Planner, now: float | None = None, *, compact: bool = False) -
         **({"reason": "gate-rejected", "rejected_gates": refusals} if refusals else {}),
         "interventions": ivs,
     }
+    result.update(Q.notice(c))
     if compact:
         tasks = [o for o in st.values() if o["kind"] == "task"]
         return {

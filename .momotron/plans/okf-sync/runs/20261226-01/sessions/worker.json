@@ -1,0 +1,28 @@
+{
+ "agent": "pi",
+ "created_at": "2026-12-26T20:17:59+00:00",
+ "cwd": "{{momotron:project}}",
+ "host": "d3-ubuntu",
+ "native": {
+  "acp_session_id": "01a2b400-c1aa-72f5-9009-a1b5939c6c53",
+  "acpx_record_id": "bd483292-c002-4e79-9a6d-2709367a386e",
+  "agent_session_id": null,
+  "available": true,
+  "available_model_count": 567,
+  "closed": false,
+  "config_option_ids": [
+   "model",
+   "thought_level"
+  ],
+  "current_model_id": "magpie/codex/gpt-6.2-sol",
+  "model_control": "config_option",
+  "usage_tokens": null
+ },
+ "plan": "okf-sync",
+ "reused": true,
+ "role": "worker",
+ "run_id": "20261226-01",
+ "schema": "momotron-graph-session/1",
+ "session_name": "momo-okf-sync-20261226-01-worker-4b5a29a787a0d25f",
+ "store_uuid": "93e5f058-6a6c-4906-928e-a016e43f1812"
+}
