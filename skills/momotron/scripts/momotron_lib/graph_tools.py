@@ -250,11 +250,11 @@ def persist_agent(adir: Path, oc: Outcome) -> None:
                 oc.evidence["redactions"].append(finding)
     # Preserve the writer's timestamps unless ingress redacted the reply.
     preserve = False
-    if (adir / "native-worker").exists():
+    if (adir / "native-worker").exists() or (adir / "worker-completion.json").exists():
         try:
             preserve = json.loads((adir / "result.json").read_bytes()) == oc.evidence["submitted"]
         except (OSError, ValueError) as exc:
-            raise MomoError("attempt-invalid", "cannot verify the native worker result") from exc
+            raise MomoError("attempt-invalid", "cannot verify the supervised worker result") from exc
     _write_json(attempt_file, oc.evidence)
     if not preserve:
         _write_json(adir / "result.json", oc.evidence["submitted"])
