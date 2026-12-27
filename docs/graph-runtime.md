@@ -1,7 +1,7 @@
 ---
 type: Architecture
 okf_spec: MOMOTRON-DOC
-description: Graph runtime plan directories — issue-app plan EDN under .momotron/plans/<plan>/, one pim store per run, pinned inputs, capability gate, start/resume/rerun.
+description: Graph runtime plan collections, local run state, pinned inputs and archive verification.
 ---
 # Graph runtime: plan directories and runs
 
@@ -12,11 +12,33 @@ The **graph runtime** is the execution engine. The normal verbs route graph plan
 
 ## Plan selection
 
-`momotron init` creates `.momotron/plans/`. `momotron new <plan>` creates `plan.edn` there.
-Graph discovery selects directories containing `plan.edn`. The same root also holds archived
-YAML bundles. Each archived directory still reserves its plan name.
-`momotron plan start <plan> --actor A` creates the plan if needed, starts its first run and
-returns the first planning packet.
+`plans_root` selects the plan collection. It defaults to `.momotron/plans`. For a project that
+keeps plans with its documentation, set it in `<project>/.momotron/config.json` and run
+`momotron init`.
+
+```json
+{"schema_version": 1, "plans_root": "docs/plans"}
+```
+
+User configuration can supply a default. A project setting takes precedence, and a per-command
+`--set plans_root=docs/plans` takes precedence over both. `momotron config show` reports the
+resolved path and the source of the setting. Relative roots resolve from the selected project
+(`--project`, the Git root, or the current directory outside Git). `--workspace` selects the
+worker checkout independently. The collection must stay within the project and clear of Git
+metadata and Momotron support or state directories.
+
+`init` prepares the selected collection and reports `plans_root`. Both `new` and `graph new`
+create `plan.edn` there. `graph list` and `status` without an argument report its immediate child
+directories containing `plan.edn`. An adjacent `plan.md` alone does not make a directory a graph
+plan. With direct naming, an existing directory, including an archived YAML bundle, blocks
+creation with that name. `plan start <plan> --actor A` can create a missing named plan and
+start its first run.
+
+A bare identifier searches the current collection. To select an existing directory directly,
+use a path such as `./docs/plans/demo` or an absolute path. Relative explicit paths start from
+the caller's working directory. After changing the setting, `momotron init` prepares the new
+collection. An explicit path with the original `--project` reopens the old source and its
+original state, even when the new collection contains a plan with the same name.
 
 | Verb | Graph plan |
 | :-- | :-- |
@@ -31,74 +53,113 @@ A run created before the controller role was pinned (`plan-controller`) is repor
 and `resume` as `problem: process-not-pinned` with the hint `momotron graph rerun <plan> --run
 <id>`; `run` refuses it with the same hint.
 
+## Generated plan identifiers
+
+When `plan_name_template` is set, `new`, `graph new`, and `plan start` for a missing bare alias
+allocate an identifier. Existing identifiers and explicit paths still select existing plans, and
+those lookups consume no sequence numbers. `graph new --template FILE` sets the EDN content.
+
+Use each placeholder exactly once in a directory name template. Literal text around the fields
+can contain ASCII letters, digits, underscores, dots, and hyphens. Field boundaries must have a
+single interpretation. Requested and generated identifiers start with an ASCII letter, use the same
+character set, and fit in 63 characters. Invalid names are rejected before making a plan directory.
+
+| Field | Substitution |
+| :-- | :-- |
+| `{seq}` | The next positive sequence number, zero-padded to `plan_sequence_width`. The default is `3`. The setting accepts integers from `1` through `63`, subject to the complete identifier length. Width is a minimum, so `999` advances to `1000` at width `3`. |
+| `{hash}` | Five independently sampled characters from `abcdefghijklmnopqrstuvwxyz0123456789`. Suffix uniqueness is probabilistic. |
+| `{name}` | The requested alias, such as `demo`. |
+
+In an empty Git project, create `.momotron/` and write `config.json` there with these settings.
+
+```json
+{
+  "plans_root": "docs/plans",
+  "plan_name_template": "mplan-{seq}-{hash}-{name}",
+  "plan_sequence_width": 3
+}
+```
+
+The shell example uses `jq` to read the CLI responses.
+
+```bash
+momotron init
+created=$(momotron new demo)
+PLAN=$(jq -r .plan <<< "$created")
+PLAN_PATH=$(jq -r .path <<< "$created")
+momotron graph list
+momotron graph show "$PLAN"
+started=$(momotron graph start "$PLAN")
+RUN_DIR=$(jq -r .run_dir <<< "$started")
+printf "%s\n" "$PLAN_PATH" "$RUN_DIR"
+```
+
+A fresh collection might report `mplan-001-k8s2q-demo`. Its `plan_file` ends in
+`docs/plans/mplan-001-k8s2q-demo/plan.edn`. The reported `run_dir` is a separate, ignored path
+under `.momotron/state/<key>/run/<run-id>/`. After changing `plans_root`, use
+`momotron graph show "$PLAN_PATH" --project "$PROJECT"` with `PROJECT` set to the original
+project directory to select that same plan.
+
+Git worktrees share counters in `momotron/allocations/` under Git's common directory. Each
+canonical collection path relative to the repository gets its own counter. The path includes the
+selected project's subdirectory. Branches and naming settings share the counter for that root.
+Independent clones have separate counters. Before each reservation, the allocator
+checks its saved counter and matching directories in available linked worktrees. It durably
+records the number before creating the directory. Deletion and creation failures can leave gaps.
+A directory collision uses another number and another suffix, with a bounded number of retries.
+
+Projects outside Git keep counters in the ignored `.momotron/allocations/` directory. Let active
+plan creators finish before running `git init`. On the next allocation in that checkout, the
+allocator takes the higher of its saved local and shared Git counters, even after deleting the
+plan directory or when a creation failed after reserving a number. Keep allocation state and new
+run records local.
+
 ## Layout
 
-`momotron init` manages the ignore block in `.momotron/.gitignore`. For a project initialized
-with an earlier release, run `momotron init` again. `plan start`, `graph start` and `graph rerun`
-warn in Git work trees until the block is current. Momotron writes the rules. You stage and
-commit the files yourself. Init reports `gitignore-malformed` for mismatched or repeated markers
-and `gitignore-unreadable` for a symlink, directory, unreadable file or invalid UTF-8. Either
-error leaves the project's files untouched.
+The plan directory holds the source definition. Its **state base** depends on the resolved
+source path. For a source under `.momotron/plans/`, the plan directory is also its state
+base. For any other source the base is `.momotron/state/<key>/` in the selected project. The
+key is the full SHA-256 of the canonical project-relative POSIX directory path. An explicitly
+selected external source uses a separate key domain based on its canonical absolute path.
+Equivalent source paths share state. Namesakes in different directories have separate state.
 
-| Project or plan path | Track in Git | Purpose |
-| :-- | :-- | :-- |
-| `.momotron/.gitignore` | Yes | Shares the archive rules with other checkouts. |
-| `.momotron/config.json`, `.momotron/policy.json`, `.momotron/processes/` | Yes | Project settings, project policy and any project-local process definitions. |
-| `.momotron/cache/` | Ignored | Reusable local files. |
-| `.momotron/plans/<plan>/plan.edn` | Yes | Current plan definition. |
-| `revisions/` | Yes | Validated definitions and review notes. |
-| `plan.html`, `reviews/` | Yes, when present | Rendered review page and imported feedback. |
-| `runs/<run-id>/` | After publish | Published run record. Run IDs have the form `<UTC date>-<NN>`, for example `20261122-01`. |
-| Locks, temporary files and editor or interpreter caches in the plan directory | Ignored | Local coordination and generated data. |
+| Path | Contents and Git scope |
+| :-- | :-- |
+| `<collection>/<plan>/plan.edn` | Trackable source definition. Adjacent authored notes such as `plan.md` are independently trackable. |
+| `.momotron/plans/<plan>/revisions/`, `plan.html`, `reviews/` | Default-plan validation snapshots, review page and feedback. These can be tracked. |
+| `<custom-state>/run/.plan/` | Custom-plan revision snapshots, automatic review page and feedback. This directory is local. Explicit `render --out` still selects its output file. |
+| `<state-base>/run/<run-id>/` | New runs, including published records and per-run acceptance notes under `revisions/`. The entire run is local. |
+| `.momotron/plans/<plan>/runs/<run-id>/` | Historical default-plan runs reopen in place. New runs use `run/`. |
+| `.momotron/cache/` | Local reusable files. |
 
-Under `runs/<run-id>/`, track the published record as one unit. Keep the bytes of its tracked
-entries fixed after publication. Git line-ending conversion can change the bytes a clone gets
-and cause `digest-mismatch`. If
-attributes such as `text=auto` or settings such as `core.autocrlf` would convert archive files,
-use a Git attribute such as `plans/*/runs/** -text` in `.momotron/.gitattributes` before staging
-an archive for the first time. Check that a clone verifies.
+Run IDs use a UTC date and sequence, for example `20261122-01`. Use the reported `run_dir`
+from `graph start`, `graph resume` or the controller packet to address a particular run. Relative store and mount DSNs
+bind to the state base and use the actual `run/` or historical `runs/` prefix.
 
-| Run entry | Track in Git | Can change after publish? | What deletion removes |
-| :-- | :-- | :-- | :-- |
-| `run.json` | Yes | No | Run registration, store reference and input metadata. Directory discovery no longer recognizes this run. |
-| `inputs/` | Yes | No | Pinned plan, processes, tools, revisions and guidance. Verification and replay depend on the pinned inputs. |
-| `attempts/` | Yes | No | Packets, results, logs and acknowledgement history. Verification loses the indexed files. |
-| `artifacts/` | Yes | No | The artifact index, policy evidence and workspace snapshots. Verification loses the index and the indexed files in this directory. |
-| `sessions/` | Yes, when present | Session commands can update receipts | Session receipts and prompt history. Verification loses the indexed receipts and history. |
-| `controller/` | Yes, when present | Later turns can add files | Controller prompt packets and receipts that identify each controller turn. |
-| `evidence/` | Yes, when present | Depends on the worker | Evidence files the worker placed in the run. Verification loses any indexed evidence. |
-| `graph.edn` | Yes | No | Export of the run's graph and journal. Without it, verification and restore fail. |
-| `archive.json` | Yes | No | Export metadata and recorded graph head. Verification requires it. |
-| `result.edn` | Yes | No | Terminal outcome and digests for the export and artifact index. Verification and restore treat its absence as an unpublished run. |
-| `store/` | Ignored | Yes | Live graph and journal and, for Ladybug, the native graph and owner state. |
-| `controller.json` | Ignored | Yes | Controller lease and heartbeat state. |
-| `graph.partial.edn` | Ignored | Yes | Temporary export used during publication. |
-| Locks, temporary files and editor or interpreter caches | Ignored | Yes | Local coordination or intermediate data. A live lock protects active work and should stay in place during that work. |
+`momotron init` maintains anchored run and cache exclusions in `.momotron/.gitignore` and
+plan lock and temporary rules for an external collection in a separate project `.gitignore`
+block. Re-run `init` after upgrading or switching roots. It preserves authored rules outside
+the markers and reports `gitignore-malformed` for mismatched markers and `gitignore-unreadable`
+for an unsafe or unreadable ignore file. Run creation warns about stale rules or exposed run
+state. When an effective Git rule hides a candidate `plan.edn`, creation reports `plan-ignored`
+with the rule's file, line and pattern. Narrow that rule to state paths or add the reported
+anchored exceptions for the definition and default revision snapshots. The managed rules
+allow ordinary plan names such as `run` and `runs`.
 
-After publish, deleting `store/` leaves the run verifiable and restorable. Live `status`,
-`resume` and `graph observe` require the store. Before publish, `store/` is the only copy of the
-run's graph, and `graph verify` and `graph restore` refuse with `archive-unpublished`.
-Removing `run.json` makes `plan start` allocate a new run in a new directory if the plan has no
-other recognized run. A clone that contains an unpublished run's `run.json` lacks the store.
-`plan start` and resume fail with `store-missing`, while `graph start` refuses with `run-exists`.
-Use `graph rerun` to create a fresh run and store. Commit a run after publish, when the index,
-export and rewritten evidence are available for verification.
+Git ignore rules affect untracked files. Upgrading leaves existing tracked history in the
+index. For new runs, a clean clone contains tracked sources and settings, and execution in
+that clone starts with a fresh run. Keep published records as local copies.
 
-The managed block re-includes run contents so root rules such as `dist/` and `*.log` usually
-leave snapshots and logs trackable. Git cannot re-include files below an excluded parent, such
-as a `runs/` directory ignored by a root rule. The run-creating verbs warn when Git ignores
-the run directory. Publish can still succeed without applying Git's rules to individual files.
-Narrow the parent rule or force-add the record files after publication.
-A `.gitignore` copied into a snapshot is itself an ignore file and takes precedence over the
-managed block for paths below it. If Git ignores a declared artifact because of that copy or
-a machine-local pattern in the block, publish refuses with `evidence-ignored`. Force-add the
-file with `git add -f`, or add a negation after the end marker when the managed block supplies
-the matching rule. Put your own rules for run contents after that marker so they take
-precedence and survive `momotron init`.
+| Contents in the reported `run_dir` | Role |
+| :-- | :-- |
+| `run.json`, pinned `inputs/`, indexed attempts, artifacts, controller and session records, notes and evidence | Portable record material. Keep the exact bytes of the indexed files. |
+| `graph.edn`, `archive.json`, `result.edn` | Publication outputs. The graph export and digests support offline verification and restoration. |
+| `store/`, `controller.json`, `graph.partial.edn`, locks, caches and temporary files | Live or intermediate state outside the portable index. |
 
-Relative `file:`, `edn:` and `ladybug:` DSNs resolve against the plan directory, never the
-current directory, and `run.json` records them relative, so the plan directory carries its own
-paths.
+Before publication, the store holds the run's graph and is needed for live `status`, `resume`
+and `graph observe`. After publication, an archive copy with the graph export and indexed
+files verifies and restores without the live store. `graph restore` creates a fresh store
+from the verified export.
 
 Graph records use `{{momotron:NAME}}` to stand for an absolute path base. A token can be
 followed by a path under that base.
@@ -106,8 +167,9 @@ followed by a path under that base.
 | Token name | Base |
 | :-- | :-- |
 | `run` | The run directory |
-| `plan` | The plan directory |
-| `project` | The project root |
+| `plan` | The source plan directory |
+| `project` | The selected project root |
+| `state` | The plan's local state base |
 | `workspace` | A workspace outside the project, discovered from the run's packets or session receipts, or supplied to publish |
 | `skill` | The Momotron skill root |
 | `python` | An interpreter named by a controller verb in the run's packets |
@@ -122,11 +184,12 @@ place. The legacy bundle engine is outside this graph archive format.
 
 ## Run store backends
 
-A run keeps its graph in one PIM store under `runs/<run-id>/store/`. There are two backends.
+A run keeps its graph in `store/` under its reported `run_dir`. New runs use `run/<run-id>/`.
+Historical runs keep their recorded `runs/<run-id>/` DSNs.
 
 | | EDN (default) | Ladybug |
 | :-- | :-- | :-- |
-| Store DSN in `run.json` | `edn:runs/<run-id>/store/store.edn` | `ladybug:runs/<run-id>/store` |
+| Store DSN in `run.json` | `edn:run/<run-id>/store/store.edn` | `ladybug:run/<run-id>/store` |
 | Files in `store/` | `store.edn` (a header, then one line per command) and `store.edn.lock` | the journal, the native graph and owner state |
 | Process | none: each PIM call opens the file under an advisory lock | a per-store `pim-owner` ([Store owners](#store-owners-ladybug)) |
 | Needed from the binding | `backends.edn` writable, with `runs` and `graph_export` (`pim-plan-contract` 3) | the runtime contract and capabilities |
@@ -192,7 +255,7 @@ Momotron discards the session before a write, subprocess, worker call, acpx prom
 
 | Command | Effect |
 | :-- | :-- |
-| `momotron graph list` | plans found at `<project>/.momotron/plans/*/plan.edn`, with their runs |
+| `momotron graph list` | graph definitions in the configured plan collection, with their runs |
 | `momotron graph new <plan> [--template FILE]` | create the plan directory with a starting `plan.edn` ([example](../skills/momotron/examples/graph-plan/plan.edn)) |
 | `momotron graph validate <plan>` | capability gate, `doc validate`, snapshot `revisions/<digest>.edn` |
 | `momotron graph start <plan> [--revision current\|DIGEST] [--guidance FILE --rationale TEXT] [--process-dir ID=DIR]` | create the plan's first run and store |
@@ -218,12 +281,12 @@ The self-test runs in a temporary directory with the native controller and a scr
    require `backends.edn`. The gate runs before store creation.
 2. **Validate.** `doc validate` must report an issue-app definition. Pim's diagnostics are
    returned (`pim-*` errors with `detail.pim.diagnostics`) and nothing is created otherwise. The
-   revision is snapshotted in `revisions/`.
-3. **Run.** Allocate `runs/<run-id>/`, copy the revision to `inputs/plan.edn`, create the store
+   revision is snapshotted under the plan's review directory.
+3. **Run.** Allocate `run/<run-id>/` below the state base, copy the revision to `inputs/plan.edn`, create the store
    and mount the plan into it (`Pim.graph_mount … --as plan`, ADR 0015). Each process a task
    invokes (`:process`) is copied with its roles and scripts into `inputs/processes/<id>/`,
    validated and mounted into the same store under its id. Guidance files given with
-   `--guidance` are copied into `inputs/guidance/` with their source path, repository, Git
+   `--guidance` resolve from the selected project when relative. They are copied into `inputs/guidance/` with their source path, repository, Git
    revision, sha256 and rationale. Policy resolution reads this guidance snapshot.
 4. **Pin.** `inputs/manifest.json` records the plan digest and source sha256, mount digests,
    app hashes, per-file process and role digests, the bundled tool registry and script digests
@@ -332,7 +395,7 @@ refusals surface as `pim-stale-attempt`, `pim-unknown-attempt`, `pim-result-conf
 superseded (`unknown-attempt`, `stale-attempt`). A failed attempt is retried or exhausted by
 pim's rework budget; nothing advances the occurrence except an accepted completion.
 
-**Evidence** in `runs/<run-id>/attempts/<attempt-id>/`: `packet.json`; `attempt.json` (argv,
+**Evidence** in `attempts/<attempt-id>/` under the reported `run_dir`: `packet.json`; `attempt.json` (argv,
 exit status, seconds and byte counts of each script run, limits, postcondition before/after,
 operation key, checks, sha256 of every path argument after the step, outputs, result digest);
 `stdout-N.txt` and `stderr-N.txt`; `ack.json` (pim's acknowledgement and `replayed`); and for
@@ -367,7 +430,7 @@ or `nonblocking`. The round routes accept when both reviews accept and no open f
 `blocking`; it routes revise when either review says `revise` or a blocking finding is open.
 The open nonblocking findings of an accepted round are notes: `plan-status` shows them as
 `deferred` (`noted: true`), they are written beside the accepted revision as
-`revisions/<digest>.notes.json`, and every execution agent packet carries them as `plan_notes`.
+`revisions/<digest>.notes.json` under the run directory. Every execution agent packet carries them as `plan_notes`.
 They need no plan edit and no further round. After a revise verdict the
 foreground gets a `revision` request listing the open findings. `plan-revise` records the new
 revision and the dispositions, and the next round runs both reviews on the new digest. A result
@@ -491,13 +554,13 @@ expected-run check, maps status 11 to success, and preserves error and supersess
 
 The first launch pins `mode` and `protocol` (version 1) in controller state and receipts. Omission reuses the recorded choice. A historical two-session prompt pins agent mode, including runs created before worker budgets were recorded. Conflicting selections or damaged pins stop before dispatch. A run missing the pinned controller process needs a newly validated run through `graph rerun`.
 
-Detached native execution returns a ready receipt with `launch_id`, `pid`, run and store identity, owner, token and budgets. Inspect `runs/<id>/controller/<launch-id>/receipt.json` and `graph observe PLAN --run ID`. Observation is read-only. `--compact` includes progress counts and the current owner. The native process releases its lease and persists its outcome on completion or a wait. Exit 0 means completion for a waiting caller and successful startup for detached execute. Exit 1 reports failure.
+Detached native execution returns a ready receipt with `launch_id`, `pid`, run and store identity, owner, token and budgets. Inspect `controller/<launch-id>/receipt.json` under the reported run directory and `graph observe PLAN --run ID`. Observation is read-only. `--compact` includes progress counts and the current owner. The native process releases its lease and persists its outcome on completion or a wait. Exit 0 means completion for a waiting caller and successful startup for detached execute. Exit 1 reports failure.
 
 * Exit 11 (`blocked-human`) exposes `interventions`. Read each `request_id`, `generation`, `reason` and `options`. Relay the operator's selected option with `graph answer`. A stale generation fails. A rejection keeps the owner blocked.
 * Exit 12 (`in-progress`) with `foreground` identifies the exact `okf-context` attempt. Inspect it using `graph okf-context`, then use `graph worker-reply` for that attempt. The operator retains review and write authority. The controller never delegates the comparison to another agent.
 * After an answer or foreground reply, explicitly launch the same run again. `resume` verifies and reopens the existing store. Execution requires a separate command.
 
-**Agent controller packet and verbs.** `runs/<id>/controller/<prompt-id>/packet.json` names the plan,
+**Agent controller packet and verbs.** `controller/<prompt-id>/packet.json` under the run directory names the plan,
 run, store DSN and heartbeat file (plan-relative), the workspace, both session names, a digest of
 the current graph state and open requests, the pinned controller role (bundled process
 `plan-controller`, `agents/controller.md`, verified against its pinned sha256) and the only
@@ -542,7 +605,7 @@ write applies once. Repeating an identical worker reply is acknowledged as repla
 `ack.json` `replays`). A different reply for an accepted attempt is refused
 (`pim-result-conflict`) and the persisted result is left untouched.
 
-**Lease and heartbeat.** `runs/<id>/controller.json` records the owner, fencing token, PID,
+**Lease and heartbeat.** `controller.json` under the run directory records the owner, fencing token, PID,
 host, expiry, heartbeat and prompt metadata. A shared lock serializes updates. A second live
 controller receives `controller-busy`. A controller with an expired or superseded token receives
 `controller-fenced`. Long worker dispatches renew the lease and check it again before accepting
@@ -551,11 +614,11 @@ a reply. A takeover advances the fencing token.
 **Agent sessions.** An agent run has two named, persistent acpx sessions,
 `momo-<plan>-<run-id>-controller-<hash>` and `momo-<plan>-<run-id>-worker-<hash>`. The hash
 covers the plan, run id, store uuid and role. Each is created once and reused after restarts.
-Receipts in `runs/<id>/sessions/<role>.json` record the name, the native ids acpx reports, when
+Run-local receipts in `sessions/<role>.json` record the name, the native ids acpx reports, when
 the session was created, whether it was reused, and the host. The controller session is
 prompted only by `execute`, the worker session by the dispatch path; each prompt carries
 `MOMOTRON_PROMPT_ROLE` and `MOMOTRON_PROMPT_PARENT` (`execute` or `dispatch:<attempt>`) and is
-appended to `runs/<id>/sessions/prompts.jsonl`.
+appended to the run's `sessions/prompts.jsonl`.
 
 **Interventions.** By default, progress is automatic. Every request is persisted in the graph
 (`momotron-intervention`, as in planning) before anything waits on it, so an observer that was
@@ -696,9 +759,8 @@ run and verifies it anywhere.
    atomically as the last record file. The export and the values in its journal stay intact.
    Path matches do not prevent publication. The live store is kept.
 
-**What the index lists.** A clone holds only the files Git tracks, so an index that lists a
-cache file or an ignored file makes `graph verify` fail in the clone. Publish therefore leaves
-three kinds of file out of the index
+**What the index lists.** The published record can be copied and checked offline. Publish
+selects files for the index with the following exclusion rules
 ([`Recorder._index`](../skills/momotron/scripts/momotron_lib/graph_record.py)). The rules use
 two terms:
 
@@ -706,7 +768,7 @@ two terms:
   `graph.edn`, `result.edn`, `archive.json`, the index itself, every file run start pins under
   `inputs/` (the manifest, the plan, `planning.edn`, the process files, the tools with
   `inputs/tools/registry.json`, guidance), `inputs/revisions/<digest>.edn`, and every file under
-  `attempts/`, `sessions/`, `controller/` and `artifacts/`.
+  `attempts/`, `sessions/`, `controller/` and `artifacts/`. Run-local revision notes are also record files.
 - A **named file** is a record file the record identifies by path: a pinned input, or a copy
   under `artifacts/workspace/` that the workspace snapshot lists as copied.
 
@@ -723,21 +785,19 @@ publisher runs `git check-ignore` from the run directory, which honours negated 
 The cache and pinned-input rules are sufficient in three cases: there is no `git` executable
 (`no-git`), the run directory is outside a work tree (`not-a-work-tree`), or Git ignores the
 run directory itself or its
-`run.json` (`run-ignored`: the project does not track its runs, so there is no clone to
-protect). Any other Git failure, such as a repository Git refuses to read, fails the publish
+`run.json` (`run-ignored`). With the managed rules from `init`, publication keeps the
+complete local record even if an authored rule would separately ignore a log or snapshot
+member. Any other Git failure, such as a repository Git refuses to read, fails the publish
 with `git-check-failed` and Git's message; the index is never built from a guess. The variables
 `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` are not passed to Git, so the run directory's
 own repository is the one consulted.
 
-A record file that Git ignores is not dropped, because a clone would then lack a file the
-record depends on. Publish refuses with `evidence-ignored` before the index is written and
-before the journal is exported to the run directory. The error lists each such file with the pattern and the ignore
-file and line that match it. This includes the files publish writes later (`graph.edn`,
-`result.edn`, `archive.json`, the index) and a snapshot copy hidden by an ignore rule, for
-example `build/` in a copied `.gitignore`. Change the rule or track the file with `git add -f`,
-then publish again. For a rule inside the managed block, put an exception after the end marker
-so the next `momotron init` preserves it. Publish reports an ignored file outside the record,
-such as one under `evidence/`, and leaves it out.
+When only parts of a run are ignored, publication refuses with `evidence-ignored` if a
+required member is among them. The error identifies the file, line and pattern before
+publication writes the index or export. It covers files publication will write later and
+snapshot copies affected by an authored ignore rule. Ignore the entire run directory or
+narrow the conflicting rule, then publish again. In a consulted work tree, ignored files
+outside the required record are listed under `excluded`.
 
 The index records what happened under two keys, added to schema `momotron-artifact-index/1`:
 `exclusion` (`rules`, the rules applied, and `git`, one of `consulted`, `no-git`,
@@ -757,8 +817,10 @@ genesis); `store` (`file:store`, backend, uuid, retained); `index` (DSN, sha256)
 indexed file); `redactions`; credential `findings`; `absolute_paths`; `sessions` (controller and worker names with acpx record, ACP and
 agent session ids, receipt DSNs, the prompt event log and controller prompt receipts); the
 terminal node id; the pim build. Its `file:` DSNs resolve against its own directory (the run
-directory), so a moved plan directory verifies in place. Evidence refs written during execution
-are plan-relative (`file:runs/<id>/…`) and resolve against the plan directory.
+directory), so a renamed archive verifies in place. Evidence written during execution is
+state-relative (`file:run/<id>/…` or the historical `file:runs/<id>/…`). Offline verification
+matches the prefix and run ID against `run.json`, then reads the member inside the supplied
+archive directory.
 
 **Offline and restore.** `verify` and `inspect` open `offline:graph.edn` (read-only, no owner),
 so they work on another checkout while the original store is registered elsewhere. `restore`
@@ -772,6 +834,42 @@ archive is read or a store is created.
 `graph verify`, `graph inspect`, `graph restore` and `graph provenance` accept an evidence
 reference to a rewritten file when the reference matches the recorded original digest and the
 file matches its indexed digest. They mark the evidence as `rewritten`.
+
+### Retain a published run before worktree cleanup
+
+After execution completes, publish with `--refuse-drift` and the worker's workspace. Resolve
+any drift or credential findings through the normal operator gates. Use the reported `run_dir`
+as `SOURCE`. Once publication succeeds and the run is idle, an overseer can retain the record in
+the surviving primary checkout. A delivery plan normally uses `.momotron/plans/<plan>/run/<id>/`
+there, even when the source run was written under `runs/`.
+
+Set `SOURCE`, `DELIVERY`, `PRIMARY`, `PLAN` and `RUN_ID` before running these checks. Verify the
+source first. Use an exclusive destination directory and preserve the original files and
+references in the copy.
+
+```sh
+(
+    set -eu
+    DEST="$PRIMARY/.momotron/plans/$PLAN/run/$RUN_ID"
+    momotron graph verify "$SOURCE" --project "$DELIVERY"
+    git -C "$PRIMARY" check-ignore --no-index -q -- "$DEST/"
+    TRACKED=$(git -C "$PRIMARY" ls-files -- "$DEST")
+    test -z "$TRACKED"
+    mkdir -p "${DEST%/*}"
+    mkdir "$DEST"
+    cp -pR "$SOURCE/." "$DEST/"
+    diff -qr "$SOURCE" "$DEST"
+    git -C "$PRIMARY" check-ignore --no-index -q -- "$DEST/"
+    TRACKED=$(git -C "$PRIMARY" ls-files -- "$DEST")
+    test -z "$TRACKED"
+    momotron graph verify "$DEST" --project "$PRIMARY"
+)
+```
+
+On a conflict or failed check, keep the worktree and inspect both paths before trying again.
+Leave the original run in place until destination verification succeeds. The retained directory
+is for offline verification and restore by explicit path. Use `graph restore` to fork a fresh
+store. Keep the run data outside staging, commits and uploads during retention and cleanup.
 
 ### Credential handling
 
@@ -809,10 +907,10 @@ Ladybug runs have no sanitized archive support ([dixson3/pim#119](https://github
 
 ```bash
 momotron graph sanitize demo --dest ../shareable-run --values-file ../values.txt
-momotron graph verify ../shareable-run --against .momotron/plans/demo/runs/20261216-01
+momotron graph verify ../shareable-run --against "$RUN_DIR"
 ```
 
-Use the published run ID in the source path.
+Use the source's reported `run_dir` for `RUN_DIR`.
 The destination must be absent or empty. Keep the UTF-8 values file outside both archive
 directories. Numbering starts at one after skipping empty lines and a leading byte order mark.
 LF and CRLF are accepted. Every other character, including spaces, belongs to the literal.

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 James Dixson (dixson3). MIT License.
 """`momotron graph …`: portable issue-app plan directories and their runs (graph runtime).
 
-Plans live under ``<project>/.momotron/plans/<plan>/``; see ``graph_layout``. These verbs do not
+Plans live in the project’s configured plan collection; see ``graph_layout``. These verbs do not
 depend on ``backend`` (they are the new runtime's explicit entry points; the cutover item makes
 them the default) and resolve the pim binding exactly like ``momotron pim``.
 """
@@ -63,7 +63,12 @@ NEEDS_PLAN = (*LAYOUT, *PLANNING, *ARCHIVE)
 def _args(p):
     common(p)
     p.add_argument("action", choices=ACTIONS)
-    p.add_argument("plan", nargs="?", help="plan name under .momotron/plans/, or a plan directory")
+    p.add_argument(
+        "plan",
+        nargs="?",
+        help="identifier in plans_root or explicit plan directory; new takes a requested alias, "
+        "archive verbs also accept a run directory",
+    )
     p.add_argument("--run", help="select the run to act on (default: the latest)")
     p.add_argument("--compact", action="store_true", help="observe: return compact progress")
     p.add_argument("--expect-run", metavar="ID", help="observe: require the latest ready run to be ID")
@@ -77,7 +82,7 @@ def _args(p):
         action="append",
         default=[],
         metavar="PATH",
-        help="start/rerun: snapshot this project guidance file into the run's inputs (repeatable)",
+        help="start/rerun: snapshot guidance (relative paths use the project root, repeatable)",
     )
     p.add_argument("--rationale", help="start/rerun: why the --guidance files were selected")
     p.add_argument(
@@ -87,7 +92,7 @@ def _args(p):
         metavar="ID=DIR",
         help="start/rerun: process directory holding process.edn (default: resolved config)",
     )
-    p.add_argument("--template", help="new: start from this plan.edn instead of the bundled example")
+    p.add_argument("--template", help="new: EDN content file (directory names use plan_name_template)")
     p.add_argument("--attempt", help="plan-submit or research-read: active packet attempt id")
     p.add_argument("--member", help="research-read: exact bundle-relative Markdown path")
     p.add_argument("--result", help="plan-submit: the result JSON file (default: the packet's result_path)")
@@ -157,8 +162,7 @@ def _pairs(items: list[str]) -> dict[str, str]:
 
 @command(
     "graph",
-    "graph runtime plans in .momotron/plans/: binding, list, new, validate, start, resume, rerun, "
-    "rebuild, show",
+    "graph runtime plans: binding, list, new, validate, start, resume, rerun, rebuild, show",
     _args,
 )
 @PB.read_scope()
@@ -181,22 +185,22 @@ def cmd_graph(args):
     if args.expect_run is not None and args.run is not None:
         raise MomoError("usage", "--expect-run cannot be combined with --run")
     cfg = load_config(args)
-    root = cfg.project_root
     if args.action in NEEDS_PLAN and not args.plan:
         raise MomoError("usage", f"graph {args.action} needs a plan name or directory")
     if args.action == "list":
-        return {"result": "ok", "plans_root": str(G.plans_root(root)), "plans": G.discover(root)}
+        return {"result": "ok", "plans_root": str(cfg.plans_root), "plans": G.discover(cfg)}
     if args.action == "new":
-        pd = G.create_plan(root, args.plan, Path(args.template) if args.template else None)
-        return {"result": "ok", "plan": pd.name, "path": str(pd.path), "plan_file": str(pd.plan_file)}
+        from . import engine as E
+
+        return E.graph_new(cfg, args.plan, template=Path(args.template) if args.template else None)
     if args.action == "show":
-        return {"result": "ok", **G.show(G.locate(root, args.plan))}
+        return {"result": "ok", **G.show(G.locate(cfg, args.plan))}
     pim = G.binding(cfg.values)
     if args.action == "binding":
         return {"result": "ok", **G.binding_report(cfg.values)}
     if args.action in ARCHIVE:
-        return _archive(args, root, pim)
-    pd = G.locate(root, args.plan)
+        return _archive(args, cfg, pim)
+    pd = G.locate(cfg, args.plan)
     guidance = [(Path(g), args.rationale) for g in args.guidance]
     if args.action == "validate":
         caps = G.require_capabilities(pim)
@@ -365,7 +369,7 @@ def _execution(args, pd, run, pl) -> dict:
         else:
             reply = _read_json(path, "result", run=run.path if not args.result else None)
         return {"result": "ok", **X.submit_worker_reply(pl, args.attempt, reply)}
-    workspace = Path(args.workspace) if args.workspace else pd.path.parents[2]
+    workspace = Path(args.workspace) if args.workspace else pd.project_root
     pl.sync_workspace = args.workspace or workspace
     sessions = X.Sessions(run, agent=args.acpx_agent, cwd=workspace, model=args.model)
     if a == "sessions":
@@ -402,19 +406,21 @@ def _execution(args, pd, run, pl) -> dict:
     return ctl.close_owner(args.owner)
 
 
-def _archive(args, root, pim) -> dict:
+def _archive(args, cfg, pim) -> dict:
     """Offline archive verbs on a run directory (or a plan with --run): no live store is opened."""
     from . import graph_layout as G
     from . import graph_record as R
     from . import graph_sanitize as S
 
     G.require_capabilities(pim)
-    target = Path(args.plan)
-    if (target / G.RUN_FILE).is_file() or (target / S.MANIFEST).is_file():
+    target = Path(args.plan).expanduser()
+    if not G.is_plan_identifier(args.plan) and (
+        (target / G.RUN_FILE).is_file() or (target / S.MANIFEST).is_file()
+    ):
         run_dir = target.resolve()
     else:
-        pd = G.locate(root, args.plan)
-        run_dir = pd.runs_dir / (args.run or pd.latest_run_id() or "")
+        pd = G.locate(cfg, args.plan)
+        run_dir = pd.run(args.run).path
     if args.against and args.action != "verify":
         raise MomoError("usage", "--against applies to graph verify")
     if args.action == "sanitize":

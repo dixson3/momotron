@@ -559,7 +559,7 @@ def revalidate_request(pl, iv):
         token = S.digest(
             S.canonical(dict(store=pl.run.meta["store"]["store_uuid"], run=pl.run.run_id, **ctx))
         )
-        location = pl.run.plan.path.parents[1] / "cache" / PID / token
+        location = pl.run.plan.cache_dir / PID / token
         raw = F.load(location, "binding.json", binding["destination_binding_sha256"])["destination"][
             "workspace"
         ]
@@ -651,7 +651,7 @@ def _verify_pending(pl, pending, workspace=None):
         token = S.digest(
             S.canonical(dict(store=pl.run.meta["store"]["store_uuid"], run=pl.run.run_id, **ctx))
         )
-        location = pl.run.plan.path.parents[1] / "cache" / PID / token
+        location = pl.run.plan.cache_dir / PID / token
         destination = F.load(
             location, "binding.json", pending["result"]["args"]["destination_binding_sha256"]
         )["destination"]["workspace"]
@@ -678,7 +678,7 @@ def _verify_pending(pl, pending, workspace=None):
             S.canonical(dict(store=pl.run.meta["store"]["store_uuid"], run=pl.run.run_id, **ctx))
         )
         with ExitStack() as stack:
-            root = S.directory(stack, None, [pl.run.plan.path.parents[1], "cache", PID, token])
+            root = S.directory(stack, None, [pl.run.plan.cache_dir.parent, "cache", PID, token])
             key = pending["outputs"]["destination_binding_sha256"]
             workspace = S.parse(S.read(root, "binding.json", key, 65536))["destination"]["workspace"]
     else:

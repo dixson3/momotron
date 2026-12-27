@@ -16,13 +16,13 @@ Run `momotron graph binding` to check the selected site, source revision, requir
 
 ## Run store backend
 
-New runs keep their store in an EDN file, `runs/<run-id>/store/store.edn`, with no owner process. The binding's manifest must report `backends.edn` as writable with `runs` and `graph_export`. To start new runs on Ladybug, set `pim.store` as shown below.
+New runs keep their EDN store at `store/store.edn` under the reported `run_dir`, with no owner process. New directories use `run/<run-id>/` below the plan state base. A historical `runs/<run-id>/` store uses its existing DSN. The binding's manifest must report `backends.edn` as writable with `runs` and `graph_export`. To start new runs on Ladybug, set `pim.store` as shown below.
 
 ```json
 {"schema_version": 1, "pim": {"store": "ladybug"}}
 ```
 
-A run keeps the backend it was created on. `momotron graph binding` lists the backends the binding supports under `stores`. See [run store backends](graph-runtime.md#run-store-backends) for the layout, the verbs that apply to each backend, the store errors and the limits.
+A run keeps the backend it was created on. Publish and verify a local archive before retiring a checkout. `graph restore` forks the archive with a fresh store identity. `momotron graph binding` lists the backends the binding supports under `stores`. See [run store backends](graph-runtime.md#run-store-backends) for the layout, the verbs that apply to each backend, the store errors and the limits.
 
 ## Lock waits on EDN run stores
 

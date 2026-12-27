@@ -598,7 +598,7 @@ def test_okf_clean_install_parity(tmp_path, pim_binding):
         root = Path(cli("version")["skill_root"])
         assert root.resolve().is_relative_to(home)
         assert (root.resolve() == standalone.resolve()) == (label == "skill")
-        assert not root.resolve().is_relative_to(ROOT.resolve())
+        assert not root.resolve().is_relative_to(SKILL.resolve())
         assert not offline.get("PYTHONPATH") and not offline.get("VIRTUAL_ENV")
         assert [p.relative_to(root).as_posix() for p in root.rglob("SKILL.md")] == ["SKILL.md"]
         assert not (home / ".agents/skills").exists()

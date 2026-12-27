@@ -23,7 +23,7 @@ Graph model (all in the run's single store; definitions pinned in ``inputs/`` at
 
 Rules: a round routes accept when both reviews accept and no open finding is ``blocking``. The
 open ``nonblocking`` findings of an accepted round are notes: they read as ``deferred`` and are
-written beside the accepted revision (``revisions/<digest>.notes.json``) for the executor, with
+written under the owning run (``revisions/<digest>.notes.json``) for the executor, with
 no plan edit or further round. A revise verdict needs a new revision (``revise``), which must give
 every open finding a disposition (fixed, rejected, deferred); the next round runs both reviews on
 the new digest. A
@@ -108,7 +108,7 @@ class Planner:
 
     def __init__(self, run: G.Run, pim: Any, store: Any):
         self.run, self.pim, self.store = run, pim, store
-        self.research_workspace = run.plan.path.parents[2]
+        self.research_workspace = run.plan.project_root
         self._handles: dict[str, Any] = {}
         base = T.Dispatcher(run, pim, store, workspace=run.path, claimant=OBSERVER)
         self.manifest = base.manifest
@@ -131,7 +131,7 @@ class Planner:
                 self.store.store_uri,
                 namespace,
                 actor=MOMOTRON,
-                cwd=self.run.plan.path,
+                cwd=self.run.plan.state_base,
                 source=self.store,
             )
         return self._handles[namespace]
@@ -561,7 +561,7 @@ class Planner:
         """Record the foreground's result for an agent packet. A validation result for a digest
         that is no longer the latest revision is refused (``stale-subject``)."""
         f = self.run.path / "attempts" / attempt / "packet.json"
-        handed = rewrites.live_packet(self.run.path, f)
+        handed = rewrites.live_packet(self.run, f)
         if handed is None:
             raise MomoError("unknown-attempt", f"no packet was handed out for attempt {attempt}")
         pid = handed.get("pid")
@@ -688,8 +688,7 @@ class Planner:
         self, digest: str | None = None, findings: list[dict] | None = None, *, write: bool = True
     ) -> dict:
         """The nonblocking findings kept as notes with an accepted revision (the validated one by
-        default), written to ``revisions/<digest>.notes.json`` beside the revision snapshot
-        unless ``write`` is false."""
+        default), written to ``revisions/<digest>.notes.json`` inside the run unless ``write`` is false."""
         digest = digest or self.validated_subject()
         if digest is None:
             return {"subject": None, "file": None, "notes": []}
@@ -698,25 +697,44 @@ class Planner:
             for f in (self.findings() if findings is None else findings)
             if f.get("noted") and f["subject_digest"] == digest
         ]
-        path = self.run.plan.revisions_dir / f"{digest}.notes.json"
+        path = self.run.notes_file(digest)
+        if not write and not path.is_file() and not rows and self.validated_subject() != digest:
+            legacy = self._legacy_notes(digest)
+            if legacy is not None:
+                path, rows = legacy
         body = (json.dumps({"subject": digest, "notes": rows}, indent=1, sort_keys=True) + "\n").encode()
         if write and (not path.is_file() or path.read_bytes() != body):
             L.atomic_write(path, body)
         return {"subject": digest, "file": str(path) if path.is_file() else None, "notes": rows}
 
+    @staticmethod
+    def _read_notes(path: Path, digest: str) -> list[dict] | None:
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if isinstance(doc, dict) and doc.get("subject") == digest and isinstance(doc.get("notes"), list):
+            return doc["notes"]
+        return None
+
+    def _legacy_notes(self, digest: str) -> tuple[Path, list[dict]] | None:
+        if self.run.historical:
+            path = G.state_path(self.run.plan.revisions_dir, Path(f"{digest}.notes.json"), file=True)
+            rows = self._read_notes(path, digest)
+            if rows is not None:
+                return path, rows
+        return None
+
     def revision_notes(self) -> list[dict]:
-        """Notes of the latest revision for an execution packet: read from the notes file, or
-        derived (and written) once when the revision is validated but the file is missing."""
+        """Read this run's notes or reconstruct them from its accepted reviews."""
         digest = self.latest()["digest"]
-        path = self.run.plan.revisions_dir / f"{digest}.notes.json"
-        if path.is_file():
-            try:
-                return json.loads(path.read_text(encoding="utf-8")).get("notes") or []
-            except (OSError, ValueError, AttributeError):
-                pass  # unreadable: derive it again below
+        rows = self._read_notes(self.run.notes_file(digest), digest)
+        if rows is not None:
+            return rows
         if self.validated_subject() == digest:
-            return self.notes(digest)["notes"]
-        return []
+            return self.notes(digest, write=not self.run.historical)["notes"]
+        legacy = self._legacy_notes(digest)
+        return [] if legacy is None else legacy[1]
 
     def _write_findings(self, pr: T.ProcRun, show: dict) -> str:
         reviews = []
@@ -1089,8 +1107,8 @@ class Planner:
             digest = rewrites.evidence_digest(self.run.path, f)
             if ctx["params"].get("okf") and (f.is_symlink() or digest != T.sha256_bytes(data)):
                 raise MomoError("okf-artifact-drift", "Published research differs from accepted outputs")
-            rel = f.relative_to(self.run.plan.path).as_posix()
-            target = f"file:{rel}#sha256={digest}"
+            reference = self.run.plan.reference(f)
+            target = f"{reference}#sha256={digest}"
             if target not in have:
                 self._call(
                     "ref-add",
@@ -1103,7 +1121,7 @@ class Planner:
                         "by": MOMOTRON,
                     },
                 )
-            entries.append({"file": rel, "sha256": digest, "target": target})
+            entries.append({"file": reference.removeprefix("file:"), "sha256": digest, "target": target})
         return entries
 
     def provenance(self) -> dict:

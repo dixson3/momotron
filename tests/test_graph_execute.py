@@ -566,7 +566,9 @@ def _x(tmp_path, pl, fake, verb, *args, env=None, historical=True) -> tuple[int,
             sys.executable,
             str(ENTRY),
             *(["run"] if verb == "run" else ["graph", verb]),
-            str(pl.run.plan.path),
+            str(pl.run.plan.given_path),
+            "--project",
+            str(pl.run.plan.given_project_root),
             *(["--run", pl.run.run_id] if historical else []),
             *map(str, args),
         ],
@@ -649,7 +651,9 @@ def test_compact_empty_graph(setup, monkeypatch, capsys):
     # PIM requires at least one mounted node, so simulate an empty owner traversal at the CLI.
     monkeypatch.setattr(G, "binding", lambda _: pl.pim)
     monkeypatch.setattr(X.Controller, "state", lambda _: {})
-    code = main(["graph", "observe", str(pl.run.plan.path), "--compact"])
+    code = main(
+        ["graph", "observe", str(pl.run.plan.path), "--project", str(pl.run.plan.project_root), "--compact"]
+    )
     compact = json.loads(capsys.readouterr().out)
     assert code == 0
     assert (compact["closed_tasks"], compact["total_tasks"], compact["all_owners_closed"]) == (0, 0, False)
@@ -689,7 +693,8 @@ def test_compact_selection_and_traversal(setup, monkeypatch, capsys):
         return state(controller)
 
     monkeypatch.setattr(X.Controller, "state", counted)
-    args = ["graph", "observe", str(pd.path), "--compact", "--expect-run"]
+    observe = ["graph", "observe", str(pd.path), "--project", str(pd.project_root), "--compact"]
+    args = [*observe, "--expect-run"]
     assert main([*args, "20261219-99"]) == 13
     mismatch = json.loads(capsys.readouterr().out)
     assert mismatch["actual_run_id"] == "20261219-100" and mismatch["expected_run_id"] == "20261219-99"
@@ -700,7 +705,7 @@ def test_compact_selection_and_traversal(setup, monkeypatch, capsys):
     assert main([*args, "20261219-100", "--run", "20261219-99"]) == 2
     assert json.loads(capsys.readouterr().out)["error"]["code"] == "usage"
     monkeypatch.setattr(G, "open_run_store", Mock(side_effect=MomoError("store-open", "failed")))
-    assert main(["graph", "observe", str(pd.path), "--compact", "--run", pl.run.run_id]) == 2
+    assert main([*observe, "--run", pl.run.run_id]) == 2
     assert json.loads(capsys.readouterr().out)["error"]["code"] == "store-open"
 
 

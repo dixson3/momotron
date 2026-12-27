@@ -169,7 +169,7 @@ def workspace(tmp_path) -> Path:
 
 @pytest.fixture
 def setup(pim_binding, tmp_path):
-    """``make(text=PLAN, pol=None, backend=None)``: a validated graph run of the execute test plan
+    """Make a validated graph run of the execute test plan
     (policy file written first) on the named store backend (default: the runtime's) with an open
     store and its planner; stores are closed at teardown."""
     from momotron_lib import graph_layout as G
@@ -180,10 +180,12 @@ def setup(pim_binding, tmp_path):
 
     made = []
 
-    def make(text=PLAN, pol=None, backend=None):
+    def make(text=PLAN, pol=None, backend=None, plans_root=None):
         project = tmp_path / "exec project"
         (project / ".momotron").mkdir(parents=True, exist_ok=True)
         (project / ".momotron" / "policy.json").write_text(json.dumps(pol or policy(EPIC_ADR, DOCS_MAY)))
+        if plans_root is not None:
+            (project / ".momotron/config.json").write_text(json.dumps({"plans_root": plans_root}))
         pd = G.create_plan(project, "exec")
         pd.plan_file.write_text(text)
         run = pd.run(G.start(pd, pim_binding, backend=backend)["run_id"])

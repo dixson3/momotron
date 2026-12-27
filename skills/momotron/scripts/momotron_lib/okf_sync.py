@@ -359,7 +359,7 @@ def pinned(dispatcher, pr, initial=False):
     require(isinstance(ctx, dict) and ctx["process_run"] == pr.run and pr.pid == "okf-sync")
     key = dict(store=run.meta["store"]["store_uuid"], run=run.run_id, **ctx)
     token = digest(canonical(key))
-    cache = run.plan.path.parents[1] / "cache"
+    cache = run.plan.cache_dir
     cache.mkdir(mode=0o700, exist_ok=True)
     require(not cache.is_symlink())
     require(cache.resolve() == cache.absolute())

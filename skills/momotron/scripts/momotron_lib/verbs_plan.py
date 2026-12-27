@@ -12,7 +12,9 @@ from .errors import MomoError
 def _plan_args(p):
     common(p)
     p.add_argument("action", choices=["start", "status"])
-    p.add_argument("plan", help="graph plan name or directory")
+    p.add_argument(
+        "plan", help="identifier in plans_root or explicit directory; a missing bare alias may create a plan"
+    )
     p.add_argument("--actor", help="named human operator (required for start)")
     p.add_argument("--title", help="start: title when creating the plan")
     p.add_argument("--objective", help="start: objective when creating the plan")
@@ -25,4 +27,4 @@ def cmd_plan(args):
         if not args.actor:
             raise MomoError("argument-missing", "plan start requires --actor")
         return E.graph_plan_start(cfg, args.plan, args.title, args.objective)
-    return E.graph_status(cfg, G.locate(cfg.project_root, args.plan).path)
+    return E.graph_status(cfg, G.locate(cfg, args.plan))

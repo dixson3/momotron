@@ -1,5 +1,6 @@
 """Distribution basics (REQ-MOMO-002)."""
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -25,6 +26,53 @@ def test_entry_script_runs_from_foreign_cwd(tmp_path):
 
 
 @pytest.mark.req("REQ-MOMO-002")
+def test_plan_commands_share_project_collection(tmp_path, monkeypatch, run_cli):
+    project = tmp_path / "repo"
+    subdir = project / "src/component"
+    subdir.mkdir(parents=True)
+    foreign = tmp_path / "foreign"
+    foreign.mkdir()
+    subprocess.run(["git", "init", "--quiet", str(project)], check=True)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.chdir(foreign)
+
+    def ok(*args):
+        code, out = run_cli(*args)
+        assert code == 0, out
+        return out
+
+    default = ok("new", "same", "--project", project)
+    assert Path(default["path"]) == project / ".momotron/plans/same"
+    config = project / ".momotron/config.json"
+    config.write_text(json.dumps({"plans_root": "docs/plans"}))
+    collection = project / "docs/plans"
+    assert ok("init", "--project", project)["plans_root"] == str(collection)
+    monkeypatch.chdir(subdir)
+    assert ok("config", "show")["plans_root"] == str(collection)
+    ordinary = ok("new", "same")
+    assert Path(ordinary["plan_file"]) == collection / "same/plan.edn"
+    graph = ok("graph", "new", "other")
+    assert Path(graph["plan_file"]) == collection / "other/plan.edn"
+    for args in (("graph", "list"), ("status",)):
+        report = ok(*args)
+        assert report["plans_root"] == str(collection)
+        assert [p["path"] for p in report["plans"]] == [graph["path"], ordinary["path"]]
+    assert ok("plan", "status", "same")["path"] == ordinary["path"]
+    assert ok("status", "../../.momotron/plans/same")["path"] == default["path"]
+
+    monkeypatch.chdir(foreign)
+    override = ("--project", project, "--set", "plans_root=manual/drafts/team/plans")
+    deeper = project / "manual/drafts/team/plans"
+    assert ok("config", "show", *override)["plans_root"] == str(deeper)
+    deep_plan = ok("graph", "new", "same", *override)
+    assert Path(deep_plan["path"]) == deeper / "same"
+    assert ok("graph", "show", "same", *override)["path"] == deep_plan["path"]
+    assert ok("graph", "show", ordinary["path"], *override)["path"] == ordinary["path"]
+    assert ok("status", default["path"], *override)["path"] == default["path"]
+    assert ok("graph", "list", *override)["plans"][0]["path"] == deep_plan["path"]
+    assert ok("status", *override)["plans_root"] == str(deeper)
+
+
 def test_entry_script_declares_pep723_dependencies():
     text = (SKILL / "scripts" / "momotron.py").read_text()
     assert "# /// script" in text and 'dependencies = ["pydantic>=2,<3"]' in text

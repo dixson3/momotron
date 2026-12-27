@@ -50,9 +50,14 @@ def launch(pl, sessions, workspace, timeout, wait, wait_timeout) -> dict:
             launch_id=launch_id,
             run_id=run.run_id,
             store_uuid=run.meta["store"]["store_uuid"],
-            plan=str(run.plan.path.resolve()),
-            project=str(run.plan.path.resolve().parents[2]),
+            plan=str(run.plan.path),
+            plan_given=str(run.plan.given_path),
+            project=str(run.plan.project_root),
+            project_given=str(run.plan.given_project_root),
+            run_dir=str(run.path),
+            heartbeat_file=str(run.path / X.CONTROLLER_FILE),
             workspace=str(Path(workspace).resolve()),
+            workspace_given=os.path.join(Path.cwd(), getattr(pl, "sync_workspace", workspace)),
             worker_timeout=timeout or (doc.get("native") or {}).get("worker_timeout") or 1800,
             wait_timeout=wait_timeout,
             host=platform.node(),
@@ -75,6 +80,10 @@ def launch(pl, sessions, workspace, timeout, wait, wait_timeout) -> dict:
                         run.run_id,
                         launch_id,
                         str(Path(pl.pim.__file__).resolve().parents[1]),
+                        receipt["project"],
+                        receipt["plan_given"],
+                        receipt["run_dir"],
+                        receipt["project_given"],
                     ),
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
@@ -151,8 +160,16 @@ def drive(ctl, sessions, receipt):
             raise MomoError("controller-decision", "invalid controller decision")
 
 
-def child(plan, run_id, launch_id, site):
-    run = G.PlanDir(Path(plan)).run(run_id)
+def child(plan, run_id, launch_id, site, project=None, given_path=None, run_dir=None, project_given=None):
+    pd = G.PlanDir(
+        Path(plan),
+        project_root=Path(project) if project else None,
+        given_path=Path(given_path) if given_path else None,
+        given_project_root=Path(project_given) if project_given else None,
+    )
+    run = pd.run(run_id)
+    if run_dir is not None and run.path != Path(run_dir):
+        raise MomoError("controller-pin", "the selected run moved before the controller could start")
     ctl = None
     outcome = {"result": "failed", "reason": "startup failed"}
     try:
@@ -179,7 +196,7 @@ def child(plan, run_id, launch_id, site):
             if pl.validated_subject() != pl.latest()["digest"]:
                 raise MomoError("plan-not-validated", "revision requires validation")
             workspace = Path(receipt["workspace"])
-            pl.sync_workspace = workspace
+            pl.sync_workspace = receipt.get("workspace_given", workspace)
             sessions = X.Sessions(
                 run, agent=receipt["agent"], model=receipt["model"], cwd=workspace, exe=receipt["exe"]
             )

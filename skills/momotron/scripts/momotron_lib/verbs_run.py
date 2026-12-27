@@ -14,7 +14,7 @@ from .verbs_bundle import plan_arg
 @command("resume", "resume the latest graph plan run", plan_arg)
 def cmd_resume(args):
     cfg = load_config(args)
-    return E.graph_resume(cfg, G.locate(cfg.project_root, args.plan).path)
+    return E.graph_resume(cfg, G.locate(cfg, args.plan))
 
 
 def _run_args(p):
@@ -28,10 +28,10 @@ def _run_args(p):
 @command("run", "advance the graph until completion or a wait (native by default)", _run_args)
 def cmd_run(args):
     cfg = load_config(args)
-    ws = Path(args.workspace).resolve() if args.workspace else None
+    ws = Path(args.workspace) if args.workspace else None
     return E.graph_run(
         cfg,
-        G.locate(cfg.project_root, args.plan).path,
+        G.locate(cfg, args.plan),
         ws,
         args.timeout,
         args.controller_timeout,

@@ -330,7 +330,7 @@ class Dispatcher:
                 self.store.store_uri,
                 namespace,
                 actor="momotron",
-                cwd=self.run.plan.path,
+                cwd=self.run.plan.state_base,
                 source=self.store,
             )
         return self._handles[namespace]

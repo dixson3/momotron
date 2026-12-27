@@ -1,18 +1,19 @@
 # Copyright (c) 2026 James Dixson (dixson3). MIT License.
 """Portable graph-runtime plan directories and runs (momotron-graph-runtime: ``layout``).
 
-An issue-app plan lives in a plan directory under ``<project>/.momotron/plans/<plan>/``::
+An issue-app plan lives in a directory under the configured collection, which defaults to
+``<project>/.momotron/plans/``::
 
     plan.edn                      current issue-app definition (editable during planning)
     revisions/<digest>.edn        snapshot of every validated revision (pim semantic sha256)
-    runs/<run-id>/
+    run/<run-id>/                 new runs (historical runs/ remains readable)
       run.json                    Momotron's run record, written last (a run without it is
                                   incomplete and is never reopened)
       inputs/                     pinned plan.edn, process definitions (roles, scripts), the
                                   guidance snapshot and manifest.json (digests, tool versions)
       store/                      the run's single store, every namespace of the run: an EDN
-                                  file store (``edn:runs/<id>/store/store.edn``, no owner
-                                  process) or a Ladybug store (``ladybug:runs/<id>/store``,
+                                  file store (``edn:run/<id>/store/store.edn``, no owner
+                                  process) or a Ladybug store (``ladybug:run/<id>/store``,
                                   served by its pim store owner)
       attempts/  artifacts/       reserved for execution (later items)
 
@@ -27,8 +28,9 @@ Lifecycle: ``start`` creates the first run of a plan (one unique store, created 
 ``resume`` reopens a run's same store (the latest run by default); ``rerun`` is the only way to get
 another run: a fresh run id and store that records the source run and its plan revision digest.
 
-Relative ``file:``, ``edn:`` and ``ladybug:`` DSNs resolve against the plan directory;
-``run.json`` records them relative so the plan directory stays portable.
+Relative ``file:``, ``edn:`` and ``ladybug:`` DSNs resolve against the state base. For a
+source under the default collection this is the plan directory. Other sources use a project-local
+state directory keyed by their canonical source.
 
 Store backends: ``start`` and ``rerun`` take the backend from config ``pim.store``; every other
 verb takes it from the store DSN recorded in ``run.json`` (:class:`StoreBackend`).
@@ -48,21 +50,25 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
+import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from . import __version__, skill_root
+from . import config as cfgmod
 from . import graph_paths as paths
 from . import ledger as L
 from . import pim_backend as PB
 from .errors import MomoError
+from .plan_allocation import allocate_plan_dir
+from .plan_names import PLAN_NAME_RE as _NAME
 
-PLANS_DIR = Path(".momotron") / "plans"
 PLAN_FILE = "plan.edn"
 RUN_FILE = "run.json"
 RUN_SCHEMA = "momotron-graph-run/1"
@@ -97,7 +103,6 @@ REQUIRED_BINDING_FEATURES: tuple[str, ...] = (
     *(f"Pim({n}=)" for n in REQUIRED_PIM_INIT_PARAMETERS),
 )
 
-_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,62}$")  # a pim declaration alias; also a dir name
 _DIGEST = re.compile(r"^[0-9a-f]{64}$")
 EXAMPLE = skill_root() / "examples" / "graph-plan" / PLAN_FILE
 EXAMPLE_ID = "example-graph-plan"
@@ -358,11 +363,11 @@ def run_backend(pim: Any, run_dir: Path) -> str:
     """The store backend of the run in ``run_dir`` (the scheme of the store DSN its ``run.json``
     records), after checking that the binding serves run stores on it. Every verb that opens a
     run store goes through this before the store is opened."""
-    f = Path(run_dir) / RUN_FILE
+    meta = read_run_meta(Path(run_dir))
     try:
-        dsn = json.loads(f.read_text(encoding="utf-8"))["store"]["dsn"]
-    except (OSError, ValueError, KeyError, TypeError):
-        raise MomoError("run-not-found", f"{f} records no store", run=Path(run_dir).name) from None
+        dsn = meta["store"]["dsn"]
+    except (KeyError, TypeError):
+        raise MomoError("run-not-found", f"{run_dir / RUN_FILE} records no store", run=run_dir.name) from None
     backend = dsn_backend(dsn)
     require_capabilities(pim, backend)
     return backend
@@ -478,57 +483,109 @@ def _store_error(
 # ------------------------------------------------------------------- plan dirs
 
 
-def plans_root(project_root: Path) -> Path:
-    return Path(project_root) / PLANS_DIR
+def _project_config(project: cfgmod.Config | Path) -> cfgmod.Config:
+    return project if isinstance(project, cfgmod.Config) else cfgmod.resolve(project)
 
 
-def discover(project_root: Path) -> list[dict]:
-    """Every graph plan under ``<project>/.momotron/plans/*/plan.edn``."""
-    root = plans_root(project_root)
+def _collection_plan(cfg: cfgmod.Config, entry: Path) -> PlanDir | None:
+    # A collection entry can only select a source directly in the same collection.
+    # Explicit paths can intentionally select sources elsewhere.
+    try:
+        given_root = cfg.given_project_root or cfg.project_root
+        given_path = given_root / cfg.values["plans_root"] / entry.name
+        plan = PlanDir(
+            entry, project_root=cfg.project_root, given_path=given_path, given_project_root=given_root
+        )
+        if plan.path.parent == cfg.plans_root:
+            definition = plan.plan_file.resolve()
+            if definition.parent == plan.path and definition.is_file():
+                return plan
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return None
+
+
+def discover(project: cfgmod.Config | Path) -> list[dict]:
+    """List the immediate entries with a plan.edn in the configured collection."""
+    cfg = _project_config(project)
+    if not cfg.plans_root.is_dir():
+        return []
     out = []
-    if root.is_dir():
-        for d in sorted(root.iterdir()):
-            if (d / PLAN_FILE).is_file():
-                pd = PlanDir(d)
-                runs = pd.runs()
-                out.append(
-                    {
-                        "plan": d.name,
-                        "path": str(d),
-                        "runs": [r["run_id"] for r in runs if r["status"] == "ready"],
-                        "latest": pd.latest_run_id(),
-                    }
-                )
+    for entry in sorted(cfg.plans_root.iterdir()):
+        pd = _collection_plan(cfg, entry)
+        if pd is not None:
+            out.append(
+                {
+                    "plan": entry.name,
+                    "path": str(pd.path),
+                    "runs": [r["run_id"] for r in pd.runs() if r["status"] == "ready"],
+                    "latest": pd.latest_run_id(),
+                }
+            )
     return out
 
 
-def locate(project_root: Path, plan: str | os.PathLike) -> PlanDir:
-    """A plan by name (``<project>/.momotron/plans/<name>``) or by directory path."""
-    s = str(plan)
-    if _NAME.match(s):
-        p = plans_root(project_root) / s
+def is_plan_identifier(plan: str) -> bool:
+    return plan not in ("", ".", "..") and not plan.startswith("~") and Path(plan).name == plan
+
+
+def locate(project: cfgmod.Config | Path, plan: str | os.PathLike) -> PlanDir:
+    """Resolve a bare identifier in the collection or a directory path from the caller's cwd."""
+    cfg = _project_config(project)
+    value = os.fspath(plan)
+    if not value:
+        raise MomoError("plan-not-found", "a plan identifier or directory is required", path=value)
+    if is_plan_identifier(value):
+        path = cfg.plans_root / value
+        pd = _collection_plan(cfg, path)
+        if pd is not None:
+            return pd
     else:
-        p = Path(s).expanduser()
-        p = p if p.is_absolute() else Path.cwd() / p
-    if not (p / PLAN_FILE).is_file():
-        raise MomoError("plan-not-found", f"no {PLAN_FILE} in {p}", path=str(p))
-    return PlanDir(p)
+        path = Path(value).expanduser().absolute()
+        if (path / PLAN_FILE).is_file():
+            return PlanDir(path, project_root=cfg.project_root, given_project_root=cfg.given_project_root)
+    raise MomoError("plan-not-found", f"no {PLAN_FILE} in {path}", path=str(path))
 
 
-def create_plan(project_root: Path, name: str, template: Path | None = None) -> PlanDir:
-    """A new plan directory holding a starting ``plan.edn`` (the bundled example by default)."""
-    if not _NAME.match(name):
+def create_plan(
+    project: cfgmod.Config | Path,
+    name: str,
+    template: Path | None = None,
+    *,
+    title: str | None = None,
+    objective: str | None = None,
+) -> PlanDir:
+    """Create a plan directory with a starting plan.edn in the configured collection."""
+    cfg = _project_config(project)
+    if not _NAME.fullmatch(name):
         raise MomoError("usage", f"plan name {name!r} must match {_NAME.pattern}")
-    d = plans_root(project_root) / name
-    if d.exists():
-        raise MomoError("plan-exists", f"{d} already exists", path=str(d))
+    d = cfg.plans_root / name
+    naming = cfg.plan_naming
+    if naming is None:
+        if d.exists() or d.is_symlink():
+            raise MomoError("plan-exists", f"{d} already exists", path=str(d))
+        cfgmod.check_plan_trackable(cfg, d / PLAN_FILE)
     src = Path(template) if template else EXAMPLE
-    text = src.read_text(encoding="utf-8")
+    content = src.read_bytes()
+    if naming is None:
+        try:
+            d.mkdir(parents=True)
+        except FileExistsError as exc:
+            raise MomoError("plan-exists", f"{d} already exists", path=str(d)) from exc
+    else:
+        d = allocate_plan_dir(cfg, naming, name, PLAN_FILE)
     if template is None:
-        text = text.replace(f':id "{EXAMPLE_ID}"', f':id "{name}"', 1)
-    d.mkdir(parents=True)
-    L.atomic_write(d / PLAN_FILE, text.encode())
-    return PlanDir(d)
+        content = content.replace(f':id "{EXAMPLE_ID}"'.encode(), f':id "{d.name}"'.encode(), 1)
+    if title or objective:
+        comments = []
+        for key, value in (("title", title), ("objective", objective)):
+            if value:
+                first, *rest = value.splitlines()
+                comments.append(f"; {key}: {first}\n")
+                comments.extend(f"; {line}\n" for line in rest)
+        content = "".join(comments).encode() + content
+    L.atomic_write(d / PLAN_FILE, content)
+    return PlanDir(d, project_root=cfg.project_root, given_project_root=cfg.given_project_root)
 
 
 @dataclass
@@ -542,10 +599,51 @@ class Validated:
 class PlanDir:
     """One plan directory (see the module docstring for the layout)."""
 
-    def __init__(self, path: Path):
-        self.given_path = Path(path).absolute()
-        self.path = self.given_path.resolve()
+    def __init__(
+        self,
+        path: Path,
+        *,
+        project_root: Path | None = None,
+        given_path: Path | None = None,
+        given_project_root: Path | None = None,
+    ):
+        self.given_path = Path(given_path if given_path is not None else path).absolute()
+        self.path = Path(path).resolve()
         self.name = self.path.name
+        if project_root is None:
+            # Direct callers handling the historical layout may only have the source path.
+            if self.path.parent.parts[-2:] == (".momotron", "plans"):
+                project_root = self.path.parents[2]
+            else:
+                project_root = cfgmod.find_project_root(cwd=self.path)
+        self.project_root = Path(project_root).resolve()
+        self.given_project_root = Path(given_project_root or project_root).absolute()
+
+    def run_bases(self, run_dir: Path) -> dict[str, Path]:
+        return paths.run_bases(self.path, run_dir, project=self.project_root, state=self.state_base)
+
+    @property
+    def is_default_source(self) -> bool:
+        return self.path.parent == self.project_root / cfgmod.DEFAULT_PLANS_ROOT
+
+    @property
+    def state_base(self) -> Path:
+        if self.is_default_source:
+            return self.path
+        if self.path.is_relative_to(self.project_root):
+            identity = os.fsencode(self.path.relative_to(self.project_root).as_posix())
+        else:
+            identity = b"external\0" + os.fsencode(self.path)
+        key = hashlib.sha256(identity).hexdigest()
+        return state_path(self.project_root, Path(".momotron/state") / key)
+
+    @property
+    def review_dir(self) -> Path:
+        return self.state_base if self.is_default_source else state_path(self.state_base, Path("run/.plan"))
+
+    @property
+    def cache_dir(self) -> Path:
+        return state_path(self.project_root, Path(".momotron/cache"))
 
     @property
     def plan_file(self) -> Path:
@@ -553,14 +651,43 @@ class PlanDir:
 
     @property
     def runs_dir(self) -> Path:
-        return self.path / "runs"
+        return state_path(self.state_base, Path("run"))
+
+    @property
+    def legacy_runs_dir(self) -> Path | None:
+        return state_path(self.state_base, Path("runs")) if self.is_default_source else None
 
     @property
     def revisions_dir(self) -> Path:
-        return self.path / "revisions"
+        return state_path(self.review_dir, Path("revisions"))
 
     def resolve(self, dsn: str) -> Path:
-        return resolve_dsn(self.path, dsn)
+        relative = resolve_dsn(Path(), dsn)
+        return self._reference_path(relative)
+
+    def _reference_path(self, relative: Path) -> Path:
+        base = self.state_base
+        if relative.is_absolute() or not relative.parts or ".." in relative.parts:
+            raise MomoError("state-path-invalid", f"invalid plan state reference: {relative}")
+        path = base / relative
+        try:
+            resolved = path.resolve()
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise MomoError(
+                "state-path-invalid", f"cannot resolve plan state reference {relative}: {exc}"
+            ) from exc
+        if not resolved.is_relative_to(base):
+            raise MomoError("state-path-invalid", f"redirected plan state reference: {relative}")
+        return path
+
+    def reference(self, path: Path, scheme: str = "file") -> str:
+        """Encode a path under the state base for a PIM mount, store or evidence reference."""
+        base = self.state_base
+        if not path.is_relative_to(base):
+            raise MomoError("state-path-invalid", f"reference outside plan state: {path}")
+        relative = path.relative_to(base)
+        self._reference_path(relative)
+        return f"{scheme}:{relative.as_posix()}"
 
     # -- validation and revisions ---------------------------------------------------
 
@@ -578,15 +705,15 @@ class PlanDir:
                 validate=info,
             )
         digest = info["semantic_sha256"]
-        rev = self.revisions_dir / f"{digest}.edn"
+        rev = state_path(self.revisions_dir, Path(f"{digest}.edn"), file=True)
         if not rev.is_file():  # first validated bytes of a revision win; same semantics either way
             L.atomic_write(rev, src.read_bytes())
         return Validated(rev, digest, sha256_file(rev), info)
 
     def revision(self, digest: str) -> Validated:
-        if not _DIGEST.match(digest or ""):
+        if not _DIGEST.fullmatch(digest or ""):
             raise MomoError("usage", f"--revision expects a plan digest (64 hex), got {digest!r}")
-        rev = self.revisions_dir / f"{digest}.edn"
+        rev = state_path(self.revisions_dir, Path(f"{digest}.edn"), file=True)
         if not rev.is_file():
             raise MomoError("revision-not-found", f"no validated revision {digest} in {self.revisions_dir}")
         v = self.validate(rev)
@@ -599,23 +726,35 @@ class PlanDir:
 
     # -- runs ---------------------------------------------------------------------------
 
+    def run_path(self, run_id: str) -> Path:
+        if not _safe_run_id(run_id):
+            raise MomoError("run-id-invalid", f"unsafe run ID {run_id!r}", run=run_id)
+        current = self.runs_dir / run_id
+        legacy_root = self.legacy_runs_dir
+        legacy = legacy_root / run_id if legacy_root else None
+        if legacy is not None and os.path.lexists(legacy):
+            if os.path.lexists(current):
+                raise MomoError("run-ambiguous", f"run {run_id} exists at {current} and {legacy}", run=run_id)
+            return state_path(legacy.parent, Path(run_id))
+        return state_path(current.parent, Path(run_id))
+
     def runs(self) -> list[dict]:
+        names = set()
+        for root in (self.runs_dir, self.legacy_runs_dir):
+            if root is not None and root.is_dir():
+                names.update(
+                    d.name for d in root.iterdir() if _safe_run_id(d.name) and (d.is_dir() or d.is_symlink())
+                )
         out = []
-        if self.runs_dir.is_dir():
-            for d in sorted(self.runs_dir.iterdir()):
-                if not d.is_dir() or d.name.startswith("."):
-                    continue
-                f = d / RUN_FILE
-                meta = None
-                if f.is_file():
-                    try:
-                        meta = json.loads(f.read_text(encoding="utf-8"))
-                    except (ValueError, OSError):
-                        meta = None  # listed below as unrecognized
-                if isinstance(meta, dict) and meta.get("schema") == RUN_SCHEMA:
-                    out.append({"run_id": d.name, "status": "ready", **_run_summary(meta)})
-                else:  # interrupted start, or a directory that is not a graph run
-                    out.append({"run_id": d.name, "status": "unrecognized"})
+        for run_id in sorted(names):
+            try:
+                meta = read_run_meta(self.run_path(run_id))
+            except MomoError as exc:
+                if exc.code != "run-not-found":
+                    raise
+                out.append({"run_id": run_id, "status": "unrecognized"})
+            else:
+                out.append({"run_id": run_id, "status": "ready", **_run_summary(meta)})
         return out
 
     def latest_run_id(self) -> str | None:
@@ -630,23 +769,70 @@ class PlanDir:
         return max(ready, key=sort_key) if ready else None
 
     def run(self, run_id: str | None = None) -> Run:
-        rid = run_id or self.latest_run_id()
+        rid = self.latest_run_id() if run_id is None else run_id
         if rid is None:
             raise MomoError("no-run", f"{self.name} has no run yet; start one with `momotron graph start`")
         return Run(self, rid)
 
     def _allocate_run_dir(self) -> Path:
-        """A fresh ``runs/<UTC date>-<NN>`` directory, claimed with an exclusive mkdir."""
-        self.runs_dir.mkdir(parents=True, exist_ok=True)
+        """Claim an ID with exclusive mkdir, also reserving IDs occupied in the legacy tree."""
+        root, legacy = self.runs_dir, self.legacy_runs_dir
+        root.mkdir(parents=True, exist_ok=True)
         day = _dt.datetime.now(_dt.UTC).strftime("%Y%m%d")
         for n in range(1, 1000):
-            d = self.runs_dir / f"{day}-{n:02d}"
+            run_id = f"{day}-{n:02d}"
+            if legacy is not None and os.path.lexists(legacy / run_id):
+                continue
+            d = root / run_id
             try:
                 d.mkdir()
             except FileExistsError:
                 continue
             return d
         raise MomoError("run-id-exhausted", f"no free run id for {day} in {self.runs_dir}")
+
+
+def _safe_run_id(value: str) -> bool:
+    return (
+        bool(value)
+        and not value.startswith(".")
+        and not any(c in value for c in "/\\:#")
+        and not any(unicodedata.category(c) in ("Cc", "Cs") for c in value)
+    )
+
+
+def state_path(base: Path, relative: Path, *, file: bool = False) -> Path:
+    """Check a generated state path without following redirects, including dangling links."""
+    if relative.is_absolute() or ".." in relative.parts:
+        raise MomoError("state-path-invalid", f"invalid state path {relative}", path=str(relative))
+    current = base
+    for i, part in enumerate(relative.parts, 1):
+        current /= part
+        try:
+            mode = current.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise MomoError(
+                "state-path-invalid", f"cannot inspect {current}: {exc}", path=str(current)
+            ) from exc
+        expected = stat.S_ISREG if file and i == len(relative.parts) else stat.S_ISDIR
+        if not expected(mode):
+            raise MomoError(
+                "state-path-invalid", f"unexpected file type or redirect at {current}", path=str(current)
+            )
+    return current
+
+
+def read_run_meta(run_dir: Path) -> dict:
+    f = state_path(run_dir, Path(RUN_FILE), file=True)
+    try:
+        meta = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise MomoError("run-not-found", f"cannot read {f}: {exc}", run=run_dir.name) from exc
+    if not isinstance(meta, dict) or meta.get("schema") != RUN_SCHEMA:
+        raise MomoError("run-not-found", f"{f}: unknown run schema", run=run_dir.name)
+    return meta
 
 
 def _run_summary(meta: dict) -> dict:
@@ -665,16 +851,17 @@ class Run:
     def __init__(self, plan: PlanDir, run_id: str):
         self.plan = plan
         self.run_id = run_id
-        self.path = plan.runs_dir / run_id
-        f = self.path / RUN_FILE
-        if not f.is_file():
-            raise MomoError("run-not-found", f"no {RUN_FILE} in {self.path}", run=run_id)
-        try:
-            self.meta = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as e:
-            raise MomoError("run-not-found", f"{f} cannot be read: {e}", run=run_id) from None
-        if not isinstance(self.meta, dict) or self.meta.get("schema") != RUN_SCHEMA:
-            raise MomoError("run-not-found", f"{f}: unknown schema {self.meta.get('schema')!r}")
+        self.path = plan.run_path(run_id)
+        self.meta = read_run_meta(self.path)
+
+    @property
+    def historical(self) -> bool:
+        return self.path.parent.name == "runs"
+
+    def notes_file(self, digest: str) -> Path:
+        if not _DIGEST.fullmatch(digest):
+            raise MomoError("revision-invalid", f"invalid revision digest {digest!r}")
+        return state_path(self.path, Path("revisions") / f"{digest}.notes.json", file=True)
 
     @property
     def backend(self) -> str:
@@ -684,11 +871,19 @@ class Run:
     @property
     def store_dir(self) -> Path:
         """The directory holding the run's store, whatever its backend."""
-        return BACKENDS[self.backend].store_dir(self.plan.resolve(self.meta["store"]["dsn"]))
+        backend = BACKENDS[self.backend]
+        dsn = self.meta["store"]["dsn"]
+        expected = backend.dsn(self.plan, self.path)
+        if dsn != expected:
+            raise MomoError("state-path-invalid", f"unexpected store reference {dsn!r}", expected=expected)
+        target = self.plan.resolve(dsn)
+        store = backend.store_dir(target)
+        state_path(self.path, target.relative_to(self.path), file=target != store)
+        return store
 
     @property
     def inputs_dir(self) -> Path:
-        return self.path / "inputs"
+        return state_path(self.path, Path("inputs"))
 
     def summary(self) -> dict:
         return {
@@ -742,9 +937,13 @@ class StoreBackend:
     #: Whether a handle opened with ``create`` writes the store (else ``session`` created it).
     creates_on_open: bool = False
 
-    def dsn(self, run_id: str) -> str:
-        """The plan-relative store DSN recorded in ``run.json``."""
-        raise NotImplementedError
+    def dsn(self, plan: PlanDir, run_dir: Path) -> str:
+        """The state-relative store DSN recorded in ``run.json``."""
+        return plan.reference(self.store_path(run_dir / STORE_DIRNAME), self.name)
+
+    def store_path(self, store_dir: Path) -> Path:
+        """The backend's store file or directory."""
+        return store_dir
 
     def store_dir(self, path: Path) -> Path:
         """The store directory, given the local path of the recorded DSN."""
@@ -752,7 +951,7 @@ class StoreBackend:
 
     def uri(self, store_dir: Path) -> str:
         """The pim store URI of the store in ``store_dir``."""
-        raise NotImplementedError
+        return f"{self.name}:{self.store_path(store_dir)}"
 
     def exists(self, store_dir: Path) -> bool:
         raise NotImplementedError
@@ -772,14 +971,8 @@ class LadybugBackend(StoreBackend):
     name = "ladybug"
     creates_on_open = False  # ``pim-owner init`` creates the store
 
-    def dsn(self, run_id: str) -> str:
-        return f"ladybug:runs/{run_id}/{STORE_DIRNAME}"
-
     def store_dir(self, path: Path) -> Path:
         return path
-
-    def uri(self, store_dir: Path) -> str:
-        return f"ladybug:{store_dir}"
 
     def exists(self, store_dir: Path) -> bool:
         return store_dir.is_dir()
@@ -820,14 +1013,11 @@ class EdnBackend(StoreBackend):
     name = "edn"
     creates_on_open = True  # the first write of a handle opened with ``create`` writes the file
 
-    def dsn(self, run_id: str) -> str:
-        return f"edn:runs/{run_id}/{STORE_DIRNAME}/{EDN_STORE_FILE}"
+    def store_path(self, store_dir: Path) -> Path:
+        return store_dir / EDN_STORE_FILE
 
     def store_dir(self, path: Path) -> Path:
         return path.parent
-
-    def uri(self, store_dir: Path) -> str:
-        return f"edn:{store_dir / EDN_STORE_FILE}"
 
     def exists(self, store_dir: Path) -> bool:
         return (store_dir / EDN_STORE_FILE).is_file()
@@ -852,7 +1042,7 @@ def store_backend(cfg_values: dict | None) -> str:
 
 def dsn_backend(dsn: str) -> str:
     """The backend named by the scheme of a recorded store DSN."""
-    scheme = dsn.partition(":")[0]
+    scheme = dsn.partition(":")[0] if isinstance(dsn, str) else None
     if scheme not in BACKENDS:
         raise MomoError("dsn-unsupported", f"{dsn!r}: a run store is one of {list(STORE_BACKENDS)}")
     return scheme
@@ -877,17 +1067,22 @@ def pim_handle(
 @contextlib.contextmanager
 def open_store(
     pim: Any,
-    plan: PlanDir,
+    plan: PlanDir | None,
     store_dir: Path,
     *,
     create: bool = False,
     backend: str | None = None,
     run_dir: Path | None = None,
+    cwd: Path | None = None,
 ) -> Iterator[Any]:
     """A ``pim.Pim`` handle on a run store (no namespace; pass ``namespace`` per call through
-    :func:`ns_handle`). ``cwd`` is the plan directory, so relative ``file:`` DSNs resolve there.
+    :func:`ns_handle`). Relative ``file:`` DSNs resolve against the plan state base for live runs.
     ``backend`` is the run's (:attr:`Run.backend`); without it a new store uses the default and
     an existing one is recognised by its files. ``run_dir`` lets a refusal name the run."""
+    if cwd is None:
+        if plan is None:
+            raise ValueError("an offline store needs a working directory")
+        cwd = plan.state_base
     b = BACKENDS[backend or (DEFAULT_STORE_BACKEND if create else backend_at(store_dir))]
     if create:
         if store_dir.exists():
@@ -898,11 +1093,14 @@ def open_store(
         handle = None
         try:
             handle = PB.store_handle(
-                pim, b.uri(store_dir), None, cwd=plan.path, create=create and b.creates_on_open
+                pim, b.uri(store_dir), None, cwd=cwd, create=create and b.creates_on_open
             )
             yield handle
         except pim.PimError as e:
-            raise _store_error(pim, plan, store_dir, e, run_dir) from None
+            error = (
+                PB.pim_error(e, "store") if plan is None else _store_error(pim, plan, store_dir, e, run_dir)
+            )
+            raise error from None
         finally:
             del handle
 
@@ -915,7 +1113,7 @@ def open_run_store(pim: Any, run: Run) -> contextlib.AbstractContextManager:
 
 
 def ns_handle(pim: Any, store: Any, plan: PlanDir, namespace: str) -> Any:
-    return pim_handle(pim, store.store_uri, namespace, plan.path, source=store)
+    return pim_handle(pim, store.store_uri, namespace, plan.state_base, source=store)
 
 
 def _alias(node: dict, mount: str) -> str | None:
@@ -1056,7 +1254,8 @@ def start(
     """Create a run: capability gate, validated revision, one fresh store holding the mounted plan
     (and the processes it invokes), pinned inputs; ``run.json`` last. Nothing remains on failure.
     The store backend is ``backend``, else config ``pim.store``, else the default."""
-    b = BACKENDS[backend or store_backend(cfg.values if cfg is not None else None)]
+    cfg = cfg if cfg is not None else cfgmod.resolve(plan.project_root)
+    b = BACKENDS[backend or store_backend(cfg.values)]
     caps = require_capabilities(pim, b.name, creating=True)
     if rerun_of is None and plan.latest_run_id() is not None:
         raise MomoError(
@@ -1076,12 +1275,15 @@ def start(
             raise MomoError("revision-mismatch", f"{src} no longer matches its pinned digest")
     else:
         v = plan.revision(revision)
-    guidance_entries = [_guidance_entry(p, r) for p, r in (guidance or [])]
+    guidance_entries = [
+        _guidance_entry(plan.project_root / Path(path).expanduser(), rationale)
+        for path, rationale in (guidance or [])
+    ]
 
     run_dir = plan._allocate_run_dir()
     run_id = run_dir.name
     store_dir = run_dir / STORE_DIRNAME
-    bases = paths.run_bases(plan.path, run_dir)
+    bases = plan.run_bases(run_dir)
     try:
         inputs = run_dir / "inputs"
         inputs.mkdir()
@@ -1097,7 +1299,7 @@ def start(
             if g["repository"]:
                 g["repository"] = paths.record_path(Path(g["repository"]).resolve(), bases)
             g["file"] = f"guidance/{name}"
-        rel_plan = f"file:runs/{run_id}/inputs/{PLAN_FILE}"
+        rel_plan = plan.reference(inputs / PLAN_FILE)
         with open_store(pim, plan, store_dir, create=True, backend=b.name, run_dir=run_dir) as store:
             mounted = store.graph_mount({"file": rel_plan, "as": PLAN_MOUNT})
             ns = mounted["namespace"]
@@ -1115,11 +1317,11 @@ def start(
             )
             shutil.copyfile(GRAPH_DIR / PLANNING_FILE, inputs / PLANNING_FILE)
             planning = store.graph_mount(
-                {"file": f"file:runs/{run_id}/inputs/{PLANNING_FILE}", "as": PLANNING_MOUNT}
+                {"file": plan.reference(inputs / PLANNING_FILE), "as": PLANNING_MOUNT}
             )
             for pid, entry in processes.items():
                 pm = store.graph_mount(
-                    {"file": f"file:runs/{run_id}/inputs/{entry['dir']}/process.edn", "as": pid}
+                    {"file": plan.reference(inputs / entry["dir"] / "process.edn"), "as": pid}
                 )
                 entry.update(mount=pid, mount_sha256=pm["sha256"], namespace=pm["namespace"])
             ready = ready_nodes(pim, store, plan, ns)
@@ -1161,13 +1363,16 @@ def start(
             "plan": {
                 "digest": v.digest,
                 "source_sha256": v.source_sha256,
-                "revision": f"file:revisions/{v.digest}.edn",
-                "inputs": f"file:runs/{run_id}/inputs/{PLAN_FILE}",
+                "revision": plan.reference(v.revision),
+                "inputs": rel_plan,
                 "namespace": ns,
                 "mount": PLAN_MOUNT,
                 "mount_sha256": mounted["sha256"],
             },
-            "store": {"dsn": b.dsn(run_id), "store_uuid": store_uuid},
+            "store": {
+                "dsn": b.dsn(plan, run_dir),
+                "store_uuid": store_uuid,
+            },
             "inputs_manifest_sha256": sha256_file(inputs / "manifest.json"),
             "pim": {k: caps[k] for k in ("contract", "manifest_sha256", "source_revision")},
             "rerun_of": None

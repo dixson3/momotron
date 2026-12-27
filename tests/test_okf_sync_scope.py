@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 from momotron_lib import okf_sync as S
 from momotron_lib.errors import MomoError
+from momotron_lib.graph_layout import PlanDir
 
 
 @pytest.fixture
@@ -85,7 +86,7 @@ def test_raw(selected, path):
 def test_pin(selected, tmp_path):
     ws, args = selected
     run = SimpleNamespace(
-        plan=SimpleNamespace(path=tmp_path / ".momotron/plans/test"),
+        plan=PlanDir(tmp_path / ".momotron/plans/test", project_root=tmp_path),
         path=tmp_path / "run",
         meta={"store": {"store_uuid": "uuid"}},
         run_id="run",

@@ -12,12 +12,12 @@ from .commands import common, load_config
 
 def plan_arg(p):
     common(p)
-    p.add_argument("plan", help="graph plan name or directory")
+    p.add_argument("plan", help="name in plans_root or an explicit plan directory")
 
 
 def _new_args(p):
     common(p)
-    p.add_argument("plan_id")
+    p.add_argument("plan_id", help="requested alias; plan_name_template may generate a different identifier")
     p.add_argument("--title", help="plan title")
     p.add_argument("--objective", help="plan objective")
 
@@ -30,13 +30,15 @@ def cmd_new(args):
 @command("validate", "validate a graph plan", plan_arg)
 def cmd_validate(args):
     cfg = load_config(args)
-    v = G.locate(cfg.project_root, args.plan).validate()
+    v = G.locate(cfg, args.plan).validate()
     return {"result": "ok", "engine": "graph", "digest": v.digest, "revision": str(v.revision)}
 
 
 def _status_args(p):
     common(p)
-    p.add_argument("plan", nargs="?", help="graph plan name or directory; omit to list graph plans")
+    p.add_argument(
+        "plan", nargs="?", help="name in plans_root or an explicit plan directory (omit to list plans)"
+    )
 
 
 @command("status", "show a graph plan's status, or list graph plans", _status_args)
@@ -44,19 +46,19 @@ def cmd_status(args):
     cfg = load_config(args)
     if not args.plan:
         return {"result": "ok", **E.discover(cfg)}
-    return E.graph_status(cfg, G.locate(cfg.project_root, args.plan).path)
+    return E.graph_status(cfg, G.locate(cfg, args.plan))
 
 
 def _render_args(p):
     plan_arg(p)
-    p.add_argument("--out", help="output path (default: <plan>/plan.html)")
+    p.add_argument("--out", help="output path (default: plan.html in the plan’s review directory)")
 
 
 @command("render", "render a self-contained graph plan review page", _render_args)
 def cmd_render(args):
     cfg = load_config(args)
-    path = G.locate(cfg.project_root, args.plan).path
-    return E.graph_render(cfg, path, Path(args.out).resolve() if args.out else None)
+    pd = G.locate(cfg, args.plan)
+    return E.graph_render(cfg, pd, Path(args.out).resolve() if args.out else None)
 
 
 def _serve_args(p):
@@ -72,8 +74,8 @@ def cmd_serve(args):
     from . import serve
 
     cfg = load_config(args)
-    path = G.locate(cfg.project_root, args.plan).path
-    srv, _thread = serve.start(path, args.port, render_page=lambda: E.graph_render(cfg, path, None))
+    pd = G.locate(cfg, args.plan)
+    srv, _thread = serve.start(pd.review_dir, args.port, render_page=lambda: E.graph_render(cfg, pd, None))
     print(f"momotron: serving {srv.html_path} at {srv.url} (Ctrl-C to stop)", file=sys.stderr, flush=True)
     try:
         while True:
@@ -88,12 +90,14 @@ def cmd_serve(args):
 def _feedback_args(p):
     common(p)
     p.add_argument("action", choices=["import"])
-    p.add_argument("plan", help="graph plan name or directory")
+    p.add_argument("plan", help="name in plans_root or an explicit plan directory")
 
 
 @command("feedback", "snapshot graph plan review comments into reviews/", _feedback_args)
 def cmd_feedback(args):
     from . import serve
 
-    path = G.locate(load_config(args).project_root, args.plan).path
+    path = G.locate(load_config(args), args.plan).review_dir
+    G.state_path(path, Path("plan.html"), file=True)
+    G.state_path(path, Path("reviews"))
     return {"result": "ok", **serve.import_feedback(path)}

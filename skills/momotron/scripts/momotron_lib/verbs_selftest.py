@@ -65,10 +65,13 @@ def _revision(checkout: Path, revision: str, env: dict[str, str], cwd: Path) -> 
 
 
 def _run_store(project: Path, run_id: str) -> dict:
-    path = project / ".momotron" / "plans" / PLAN / "runs" / run_id / "run.json"
+    from . import graph_layout as G
+    from .config import DEFAULT_PLANS_ROOT
+
     try:
-        return json.loads(path.read_text())["store"]
-    except (OSError, ValueError, KeyError, TypeError):
+        plan = G.PlanDir(project / DEFAULT_PLANS_ROOT / PLAN, project_root=project)
+        return plan.run(run_id).meta["store"]
+    except (MomoError, KeyError, TypeError):
         return {}
 
 
@@ -112,6 +115,7 @@ def _sandbox_env(base: Path) -> dict[str, str]:
         XDG_CACHE_HOME=str(home / "cache"),
         XDG_RUNTIME_DIR=str(tmp),
         TMPDIR=str(tmp),
+        GIT_CEILING_DIRECTORIES=str(base),
         PYTHONDONTWRITEBYTECODE="1",
         FAKE_ACPX_LOG=str(base / "acpx.log"),
         PATH=f"{bin_dir}{os.pathsep}{os.environ.get('PATH', os.defpath)}",
@@ -328,7 +332,7 @@ class Selftest:
         if run_id:
             dsn = _run_store(project, run_id).get("dsn")
             suffix = "/store.edn" if backend == "edn" else ""
-            self.check(f"{backend}: store DSN", dsn == f"{backend}:runs/{run_id}/store{suffix}", dsn)
+            self.check(f"{backend}: store DSN", dsn == f"{backend}:run/{run_id}/store{suffix}", dsn)
         if backend == "edn":
             owners = _owners(project) + _owners(self.base / "restored-edn")
             self.check("edn: no pim-owner", not owners, owners)
