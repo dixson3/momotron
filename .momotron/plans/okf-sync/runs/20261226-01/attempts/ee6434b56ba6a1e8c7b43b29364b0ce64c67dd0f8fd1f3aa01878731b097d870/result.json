@@ -1,0 +1,20 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_planning.py",
+   "skills/momotron/scripts/momotron_lib/graph_record.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/scripts/momotron_lib/okf_boundary.py",
+   "skills/momotron/scripts/momotron_lib/okf_finish.py",
+   "skills/momotron/scripts/momotron_lib/okf_proposal.py",
+   "skills/momotron/scripts/momotron_lib/okf_review.py",
+   "skills/momotron/scripts/momotron_lib/okf_sync.py",
+   "tests/test_okf_review.py",
+   "tests/test_graph_tools.py"
+  ],
+  "summary": "Implemented reviewed OKF installation, locked recovery and reconciliation, durable receipts, no-change evidence, artifact hashes and PIM replay guards. Real PIM full run had 510 passes and six failures. All six passed on reruns after pinning the staged lock in publication and enabling network for the isolated installation test. Targeted runs passed 74 graph tests, 38 sync tests and the final six finish/recovery cases. Ruff and git diff --check passed."
+ },
+ "status": "succeeded",
+ "summary": "Implemented reviewed OKF installation, locked recovery and reconciliation, durable receipts, no-change evidence, artifact hashes and PIM replay guards. Real PIM full run had 510 passes and six failures. All six passed on reruns after pinning the staged lock in publication and enabling network for the isolated installation test. Targeted runs passed 74 graph tests, 38 sync tests and the final six finish/recovery cases. Ruff and git diff --check passed."
+}

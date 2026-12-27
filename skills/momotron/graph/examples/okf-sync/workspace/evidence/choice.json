@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "change_id": "change",
+  "accepted_statement": "The revised claim is supported.",
+  "targets": [
+    {
+      "path": "change.md",
+      "edit": "revise"
+    }
+  ],
+  "sources": [
+    {
+      "id": "public",
+      "title": "Change",
+      "resource": "https://example.org/change",
+      "kind": "public",
+      "files": [
+        {
+          "path": "evidence/change.md",
+          "sha256": "c46dafde55db516680f26ceaf8ca6e82920badba41f85833cdb051fe1b124200"
+        }
+      ]
+    }
+  ]
+}

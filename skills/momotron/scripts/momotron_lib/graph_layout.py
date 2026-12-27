@@ -1001,7 +1001,17 @@ def _pin_processes(
         pid = (n.get("props") or {}).get("process")
         if not pid or pid in out:
             continue
-        src = PB._process_source(pid, process_dirs, cfg)
+        if pid == "okf-sync":
+            src = GRAPH_DIR / "processes" / pid
+            # The CLI resolves the built-in catalog as well as project/user overrides.
+            # Permit only the catalog's own entry, and always copy from the skill root.
+            entry = cfg.processes.get(pid) if cfg is not None else None
+            if pid in (process_dirs or {}) or (
+                entry is not None and (getattr(entry, "tier", None) != "builtin" or entry.ref != src)
+            ):
+                raise MomoError("pim-process-shadow", "okf-sync requires the bundled process")
+        else:
+            src = PB._process_source(pid, process_dirs, cfg)
         dest = inputs / "processes" / pid
         shutil.copytree(src, dest, ignore=shutil.ignore_patterns(*PIN_IGNORE))
         info = PB.doc("validate", dest / "process.edn")

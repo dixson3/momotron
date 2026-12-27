@@ -1,0 +1,45 @@
+{
+ "accepted_seq": 10,
+ "attempt": "d485b3a12bcd72b6d758a8fe37a14ae4b396ed0acb4f59060d49f93137db8d2f",
+ "claimant": "worker",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "namespace": "plan-task",
+ "occurrence": "f72f81aacfa5c9f080e5d86f3aaea295fa060094c9b84e63470befb80217ab5f",
+ "outputs": {
+  "artifacts": [
+   "README.md",
+   "skills/momotron/SKILL.md",
+   "docs/graph-runtime.md",
+   "docs/architecture.md",
+   "docs/requirements-matrix.md",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "tests/test_installation.py",
+   "tests/test_okf_sync_e2e.py"
+  ],
+  "summary": "Verified distribution contents and exercised the installed wheel and standalone skill with real PIM, deterministic role replies and isolated offline checkouts. Both refused cold sync, resumed after explicit setup, staged, reviewed, applied, verified receipts and published using packaged providers. Fixed catalog resolution to accept the built-in process and reject overrides. Updated operator and architecture documentation and REQ-MOMO-020 coverage. uv sync --locked and optional cache setup succeeded. Installation: 9 passed in 128.17s. Required offline regression suite: 351 passed in 1461.60s. No skipped tests or live agents. Documentation and matrix checks also passed (7). Ruff check passed, changed Python formatted and format --check passed for 145 files. git diff --check passed. Locking requires cooperating writers and does not provide atomic multi-file visibility. For an interrupted apply, preserve the private cache and intent and resume in the original directories. Reconcile reviewed matching installs only, preserve human edits and obtain fresh approval for a revision. Before first acceptance restore exact bound evidence. After acceptance replay only the acknowledgement and check drift."
+ },
+ "persisted_at": "2026-12-27T00:21:54+00:00",
+ "pid": "plan-task",
+ "process_run": "e00c457eafc10cb515de0bcbc26521ca576b69dc0b265dbc7d2bfc010db4a434",
+ "reason": null,
+ "result": {
+  "agent": {
+   "path": "processes/plan-task/agents/worker.md",
+   "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400"
+  },
+  "artifacts": {
+   "README.md": "5b726238609fce20dfcbb30e857d949e04b3be90a925387f4765a9557f8b9e4e",
+   "docs/architecture.md": "f6df2ec665f8136a949d36caa7356aa703a5643cff45e945168783e6efebcfd8",
+   "docs/graph-runtime.md": "09148da4eb285492b198c7d8e86c519ec4999d3aae703cdc06f97fc65157551f",
+   "docs/requirements-matrix.md": "43a2d8395b480c6e96d9cebde4f0ffd7adfd9e53270b9e83af2c401a9744411a",
+   "skills/momotron/SKILL.md": "99849589ac75bd6a0e191a0cf1c1c908e0357bfc70c446f5f58742ee9a9d850c",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py": "520dbec411de3d58b04f7dec6c3e94db4bfe1d6b3db2da9084b8e930c398867e",
+   "tests/test_installation.py": "cceca319b2bce6a59d0005254dc4f3f67893cd0a1ecd523221d99ba63f303c3a",
+   "tests/test_okf_sync_e2e.py": "a470b3704f6b8918680c18578bdcbd4d2f8c77f5317ab0ca11660bf85166d93b"
+  },
+  "summary": "Verified distribution contents and exercised the installed wheel and standalone skill with real PIM, deterministic role replies and isolated offline checkouts. Both refused cold sync, resumed after explicit setup, staged, reviewed, applied, verified receipts and published using packaged providers. Fixed catalog resolution to accept the built-in process and reject overrides. Updated operator and architecture documentation and REQ-MOMO-020 coverage."
+ },
+ "result_sha256": "5e0a90abbb623b42907d3f696f4797ff7539103d7d1a8a48426334d52d9e9c78",
+ "schema": "momotron-graph-pending/1"
+}

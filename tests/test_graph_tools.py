@@ -118,12 +118,16 @@ def test_run_start_pins_the_bundled_tools(started):
     run, _ = started
     m = json.loads((run.inputs_dir / "manifest.json").read_text())
     tools = m["bundled_tools"]["tools"]
+    assert "okf-sync" not in m["processes"]
     assert set(tools) == {
         "adr-index-check",
         "index-entry",
         "findings-check",
         "text-metrics",
         "md-link-check",
+        "okf-sync-scope",
+        "okf-sync-stage",
+        "okf-sync-finish",
         "okf-scan",
         "okf-validate",
     }
@@ -170,7 +174,8 @@ def test_idempotent_write_survives_a_lost_acknowledgement(started, workspace):
     attempt = d.claim(pr, step.occurrence)["attempt"]
     index = workspace / "docs" / "INDEX.md"
 
-    first = d.execute(step, attempt)
+    run_claimed_step = d.execute
+    first = run_claimed_step(step, attempt)
     assert first.kind == "complete" and first.evidence["tool"]["status"] == "applied"
     assert first.evidence["tool"]["postcondition"] == {"before": False, "after": True}
     body, mtime = index.read_bytes(), index.stat().st_mtime_ns
@@ -178,7 +183,7 @@ def test_idempotent_write_survives_a_lost_acknowledgement(started, workspace):
     assert ack1["replayed"] is False
 
     # the acknowledgement is lost: the controller re-runs the same attempt and operation key
-    again = d.execute(step, attempt)
+    again = run_claimed_step(step, attempt)
     assert again.evidence["tool"]["status"] == "already-applied"
     assert again.evidence["tool"]["operation_key"] == first.evidence["tool"]["operation_key"]
     assert len(again.evidence["tool"]["runs"]) == 1  # the postcondition check only
@@ -198,11 +203,14 @@ def test_write_applied_but_never_submitted_is_not_applied_twice(started, workspa
     pr = d.start_process("adr-tools")
     step = d.resolve(pr, _advance_to(d, pr, "record"))
     attempt = d.claim(pr, step.occurrence)["attempt"]
-    first = d.execute(step, attempt)  # the worker dies before submitting
+    run_claimed_step = d.execute
+    first = run_claimed_step(step, attempt)  # the worker dies before submitting
     body = (workspace / "docs/INDEX.md").read_bytes()
     restarted = make()  # a new controller handle
     assert not any(r["element"].endswith("/record") for r in restarted.actionable(pr))  # claimed
-    again = restarted.execute(restarted.resolve(pr, restarted.row(pr, step.occurrence)), attempt)
+    replay_step = restarted.resolve(pr, restarted.row(pr, step.occurrence))
+    run_after_restart = restarted.execute
+    again = run_after_restart(replay_step, attempt)
     assert again.evidence["tool"]["status"] == "already-applied" and again.digest == first.digest
     assert (workspace / "docs/INDEX.md").read_bytes() == body
     assert restarted.submit(step, attempt, again)["replayed"] is False
@@ -223,8 +231,9 @@ def test_a_stale_result_is_rejected_and_does_not_advance(started, workspace):
     readme.write_text(INDEX)
     step = d.resolve(pr, _row(d, pr, "check"))
     new = d.claim(pr, step.occurrence)["attempt"]
+    run_claimed_step = d.execute
     with pytest.raises(MomoError) as ei:  # Momotron refuses to work a superseded attempt
-        d.execute(step, old)
+        run_claimed_step(step, old)
     assert ei.value.code == "stale-attempt"
     stale = T.Outcome("complete", {"ok": True, "adrs": 2, "links": 2, "problems": []}, {"tool": "x"})
     with pytest.raises(MomoError) as ei:  # and pim refuses its submission
@@ -235,7 +244,7 @@ def test_a_stale_result_is_rejected_and_does_not_advance(started, workspace):
     assert ei.value.code == "pim-unknown-attempt"
     assert _status(d, pr, "check")["status"] != "succeeded"
     assert not any(r["element"].endswith("/record") for r in d.actionable(pr))
-    ok = d.execute(step, new)
+    ok = run_claimed_step(step, new)
     d.submit(step, new, ok)
     with pytest.raises(MomoError) as ei:  # a different result for the accepted attempt
         d.submit(step, new, stale)
@@ -623,3 +632,49 @@ def test_okf_limits_and_setup(tmp_path, workspace, pim_binding, monkeypatch, col
         out = d.dispatch_tool(pr, _row(d, pr, "check"))
         assert out["outcome"] == "fail"
         assert out["tool_result"]["okf"]["code"] == ("setup-required" if cold else "stdout-limit")
+
+
+def test_opt_in_sync(tmp_path, pim_binding, workspace):
+    source = tmp_path / "sync.edn"
+    source.write_text(
+        PLAN.replace(
+            ':process "adr-tools"',
+            ':process "okf-sync" :params {:bundle "docs" :selection "list" :selection_sha256 "abc" :strict false}',
+        )
+    )
+    project = tmp_path / "sync-project"
+    project.mkdir()
+    pd = G.create_plan(project, "sync", template=source)
+    with pytest.raises(MomoError, match="bundled process"):
+        G.start(pd, pim_binding, process_dirs={"okf-sync": tmp_path})
+    run = pd.run(G.start(pd, pim_binding)["run_id"])
+    manifest = json.loads((run.inputs_dir / "manifest.json").read_text())
+    proc = manifest["processes"]["okf-sync"]
+    assert proc["roles"]["agents/generator.md"] == T.sha256_file(
+        run.inputs_dir / "processes/okf-sync/agents/generator.md"
+    )
+    with G.open_store(pim_binding, run.plan, run.store_dir) as store:
+        d = T.Dispatcher(
+            run,
+            pim_binding,
+            store,
+            workspace=workspace,
+            params={"bundle": "docs", "selection": "list", "selection_sha256": "abc", "strict": False},
+        )
+        pr = d.start_process("okf-sync")
+        row = _row(d, pr, "scope")
+        assert row["element"] == "okf-sync#sync/scope"
+        with pytest.raises(MomoError, match="OKF work"):
+            d.resolve(pr, row)
+        for op in ("scope", "stage", "finish"):
+            with pytest.raises(MomoError, match="require the bundled"):
+                d._tool_call("okf-sync-" + op, {}, None, "spoof", "other")
+        packet = {
+            "attempt": "a",
+            "occurrence": "o",
+            "element": "okf-sync#sync/compare",
+            "accepts": {"route": {"type": "string", "required": True}},
+        }
+        assert (
+            d.agent_outcome(packet, {"status": "succeeded", "outputs": {"route": "unknown"}}).kind == "fail"
+        )

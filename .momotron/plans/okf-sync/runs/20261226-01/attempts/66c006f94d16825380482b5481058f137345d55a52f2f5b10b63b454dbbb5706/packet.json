@@ -1,0 +1,58 @@
+{
+ "attempt": "66c006f94d16825380482b5481058f137345d55a52f2f5b10b63b454dbbb5706",
+ "checks": [],
+ "element": "plan-validation#round/check",
+ "kind": "tool",
+ "occurrence": "e61305b0207f0153df8cce0882ce4655a359c4ebc19efffbe17a9dfda93d2fff",
+ "process_run": "9072ad2b006a7b48b5fd67cacf71b1cce9d1d94c9f25ad00c589b31f9053d6d8",
+ "run_id": "20261226-01",
+ "schema": "momotron-graph-packet/1",
+ "tool": {
+  "args": {
+   "findings": "artifacts/rounds/9072ad2b006a7b48/findings.json"
+  },
+  "id": "findings-check",
+  "limits": {
+   "max_output_bytes": 65536,
+   "timeout": 60
+  },
+  "mode": "read-only",
+  "outputs": {
+   "blocking": {
+    "required": true,
+    "type": "integer"
+   },
+   "findings": {
+    "required": true,
+    "type": "integer"
+   },
+   "notes": {
+    "required": true,
+    "type": "integer"
+   },
+   "ok": {
+    "required": true,
+    "type": "boolean"
+   },
+   "open": {
+    "required": true,
+    "type": "integer"
+   },
+   "problems": {
+    "required": true,
+    "type": "array"
+   },
+   "route": {
+    "required": true,
+    "type": "string"
+   },
+   "verdict": {
+    "required": true,
+    "type": "string"
+   }
+  },
+  "script_sha256": "122aeab2c5363f69f8389b35e5bf1379cddeac9cae85618312d7396e575f8389",
+  "version": "1.1.0"
+ },
+ "workspace": "{{momotron:run}}"
+}

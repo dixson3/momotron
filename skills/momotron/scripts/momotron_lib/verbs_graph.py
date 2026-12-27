@@ -34,6 +34,7 @@ PLANNING = (
     "mount",
     "execute",
     "observe",
+    "okf-context",
     "worker-reply",
     "sessions",
     "controller-step",
@@ -47,6 +48,7 @@ EXECUTION = (
     "mount",
     "execute",
     "observe",
+    "okf-context",
     "worker-reply",
     "sessions",
     "controller-step",
@@ -345,13 +347,21 @@ def _execution(args, pd, run, pl) -> dict:
             refuse_drift=args.refuse_drift,
             allow_secrets=args.allow_secrets,
         )
+    if a == "okf-context":
+        if not args.workspace or not args.attempt:
+            raise MomoError("usage", "okf-context needs --workspace and --attempt")
+        return X.Q.context(pl, args.attempt, args.workspace)
     if a == "worker-reply":
         if not args.attempt:
             raise MomoError("attempt-missing", "worker-reply needs --attempt")
         path = args.result or (run.path / "attempts" / args.attempt / "result.json")
-        reply = _read_json(path, "result", run=run.path if not args.result else None)
+        if X.Q.is_attempt(pl, X._require_attempt(args.attempt)):
+            reply = X.Q.read_reply(path)
+        else:
+            reply = _read_json(path, "result", run=run.path if not args.result else None)
         return {"result": "ok", **X.accept_reply(pl, args.attempt, reply)}
     workspace = Path(args.workspace) if args.workspace else pd.path.parents[2]
+    pl.sync_workspace = args.workspace or workspace
     sessions = X.Sessions(run, agent=args.acpx_agent, cwd=workspace, model=args.model)
     if a == "sessions":
         return {"result": "ok", "sessions": {r: sessions.ensure(r) for r in X.ROLES}}

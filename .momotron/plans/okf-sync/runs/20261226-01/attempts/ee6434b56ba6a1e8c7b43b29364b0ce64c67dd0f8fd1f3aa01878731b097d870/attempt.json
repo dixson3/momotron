@@ -1,0 +1,72 @@
+{
+ "artifacts": {
+  "skills/momotron/scripts/momotron_lib/graph_execute.py": "59804c00ebfb085b0aa47f7628f2942a2a6422f794e632db51aead2620a7ec25",
+  "skills/momotron/scripts/momotron_lib/graph_planning.py": "0df82a275009917aa50f2e46eec785abc8f43fb267e85dd0bf5e00aefc7bb621",
+  "skills/momotron/scripts/momotron_lib/graph_record.py": "f0319d2244e8da1caef6430da6e7653ed8964358482629b3554f498d31acf919",
+  "skills/momotron/scripts/momotron_lib/graph_tools.py": "d7d6ca9e49a891bcac5f1c638958c1f6e33d79977b7059bbbfdd9b6dfb07082a",
+  "skills/momotron/scripts/momotron_lib/okf_boundary.py": "f5ff62ab4dfaa555f609f2e4be07a0a44baefc22597435dd39144e3d607e7632",
+  "skills/momotron/scripts/momotron_lib/okf_finish.py": "9e2af9f59134aac2573bf4568ddb65568509a5e66cc09ab704f8d51294d8b9d3",
+  "skills/momotron/scripts/momotron_lib/okf_proposal.py": "432a820a202bb43c6228523822eeb6442d5b8428b9ab26a978781fe0f7ce1380",
+  "skills/momotron/scripts/momotron_lib/okf_review.py": "801446072eb444b436b73114fa0dca00c95ba30c87ef236be177a30ee8487bfc",
+  "skills/momotron/scripts/momotron_lib/okf_sync.py": "71945fb5e4d95617286ce4ca87a972947b2be4b76e1ead01d3fdbf7e2f9fd56e",
+  "tests/test_graph_tools.py": "0689bc4e74e937513ce064d5d4432b2b5030016a977734a0486a76eae77a7333",
+  "tests/test_okf_review.py": "02d7e587f88b1a1e03de9583324d90f1f730d61e354c5d1a22d225c6736a658f"
+ },
+ "attempt": "ee6434b56ba6a1e8c7b43b29364b0ce64c67dd0f8fd1f3aa01878731b097d870",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/graph_planning.py",
+    "skills/momotron/scripts/momotron_lib/graph_record.py",
+    "skills/momotron/scripts/momotron_lib/graph_tools.py",
+    "skills/momotron/scripts/momotron_lib/okf_boundary.py",
+    "skills/momotron/scripts/momotron_lib/okf_finish.py",
+    "skills/momotron/scripts/momotron_lib/okf_proposal.py",
+    "skills/momotron/scripts/momotron_lib/okf_review.py",
+    "skills/momotron/scripts/momotron_lib/okf_sync.py",
+    "tests/test_okf_review.py",
+    "tests/test_graph_tools.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "a0d4302ab6346da18619e2cfb76bf051b41b0a5239bc4bdd06a471990f04f4a1",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "dcf93c739ff02c61f35826ff844a4a7cc2a0479ff4e69c8cb3c84f93bdb4f1c9",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/graph_planning.py",
+    "skills/momotron/scripts/momotron_lib/graph_record.py",
+    "skills/momotron/scripts/momotron_lib/graph_tools.py",
+    "skills/momotron/scripts/momotron_lib/okf_boundary.py",
+    "skills/momotron/scripts/momotron_lib/okf_finish.py",
+    "skills/momotron/scripts/momotron_lib/okf_proposal.py",
+    "skills/momotron/scripts/momotron_lib/okf_review.py",
+    "skills/momotron/scripts/momotron_lib/okf_sync.py",
+    "tests/test_okf_review.py",
+    "tests/test_graph_tools.py"
+   ],
+   "summary": "Implemented reviewed OKF installation, locked recovery and reconciliation, durable receipts, no-change evidence, artifact hashes and PIM replay guards. Real PIM full run had 510 passes and six failures. All six passed on reruns after pinning the staged lock in publication and enabling network for the isolated installation test. Targeted runs passed 74 graph tests, 38 sync tests and the final six finish/recovery cases. Ruff and git diff --check passed."
+  },
+  "status": "succeeded",
+  "summary": "Implemented reviewed OKF installation, locked recovery and reconciliation, durable receipts, no-change evidence, artifact hashes and PIM replay guards. Real PIM full run had 510 passes and six failures. All six passed on reruns after pinning the staged lock in publication and enabling network for the isolated installation test. Targeted runs passed 74 graph tests, 38 sync tests and the final six finish/recovery cases. Ruff and git diff --check passed."
+ }
+}

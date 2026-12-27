@@ -58,7 +58,13 @@ ROLE_ACTORS = {"review": "reviewer", "red-team": "red-team"}
 REVISION_LABEL, INTERVENTION_LABEL = "momotron-revision", "momotron-intervention"
 RESOLVED = ("fixed", "rejected", "deferred")
 NOTE_TEXT = "nonblocking finding of an accepted round, kept as a note with the accepted revision"
-EXEC_HOOKS = ("decision", "exhausted")  # intervention hooks owned by graph_execute
+EXEC_HOOKS = (
+    "decision",
+    "exhausted",
+    "okf-tree",
+    "okf-review",
+    "okf-reconcile",
+)  # intervention hooks owned by graph_execute
 MAX_STEPS = 200
 
 
@@ -84,6 +90,15 @@ def _accepted_outputs(occ: dict) -> dict | None:
         if a.get("status") == "succeeded":
             return a.get("outputs") or {}
     return None
+
+
+def _latest_accepted(rows: list[dict], element: str) -> tuple[dict, dict]:
+    """Return the latest matching occurrence with nonempty accepted outputs."""
+    return next(
+        (row, outputs)
+        for row in reversed(rows)
+        if row["element"] == element and (outputs := _accepted_outputs(row))
+    )
 
 
 class Planner:
@@ -138,6 +153,7 @@ class Planner:
             params=params,
             handles=self._handles,  # one handle per namespace for every actor (writes pass by=)
         )
+        d.planner = self
         return d
 
     def _nodes(self, label: str) -> list[dict]:
@@ -770,8 +786,13 @@ class Planner:
             "owner",
         )
         keep += ("action", "answered_by", "note")
+        extras = ("okf_binding", "review_path", "report_path")
         return sorted(
-            ({k: iv.get(k) for k in keep} for iv in out), key=lambda iv: (iv["generation"], iv["request_id"])
+            (
+                {k: iv.get(k) for k in (keep + extras if iv.get("hook") in EXEC_HOOKS[2:] else keep)}
+                for iv in out
+            ),
+            key=lambda iv: (iv["generation"], iv["request_id"]),
         )
 
     def _intervention_for(self, vrun: str) -> dict | None:
@@ -861,6 +882,10 @@ class Planner:
             raise MomoError("usage", "answer with the human operator's name as --actor")
         h = self._h(self.pns)
         sets = {"request_status": "answered", "action": action, "answered_by": actor, "note": note}
+        if iv["hook"] in EXEC_HOOKS[2:]:
+            from . import okf_review
+
+            okf_review.seal_answer(self, iv, sets)
         self._call(
             "node-update",
             h.node_update,

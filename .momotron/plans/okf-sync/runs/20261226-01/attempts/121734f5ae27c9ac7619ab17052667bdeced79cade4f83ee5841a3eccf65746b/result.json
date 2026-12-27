@@ -1,0 +1,16 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/graph/processes/okf-sync/process.edn",
+   "skills/momotron/graph/processes/okf-sync/agents/generator.md",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/tools/registry.json",
+   "skills/momotron/tools/scripts/okf_sync.py",
+   "tests/test_graph_tools.py"
+  ],
+  "summary": "Pinned the opt-in OKF sync process, generator role and three restricted tool contracts. Unknown routes fail before branching. Helper deliberately fails closed pending implementation. Real PIM layout and tool suites passed (85 tests), Ruff formatted and checked changed Python."
+ },
+ "status": "succeeded",
+ "summary": "Pinned the opt-in OKF sync process, generator role and three restricted tool contracts. Unknown routes fail before branching. Helper deliberately fails closed pending implementation. Real PIM layout and tool suites passed (85 tests), Ruff formatted and checked changed Python."
+}

@@ -1,0 +1,43 @@
+{
+ "accepted_seq": 1,
+ "attempt": "121734f5ae27c9ac7619ab17052667bdeced79cade4f83ee5841a3eccf65746b",
+ "claimant": "worker",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "namespace": "plan-task",
+ "occurrence": "eddd488176301134442e83a99d159bff4e34ac5f959cc087aa2964fd64e6eb6b",
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/graph/processes/okf-sync/process.edn",
+   "skills/momotron/graph/processes/okf-sync/agents/generator.md",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/tools/registry.json",
+   "skills/momotron/tools/scripts/okf_sync.py",
+   "tests/test_graph_tools.py"
+  ],
+  "summary": "Pinned the opt-in OKF sync process, generator role and three restricted tool contracts. Unknown routes fail before branching. Helper deliberately fails closed pending implementation. Real PIM layout and tool suites passed (85 tests), Ruff formatted and checked changed Python."
+ },
+ "persisted_at": "2026-12-26T20:23:48+00:00",
+ "pid": "plan-task",
+ "process_run": "9ae661a391334640adcbd2c7c13ee15a513bd3b258b3c77c4d11586227d35d93",
+ "reason": null,
+ "result": {
+  "agent": {
+   "path": "processes/plan-task/agents/worker.md",
+   "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400"
+  },
+  "artifacts": {
+   "skills/momotron/graph/processes/okf-sync/agents/generator.md": "b53ca6bdc5ceab6ebef976e875e22cb0486b22126a7e57d42a18735ae81a8f16",
+   "skills/momotron/graph/processes/okf-sync/process.edn": "0607e3f758c7ff5edccfd2500a66d573aacc32ef4f39922c82cc86d792fe31e6",
+   "skills/momotron/scripts/momotron_lib/graph_layout.py": "5cf7a42f48446b3a16552a0a716370fcc0c1ae4161615442dcb95239e1a6f119",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py": "4e5be286809a5584e4bc49b5766facd1a28058f9de2172d7bb013e36cd971ff8",
+   "skills/momotron/tools/registry.json": "df0800033372e6c489569a7157a333a6866528ddfb6cb0fddadb232a3a48b663",
+   "skills/momotron/tools/scripts/okf_sync.py": "6172f86d350148cd9d1f510c0ab6a38630cecbcf46f74526c2ae1e3a76c990ff",
+   "tests/test_graph_tools.py": "a91eeea77cf7213d875ce071f605cd84190ddedb29573fbd6445bd11eba1e3fa"
+  },
+  "summary": "Pinned the opt-in OKF sync process, generator role and three restricted tool contracts. Unknown routes fail before branching. Helper deliberately fails closed pending implementation. Real PIM layout and tool suites passed (85 tests), Ruff formatted and checked changed Python."
+ },
+ "result_sha256": "310b1de09165e2e0015faf25efbdf5fb3d33005d5c9603f809f4447fe8a537dd",
+ "schema": "momotron-graph-pending/1"
+}

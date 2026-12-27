@@ -1,0 +1,45 @@
+{
+ "accepted_seq": 5,
+ "attempt": "622f19c8039100ba193b1f6ebc2cb993e11cb5f970cb82475983cb46914f544b",
+ "claimant": "worker",
+ "element": "plan-task#task/do",
+ "kind": "complete",
+ "namespace": "plan-task",
+ "occurrence": "feb37bd3efdda0b56c71a68aeaee31206190312c258205693e948b0a1e21fd47",
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_planning.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/scripts/momotron_lib/okf_protocol.py",
+   "skills/momotron/scripts/momotron_lib/okf_draft.py",
+   "skills/momotron/scripts/momotron_lib/okf_stage.py",
+   "skills/momotron/tools/scripts/okf_sync.py",
+   "tests/test_okf_stage.py"
+  ],
+  "summary": "Implemented private OKF staging and a pinned, locked YAML span reader. Stage binds the accepted compare, destination, effective formatter policy and scope, preserves human text and trust history, rescans final bytes with the official validator and scanner, and returns staged_manifest_sha256. For downstream review and finish use okf_stage.accepted_stage(dispatcher, pr, sha) to load the exact accepted draft and recheck its bytes and policy. Stage makes no live edits. The nonmatching formatter test models a declined review by leaving the draft private. Review and application remain separate tasks. 149 offline real-PIM and OKF tests passed, including all intents, timeline conflicts, strict warnings, citation failures, tampering and formatter refusal. Ruff check and format passed on all eight changed files."
+ },
+ "persisted_at": "2026-12-26T21:48:46+00:00",
+ "pid": "plan-task",
+ "process_run": "ed4ec281926f48d584b7f4f7c2de9913196823e12242aa760865bf45df8aa968",
+ "reason": null,
+ "result": {
+  "agent": {
+   "path": "processes/plan-task/agents/worker.md",
+   "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400"
+  },
+  "artifacts": {
+   "skills/momotron/scripts/momotron_lib/graph_execute.py": "4ddcd611c760ce521f8a0b6b95808c3a94303189c827fe1d9e1f6d64f61dddef",
+   "skills/momotron/scripts/momotron_lib/graph_planning.py": "e98b812696732772c0a33e1080d8498003e27e7fc988952c607e22f237113f91",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py": "3dbe54d6b1c37f425fab01c54d87b2d33fd9194adf5e8fbee160ea06bbf43bd6",
+   "skills/momotron/scripts/momotron_lib/okf_draft.py": "c0abaa9ecd93be563981c9293b1227c5e26f5d29d6e49ed216aa392b83f973ea",
+   "skills/momotron/scripts/momotron_lib/okf_protocol.py": "44bb630e6a6831a1595c08ea05a95d378a076989d16c716daeaeb143e981cde6",
+   "skills/momotron/scripts/momotron_lib/okf_stage.py": "50f6df45f01cb3b255ef932c97876449edf1707310bc7b060628def70dd83285",
+   "skills/momotron/tools/scripts/okf_sync.py": "6be5c068aee6227b6378c70629cfb58a8940616cd6a90563e790028f66e33c80",
+   "tests/test_okf_stage.py": "1d25a3615ea721f55d74d5af3775a9556e80abff3accbb6e41373dc0f9fb32cb"
+  },
+  "summary": "Implemented private OKF staging and a pinned, locked YAML span reader. Stage binds the accepted compare, destination, effective formatter policy and scope, preserves human text and trust history, rescans final bytes with the official validator and scanner, and returns staged_manifest_sha256. For downstream review and finish use okf_stage.accepted_stage(dispatcher, pr, sha) to load the exact accepted draft and recheck its bytes and policy. Stage makes no live edits. The nonmatching formatter test models a declined review by leaving the draft private. Review and application remain separate tasks. 149 offline real-PIM and OKF tests passed, including all intents, timeline conflicts, strict warnings, citation failures, tampering and formatter refusal. Ruff check and format passed on all eight changed files."
+ },
+ "result_sha256": "e5e92ca64a34393ddd22cafc492557ca964076cd08a3d2200595e77558dbfc0c",
+ "schema": "momotron-graph-pending/1"
+}

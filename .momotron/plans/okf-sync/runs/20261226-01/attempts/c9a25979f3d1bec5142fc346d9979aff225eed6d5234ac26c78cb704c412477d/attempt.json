@@ -1,0 +1,18 @@
+{
+ "attempt": "c9a25979f3d1bec5142fc346d9979aff225eed6d5234ac26c78cb704c412477d",
+ "element": "plan-validation#round/review",
+ "kind": "complete",
+ "occurrence": "bf609b73aa84a38c158d1ee2ac2f3f2b4a9ca0caf8fc6bf6f151896da9b1af3a",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "41ac3997dab3d64281b78386524ca2ee3140cc6fde1d75c0c9e76b9ac171d4c3",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "findings": [],
+   "verdict": "accept"
+  },
+  "status": "succeeded",
+  "summary": "magpie/codex/gpt-6.3-astra reviewed revision 74b67ebbd682f492e79dc9618e835117d39a3e7da08607830b745740d08fa5c1 against #67. All eight issues form a complete acyclic dependency chain. The acceptance criteria cover evidence and trust preservation, persisted review, safe recovery, both #66 provider paths, regression checks and documentation."
+ }
+}

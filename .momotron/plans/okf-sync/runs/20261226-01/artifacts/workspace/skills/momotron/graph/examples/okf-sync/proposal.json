@@ -1,0 +1,15 @@
+{
+  "route": "update",
+  "rationale": "The current definition predates the selected statement.",
+  "proposed_changes": [
+    {
+      "path": "change.md",
+      "base_sha256": "0392d3713b12a24c79e37e1ba8a888d415f49b16464af7e9ea9fe752384f841b",
+      "intent": "definition",
+      "claim": "The revised claim is supported.",
+      "citations": [
+        "public"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+ "outputs": {
+  "artifacts": [
+   "skills/momotron/scripts/momotron_lib/graph_execute.py",
+   "skills/momotron/scripts/momotron_lib/graph_tools.py",
+   "skills/momotron/scripts/momotron_lib/graph_planning.py",
+   "skills/momotron/scripts/momotron_lib/okf_review.py",
+   "skills/momotron/scripts/momotron_lib/okf_stage.py",
+   "skills/momotron/tools/registry.json",
+   "tests/test_okf_sync_scope.py",
+   "tests/test_okf_review.py",
+   "tests/test_graph_tools.py"
+  ],
+  "summary": "Implemented invocation-bound dispatch, persisted tree and byte review, verified stage recovery and pending replay. Finish remains blocked pending the separate writer task. Real PIM passed 137 of 138 tests initially, then all 31 graph tool tests passed after correcting the stale error expectation. Ruff and git diff --check passed."
+ },
+ "status": "succeeded",
+ "summary": "Implemented invocation-bound dispatch, persisted tree and byte review, verified stage recovery and pending replay. Finish remains blocked pending the separate writer task. Real PIM passed 137 of 138 tests initially, then all 31 graph tool tests passed after correcting the stale error expectation. Ruff and git diff --check passed."
+}

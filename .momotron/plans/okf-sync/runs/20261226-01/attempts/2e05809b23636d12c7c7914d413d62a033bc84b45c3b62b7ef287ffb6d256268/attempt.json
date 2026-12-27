@@ -1,0 +1,56 @@
+{
+ "artifacts": {
+  "skills/momotron/graph/processes/okf-sync/agents/generator.md": "bf9e1f6ee03028db12c0b5052fa1c62e76cbefc874bc6d5284959b1f083ce22e",
+  "skills/momotron/scripts/momotron_lib/graph_execute.py": "edb5bf431db8ab5d2504197490d62e23c7929807a85088155d968d1890cbdfe4",
+  "skills/momotron/scripts/momotron_lib/graph_tools.py": "326e750ccc5229933664c69ca424c01f8d2579b3b231e8910a67a6cdb71c924d",
+  "skills/momotron/scripts/momotron_lib/okf_proposal.py": "940b0ba405e41920a8f51c7a87e11c4cb1c5e161bc4fc2c47c2a5c948806feb5",
+  "skills/momotron/scripts/momotron_lib/verbs_graph.py": "fc2e919ae9ad5fb2794efdc2de8ad8ec7f72f68d8f82cfb5d0e828759e0f48dd",
+  "tests/test_okf_proposal.py": "5e7fc982375dc8889b8180e2ac1627d8899fcd4c7c32e39a49bb20294d7c486d"
+ },
+ "attempt": "2e05809b23636d12c7c7914d413d62a033bc84b45c3b62b7ef287ffb6d256268",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/graph_tools.py",
+    "skills/momotron/scripts/momotron_lib/okf_proposal.py",
+    "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+    "tests/test_okf_proposal.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "7c88599a4687132ab8de400dafa93874bd925d635deb7b980542c04f0177a4e3",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "5bb0e07e628fb1185af055f9362a31ad529c87ac3d6cbcc8c476b7eb050e0c6c",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/graph_tools.py",
+    "skills/momotron/scripts/momotron_lib/okf_proposal.py",
+    "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+    "skills/momotron/graph/processes/okf-sync/agents/generator.md",
+    "tests/test_okf_proposal.py"
+   ],
+   "summary": "Foreground compare now pauses the loop and controller step and reports the active attempt through observe. graph okf-context verifies the active PIM work invocation, scope, pinned role, guides and bounded evidence. worker-reply checks the data-only JSON contract before formatting or persistence, including recovery and replay. The view contract describes compared_paths, evidence and proposed_changes for the stage task. 92 real-PIM tests passed across proposal, execution, graph tools and scope. Ruff format and check passed. The CLI handlers were exercised in process. No live external generator was launched."
+  },
+  "status": "succeeded",
+  "summary": "Foreground compare now pauses the loop and controller step and reports the active attempt through observe. graph okf-context verifies the active PIM work invocation, scope, pinned role, guides and bounded evidence. worker-reply checks the data-only JSON contract before formatting or persistence, including recovery and replay. The view contract describes compared_paths, evidence and proposed_changes for the stage task. 92 real-PIM tests passed across proposal, execution, graph tools and scope. Ruff format and check passed. The CLI handlers were exercised in process. No live external generator was launched."
+ }
+}

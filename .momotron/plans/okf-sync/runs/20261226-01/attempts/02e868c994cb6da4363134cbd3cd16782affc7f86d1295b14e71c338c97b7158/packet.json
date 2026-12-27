@@ -1,0 +1,53 @@
+{
+ "accepts": {
+  "artifacts": {
+   "type": "array"
+  },
+  "summary": {
+   "required": true,
+   "type": "string"
+  }
+ },
+ "actor": "worker",
+ "attempt": "02e868c994cb6da4363134cbd3cd16782affc7f86d1295b14e71c338c97b7158",
+ "description": null,
+ "element": "plan-task#task/do",
+ "issue": {
+  "acceptance": "Determine semantic change from actual before/after content. For new or changed meaning set generated.by to a versioned process actor and generated.at to the frozen UTC instant. At stored precision it must strictly exceed both prior generated.at (even without verification) and every applicable verification instant when present. Block invalid times and clock conflicts. Preserve both generated fields on formatting, whitespace and link-only edits. Maintain grouped relative index links and exact descriptions, no subindex frontmatter, and one stable change-id event under newest-first ## YYYY-MM-DD in log.md. Preserve unrelated entries and reject conflicting event reuse. Pin the effective policy. Before staging, reject any formatter matching any planned output using graph_execute.format_artifacts basename and fnmatchcase semantics. Never run a configured formatter on sync files, including in private staging, reply, finish or replay. Recheck policy and matches against actual outputs before review and apply. Rescan final paths and bytes after any proposed formatting and verify preservation, citations and meaning. Require official okf-validate via okf_dispatch.run_pinned on that exact tree, separate local link and path checks via Snapshot.target with escape rejection, and independent evidence/sidecar checks. Return ordered base/after hashes including absence, exact diff, validation codes, warnings, gaps and re-verification list. Test all intents, historical trust via real scan, equal and future generated.at without verification, formatting-only preservation, wrong footnotes, broken links, strict warnings and unplanned writes. Use a matching rule that would overwrite a live concept and an unrelated sentinel. Assert refusal before launch and byte identity of both. Check a nonmatching rule with declined review. Run uv run pytest offline with the prepared #66 cache and uv run ruff check then uv run ruff format before digests.",
+  "alias": "staging",
+  "description": "Implement the pure proposal-to-tree transformation and stage checks on private copies of the bound base. Derive a sorted allowlist of concept, affected index.md and root log.md paths before materializing any output. Use the pinned sync helper for safe YAML parsing and source spans under okf_env.invoke with the same PEP 723 metadata and verified lock as okf_adapter.py, copied under the script's lock name. Test uv --locked offline. Keep #66 approvals and upstream bytes intact. Replace only a unique definition span selected by the accepted change and its old byte hash, or an explicitly managed section. Fail ambiguous or unsupported merges. Preserve all other text, exact unrelated frontmatter including nested unknowns, root metadata, original type, path-based id, sources and every verified entry. Follow okf-generate guide sections 2-7 and Update an existing bundle. Require each new factual claim to reference a selected sources[].id with resource, title, matching inline footnote and definition. Use x-momotron-* for extra provenance. Never invent verification. Mark new and unreviewed semantic content draft. Retain retired definitions with deprecated status, reason and a live superseded_by when replaced.",
+  "title": "Build and validate a minimal draft without losing human content or trust history"
+ },
+ "kind": "agent",
+ "namespace": "plan-task",
+ "occurrence": "feb37bd3efdda0b56c71a68aeaee31206190312c258205693e948b0a1e21fd47",
+ "owner": "staging",
+ "params": {
+  "run": {},
+  "task": {}
+ },
+ "pid": "plan-task",
+ "plan_notes": [
+  {
+   "id": "g1-r2-red-team-1",
+   "role": "red-team",
+   "round": 2,
+   "severity": "nonblocking",
+   "subject": "apply",
+   "text": "Exercise an editor save after the last base-hash check. Pause finish immediately before replacing an existing concept, save a third version via a sibling rename without taking the directory flock, then resume. A plain replace can discard that edit while final validation sees the approved bytes. The plan already identifies cooperative locking. For protection in this window, preserve the actual displaced file during replacement, compare it with the approved base and retain any unexpected version for recovery without issuing a receipt. Include the lock boundary in the operator instructions."
+  }
+ ],
+ "process_run": "ed4ec281926f48d584b7f4f7c2de9913196823e12242aa760865bf45df8aa968",
+ "result_path": "{{momotron:run}}/attempts/02e868c994cb6da4363134cbd3cd16782affc7f86d1295b14e71c338c97b7158/result.json",
+ "result_shape": "{\"status\": \"succeeded\"|\"failed\", \"summary\": str, \"outputs\": {\u2026accepts}}",
+ "role": {
+  "path": "processes/plan-task/agents/worker.md",
+  "sha256": "7acd17ca3f110a303d3f0530776fa340062d694ab614623520f4f1d6c7c86400",
+  "text": "# Worker: one plan task\n\nYou are the worker session of a Momotron graph run. The packet names one leaf plan task\n(`issue`: alias, title, description, acceptance) and the attempt you are working on.\n\n1. Do the task in the workspace (`workspace`). Stay inside it.\n2. Write the result JSON to `result_path`:\n   `{\"status\": \"succeeded\"|\"failed\", \"summary\": \"...\", \"outputs\": {\"summary\": \"...\", \"artifacts\": [\"relative/path\", ...]}}`\n   List every file you created or changed as a workspace-relative path under `artifacts`;\n   the controller verifies each one exists and records its sha256.\n3. Do not edit the graph, close issues or answer interventions: the controller decides.\n"
+ },
+ "run_id": "20261226-01",
+ "schema": "momotron-graph-packet/1",
+ "title": "Do the plan task",
+ "upstream": {},
+ "workspace": "{{momotron:project}}"
+}

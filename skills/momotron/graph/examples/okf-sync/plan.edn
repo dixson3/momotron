@@ -1,0 +1,8 @@
+(pim {:format :pim/document :version 1 :role :definition :id "sync-example"}
+  (namespace work {:app issue}
+    (epic e1 {:title "Maintain the field notes"})
+    (issue change {:title "Revise the selected definition" :process "okf-sync"
+                   :description "Apply the reviewed public statement to change.md."
+                   :acceptance "The definition cites the selected public source."
+                   :params {:bundle "bundle" :selection "evidence/choice.json" :selection_sha256 "0fddbf4bcd8693837966b5b3407e1c98793888f86dd1dcb778f71e0db64403fc" :strict false}})
+    (contains c1 e1 change)))

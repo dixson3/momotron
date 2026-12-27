@@ -113,9 +113,20 @@ def pinned_inputs(run_dir: Path) -> set[str]:
     for pid, proc in (m.get("processes") or {}).items():
         base = proc.get("dir") or f"processes/{pid}"
         out |= {f"inputs/{base}/{name}" for name in proc.get("files") or {}}
-    for tool in ((m.get("bundled_tools") or {}).get("tools") or {}).values():
+    for name, tool in ((m.get("bundled_tools") or {}).get("tools") or {}).items():
         if tool.get("script"):
-            out.add(f"inputs/tools/{tool['script']}")
+            script = f"inputs/tools/{tool['script']}"
+            out.add(script)
+            if name == "okf-sync-stage":
+                # The second adapter lock is copied next to the private stage helper.
+                path = run_dir / (script + ".lock")
+                if path.exists() or path.is_symlink():
+                    expected = pins.get("files", {}).get("adapter/okf_adapter.py.lock")
+                    if path.is_symlink() or not path.is_file() or _sha(path) != expected:
+                        raise MomoError(
+                            "archive-invalid", "The staged helper lock differs from the pinned adapter lock"
+                        )
+                    out.add(script + ".lock")
     for g in m.get("guidance") or []:
         if g.get("file"):
             out.add(f"inputs/{g['file']}")

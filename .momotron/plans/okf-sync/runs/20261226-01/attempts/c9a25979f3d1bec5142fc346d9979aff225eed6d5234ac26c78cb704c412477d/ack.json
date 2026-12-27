@@ -1,0 +1,13 @@
+{
+ "ack": {
+  "attempt": "c9a25979f3d1bec5142fc346d9979aff225eed6d5234ac26c78cb704c412477d",
+  "element": "plan-validation#round/review",
+  "kind": "complete",
+  "n": 1,
+  "occurrence": "bf609b73aa84a38c158d1ee2ac2f3f2b4a9ca0caf8fc6bf6f151896da9b1af3a",
+  "result_sha256": "41ac3997dab3d64281b78386524ca2ee3140cc6fde1d75c0c9e76b9ac171d4c3",
+  "run": "9072ad2b006a7b48b5fd67cacf71b1cce9d1d94c9f25ad00c589b31f9053d6d8"
+ },
+ "kind": "complete",
+ "replayed": false
+}

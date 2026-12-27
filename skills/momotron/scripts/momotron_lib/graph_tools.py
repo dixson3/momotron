@@ -47,13 +47,16 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import graph_secrets as secrets
 from . import ledger as L
-from . import okf_dispatch, skill_root
+from . import okf_dispatch, okf_sync, skill_root
 from . import pim_backend as PB
 from .errors import MomoError
+
+if TYPE_CHECKING:
+    from .graph_planning import Planner
 
 REGISTRY_DIR = skill_root() / "tools"
 REGISTRY_FILE = "registry.json"
@@ -154,6 +157,8 @@ def pin_tools(inputs: Path, root: Path = REGISTRY_DIR) -> dict:
         target = dest / spec["script"]
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(Path(root) / spec["script"], target)
+        if tid == "okf-sync-stage":
+            shutil.copyfile(Path(root) / "okf_adapter.py.lock", target.with_suffix(".py.lock"))
         pinned[tid] = {
             "version": spec["version"],
             "mode": spec["mode"],
@@ -268,6 +273,9 @@ class Dispatcher:
     ``{param:NAME}`` in task arguments and is copied into agent packets.
     """
 
+    planner: Planner
+    sync_owner: str | None
+
     def __init__(
         self,
         run: Any,
@@ -281,6 +289,9 @@ class Dispatcher:
         handles: dict | None = None,
     ):
         self.run, self.pim, self.store = run, pim, store
+        self.raw_workspace = workspace
+        self.sync_context: dict[str, str | int] | None = None
+        self.sync_inputs = None
         self.workspace = Path(workspace).resolve()
         if not self.workspace.is_dir():
             raise MomoError("workspace-missing", f"tool workspace {self.workspace} is not a directory")
@@ -367,6 +378,10 @@ class Dispatcher:
         raise MomoError("unknown-occurrence", f"no element node {label!r} for occurrence {occurrence}")
 
     def claim(self, pr: ProcRun, occurrence: str) -> dict:
+        if pr.pid == "okf-sync":
+            row = self.row(pr, occurrence)
+            if row["element"] in {"okf-sync#sync/scope", "okf-sync#sync/stage", "okf-sync#sync/finish"}:
+                self.resolve(pr, row)
         return self._call(
             "run-claim",
             self._h(pr.namespace).run,
@@ -399,22 +414,49 @@ class Dispatcher:
             )
         step = Step(pr, row["occurrence"], row["element"], kind, props)
         if kind == "tool":
-            step.call = self._tool_call(
-                ex.get("tool"), ex.get("args") or {}, ex.get("limits"), row["element"]
-            )
+            args = ex.get("args") or {}
+            if pr.pid == "okf-sync":
+                from . import okf_review as R
+
+                R.check(R.TOOLS.get(row["element"]) == ex.get("tool") and not props.get("checks"))
+                args = R.expand(self, pr, row["element"], args)
+            step.call = self._tool_call(ex.get("tool"), args, ex.get("limits"), row["element"], pr.pid)
         for i, chk in enumerate(props.get("checks") or []):
             if not isinstance(chk, dict) or "tool" not in chk:
                 raise MomoError("check-invalid", f"{row['element']}: check {i + 1} must name a registry tool")
-            call = self._tool_call(chk["tool"], chk.get("args") or {}, chk.get("limits"), row["element"])
+            if str(chk["tool"]).startswith("okf-sync-"):
+                raise MomoError("tool-forbidden", "OKF sync cannot be used as a check")
+            call = self._tool_call(
+                chk["tool"], chk.get("args") or {}, chk.get("limits"), row["element"], pr.pid
+            )
             if call.spec["mode"] != "read-only":
                 raise MomoError(
                     "check-invalid", f"{row['element']}: check tool {chk['tool']!r} is not read-only"
                 )
             call.name = chk.get("name") or f"check-{i + 1}"
             step.checks.append(call)
+        if step.call and step.call.tool == "okf-sync-scope":
+            from . import okf_review
+
+            okf_review.identity(self, pr)
+            okf_sync.checked_scope(self, pr, step.call.args)
+        elif pr.pid == "okf-sync" and step.element == "okf-sync#sync/compare":
+            okf_sync.checked_scope(self, pr, self.params, initial=False)
+        if step.call and step.call.tool.startswith("okf-sync-"):
+            from . import okf_review as R
+
+            R.guard(self, step, issue=True)
         return step
 
-    def _tool_call(self, tid: Any, raw_args: dict, limits: dict | None, where: str) -> ToolCall:
+    def _tool_call(
+        self, tid: Any, raw_args: dict, limits: dict | None, where: str, pid: str | None = None
+    ) -> ToolCall:
+        if (
+            isinstance(tid, str)
+            and tid.startswith("okf-sync-")
+            and (pid != "okf-sync" or where != "okf-sync#sync/" + tid.removeprefix("okf-sync-"))
+        ):
+            raise MomoError("tool-forbidden", "OKF sync tools require the bundled okf-sync process")
         bundled = load_registry(self.registry_root)
         if not isinstance(tid, str) or tid not in bundled:
             raise MomoError("tool-unknown", f"{where}: no bundled tool {tid!r}", known=sorted(bundled))
@@ -466,7 +508,7 @@ class Dispatcher:
                 if not isinstance(v, str) or not v:
                     problems.append(f"{k}: expected a relative path")
                     continue
-                if tid in okf_dispatch.TOOLS:
+                if tid in okf_dispatch.TOOLS or tid.startswith("okf-sync-"):
                     out[k] = v
                     continue
                 p = Path(v)
@@ -487,6 +529,13 @@ class Dispatcher:
                 okf_dispatch.validate_args(out)
             except ValueError:
                 problems.append("expected a relative bundle root and UTC evaluation time")
+        if not problems and tid == "okf-sync-scope":
+            try:
+                okf_sync.validate_params(out)
+                with okf_sync.ExitStack() as stack:
+                    okf_sync.workspace_fd(stack, self.raw_workspace)
+            except (OSError, ValueError, TypeError):
+                problems.append("invalid sync arguments or workspace")
         if problems:
             raise MomoError("tool-args-invalid", f"{where}: invalid arguments for {tid!r}", problems=problems)
         return out
@@ -494,6 +543,10 @@ class Dispatcher:
     def _expand(self, v: Any, where: str) -> Any:
         if isinstance(v, str) and v.startswith("{param:") and v.endswith("}"):
             name = v[7:-1]
+            if self.sync_inputs is not None and name in self.sync_inputs:
+                if name in self.params:
+                    raise MomoError("param-invalid", "Reserved process digest")
+                return self.sync_inputs[name]
             if name not in self.params:
                 raise MomoError("param-invalid", f"{where}: argument references unbound parameter {name!r}")
             return self.params[name]
@@ -601,6 +654,10 @@ class Dispatcher:
     def _run_tool(self, step: Step, call: ToolCall) -> tuple[dict | None, str | None, dict]:
         """Execute one tool call; returns (outputs, failure reason, evidence)."""
         ev: dict[str, Any] = {"tool": call.tool, "mode": call.spec["mode"], "limits": call.limits}
+        if call.tool.startswith("okf-sync-"):
+            from . import okf_review
+
+            return okf_review.run_pinned(self, step, call)
         if call.tool in okf_dispatch.TOOLS:
             try:
                 report = okf_dispatch.run_pinned(
@@ -649,7 +706,7 @@ class Dispatcher:
     def _path_digests(self, calls: list[ToolCall]) -> dict[str, str | None]:
         out: dict[str, str | None] = {}
         for c in calls:
-            if c.tool in okf_dispatch.TOOLS:
+            if c.tool in okf_dispatch.TOOLS or c.tool.startswith("okf-sync-"):
                 continue
             for k, a in c.spec["args"].items():
                 if a["type"] == "path" and k in c.args:
@@ -660,10 +717,17 @@ class Dispatcher:
     def execute(self, step: Step, attempt: str) -> Outcome:
         """Run a resolved tool step for ``attempt`` (current, or its recorded replay) and its
         checks; writes the attempt evidence; submits nothing."""
-        self.require_current(step.pr, step.occurrence, attempt)
+        current = self.require_current(step.pr, step.occurrence, attempt)
         call = step.call
         if call is None:
             raise MomoError("usage", f"{step.element} is an agent step; use agent_packet/submit_agent")
+        if call.tool.startswith("okf-sync-"):
+            from . import okf_review
+
+            okf_review.check(
+                current["status"] == "running" and current["attempts"][-1]["actor"] == self.claimant
+            )
+            okf_review.guard(self, step)
         adir = self.attempt_dir(attempt)
         adir.mkdir(parents=True, exist_ok=True)
         _write_json(adir / "packet.json", self._tool_packet(step, attempt))
@@ -689,6 +753,8 @@ class Dispatcher:
         for entry, check in zip(result["checks"], checks, strict=True):
             if "okf" in check["evidence"]:
                 entry["okf"] = check["evidence"]["okf"]
+        if call.tool == "okf-sync-finish" and why is None:
+            result["artifacts"] = ev["artifacts"]
         if "operation_key" in ev:
             result["operation_key"] = ev["operation_key"]
         oc = Outcome("complete", outputs, result) if why is None else Outcome("fail", reason=why)
@@ -741,7 +807,9 @@ class Dispatcher:
             },
             "checks": [{"name": c.name, "tool": c.tool, "args": c.args} for c in step.checks],
             "workspace": "."
-            if any(c.tool in okf_dispatch.TOOLS for c in [call, *step.checks])
+            if any(
+                c.tool in okf_dispatch.TOOLS or c.tool.startswith("okf-sync-") for c in [call, *step.checks]
+            )
             else str(self.workspace),
         }
 
@@ -750,6 +818,27 @@ class Dispatcher:
     def submit(self, step: Step, attempt: str, oc: Outcome) -> dict:
         """Report an outcome to pim with attempt identity and its result digest; pim's
         acknowledgement (``replayed`` for an identical repeat) is written to ``ack.json``."""
+        if step.pr.pid == "okf-sync" and step.element.endswith("/compare"):
+            raise MomoError("okf-foreground-only", "Use graph worker-reply for a checked proposal")
+        if step.element == "okf-sync#sync/finish" and oc.kind == "complete":
+            from . import graph_execute as X
+
+            with X._controller_lock(self.run):
+                return X.submit(
+                    self.planner,
+                    step.pr,
+                    step.occurrence,
+                    attempt,
+                    oc,
+                    self.claimant,
+                    self.sync_owner,
+                    step.element,
+                    workspace=self.raw_workspace,
+                )
+        if step.pr.pid == "okf-sync" and oc.kind == "complete":
+            from . import okf_review
+
+            okf_review.verify_submit(self, step, attempt, oc)
         h = self._h(step.pr.namespace)
         if oc.kind == "complete":
             ack = self._call(
@@ -782,7 +871,8 @@ class Dispatcher:
         if step.kind != "tool":
             raise MomoError("usage", f"{step.element} is not a tool step")
         attempt = self.claim(pr, step.occurrence)["attempt"]
-        oc = self.execute(step, attempt)
+        dispatch = self.execute
+        oc = dispatch(step, attempt)
         response = {"attempt": attempt, "outcome": oc.kind, **self.submit(step, attempt, oc)}
         if "okf" in oc.evidence["tool"] or any("okf" in c["evidence"] for c in oc.evidence["checks"]):
             response["tool_result"] = oc.evidence["result"]
@@ -793,6 +883,8 @@ class Dispatcher:
     def agent_packet(self, step: Step, attempt: str) -> dict:
         """The attempt-scoped packet of an agent step: the pinned role (path, digest, text) or the
         inline instructions, parameters and the accepted output shape."""
+        if step.pr.pid == "okf-sync":
+            raise MomoError("okf-foreground-only", "Compare requires foreground context")
         self.require_current(step.pr, step.occurrence, attempt)
         ex = step.props.get("executor") or {}
         packet: dict[str, Any] = {
@@ -839,6 +931,9 @@ class Dispatcher:
             problems.append("result: expected an object with status succeeded|failed")
         elif result["status"] == "succeeded":
             problems += check_shape(result.get("outputs", {}), packet["accepts"], "outputs")
+            if packet.get("element") == "okf-sync#sync/compare" and not problems:
+                if result["outputs"]["route"] not in ("update", "no-change"):
+                    problems.append("unknown OKF sync route")
         agent = packet.get("role") or packet.get("instructions") or {}
         if problems:
             oc = Outcome("fail", reason="malformed result: " + "; ".join(problems))
@@ -866,6 +961,8 @@ class Dispatcher:
 
     def submit_agent(self, step: Step, packet: dict, result: Any) -> dict:
         """Validate and submit an agent result for the packet's attempt (stale attempts refused)."""
+        if step.pr.pid == "okf-sync":
+            raise MomoError("okf-foreground-only", "Compare requires foreground reply")
         attempt = packet["attempt"]
         self.require_current(step.pr, step.occurrence, attempt)
         oc = scan_outcome(self.agent_outcome(packet, result))

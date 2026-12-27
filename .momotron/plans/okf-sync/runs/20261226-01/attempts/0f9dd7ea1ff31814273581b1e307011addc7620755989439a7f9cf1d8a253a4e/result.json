@@ -1,0 +1,19 @@
+{
+ "outputs": {
+  "artifacts": [
+   "tests/test_okf_sync_e2e.py",
+   "skills/momotron/scripts/momotron_lib/okf_finish.py",
+   "skills/momotron/graph/examples/okf-sync/README.md",
+   "skills/momotron/graph/examples/okf-sync/plan.edn",
+   "skills/momotron/graph/examples/okf-sync/proposal.json",
+   "skills/momotron/graph/examples/okf-sync/workspace/bundle/change.md",
+   "skills/momotron/graph/examples/okf-sync/workspace/bundle/index.md",
+   "skills/momotron/graph/examples/okf-sync/workspace/bundle/notes.txt",
+   "skills/momotron/graph/examples/okf-sync/workspace/evidence/change.md",
+   "skills/momotron/graph/examples/okf-sync/workspace/evidence/choice.json"
+  ],
+  "summary": "Added a runnable digest-pinned OKF example and 45 real-PIM end-to-end cases covering provider parity, review, crash recovery, destination identity, reconciliation, receipt and pending replay, drift and offline publication. Fixed a race that leaked a destination membership error as an uncaught ValueError. The requested offline sync suite passed all 68 tests. Additional archive corruption and official validation checks passed on focused reruns. Ruff check, Ruff format and git diff --check passed."
+ },
+ "status": "succeeded",
+ "summary": "Added a runnable digest-pinned OKF example and 45 real-PIM end-to-end cases covering provider parity, review, crash recovery, destination identity, reconciliation, receipt and pending replay, drift and offline publication. Fixed a race that leaked a destination membership error as an uncaught ValueError. The requested offline sync suite passed all 68 tests. Additional archive corruption and official validation checks passed on focused reruns. Ruff check, Ruff format and git diff --check passed."
+}

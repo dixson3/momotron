@@ -1,0 +1,63 @@
+{
+ "artifacts": {
+  "skills/momotron/scripts/momotron_lib/graph_execute.py": "b344367d9144abfc3f1264c29dbba4013e8968adcef66dc89adc8ba71675531e",
+  "skills/momotron/scripts/momotron_lib/graph_tools.py": "970bc74b47f60d5e230410b290c14e284253ce331e7d78d5d9aca59ba8fb34af",
+  "skills/momotron/scripts/momotron_lib/okf_boundary.py": "82b1749902d592395db6b69ee227467b8d187374432f3b410c6a42a224ec0449",
+  "skills/momotron/scripts/momotron_lib/okf_sync.py": "713a66bb42e6f0f1e54b17e2af95ad8d6e4a51daeb1180e5d900398c2d3819e1",
+  "skills/momotron/scripts/momotron_lib/serve.py": "e27ad2dbeb3bd770b65b34dc73215bb4ce04656b5965eab3f70f8285e0b6a179",
+  "skills/momotron/scripts/momotron_lib/verbs_graph.py": "96f9afc7ab0bd6b730e296a533c9e8fdf8da4c4e704f3a8e38f0bd71f42076f9",
+  "tests/test_graph_tools.py": "e2178c0e08c2827cf97e511bb48cf224d7ffdaca1bc593fe7b34d2b80cdd3ffd",
+  "tests/test_okf_sync_scope.py": "1ef34a7a648c844b4a058a0dc42330157f0e0849283787279dee5f3ca7a38a05"
+ },
+ "attempt": "97b9278d954dacb35c8fb206bb4501d54385d6b8ef6f1a2b9da61e9ef62b6029",
+ "element": "plan-task#task/do",
+ "format": [
+  {
+   "changed": [],
+   "command": [
+    "uv",
+    "run",
+    "--quiet",
+    "ruff",
+    "format",
+    "--force-exclude"
+   ],
+   "entry": 0,
+   "exit": 0,
+   "files": [
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/graph_tools.py",
+    "skills/momotron/scripts/momotron_lib/okf_boundary.py",
+    "skills/momotron/scripts/momotron_lib/okf_sync.py",
+    "skills/momotron/scripts/momotron_lib/serve.py",
+    "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+    "tests/test_graph_tools.py",
+    "tests/test_okf_sync_scope.py"
+   ],
+   "policy_sha256": "fac0e45458067d8ccd3081ef9bb820f6dfd725e03baa7e48fcc2e8630a16bbd9"
+  }
+ ],
+ "kind": "complete",
+ "occurrence": "479cf56c8b1624d3f1d51b9124ef7674b446f802d8c9edda4a456f7ab4c99cc4",
+ "reason": null,
+ "redactions": [],
+ "result_sha256": "ea057d68b9bfa3dd86a5dc4040750feb9011fc46b0f443e05c2e1b4612b3e1dc",
+ "schema": "momotron-graph-attempt/1",
+ "submitted": {
+  "outputs": {
+   "artifacts": [
+    "skills/momotron/scripts/momotron_lib/graph_execute.py",
+    "skills/momotron/scripts/momotron_lib/graph_tools.py",
+    "skills/momotron/scripts/momotron_lib/okf_boundary.py",
+    "skills/momotron/scripts/momotron_lib/okf_sync.py",
+    "skills/momotron/scripts/momotron_lib/serve.py",
+    "skills/momotron/scripts/momotron_lib/verbs_graph.py",
+    "tests/test_graph_tools.py",
+    "tests/test_okf_sync_scope.py"
+   ],
+   "summary": "Implemented OKF sync scope pre-claim validation and execution, selected evidence and feedback provenance checks, stable invocation and destination pins, offline discovery and digest-addressed replay. Selection v1 uses version, change_id, accepted_statement, targets [{path, edit}], sources [{id, title, resource, kind (public or feedback), files [{path, sha256}]}]. Recheck via okf_sync.scope(dispatcher, pr, params, initial=False) before proposal access. Offline fixture prepared. 113 focused real-PIM tests passed and Ruff format/check passed. Stage, finish and foreground proposal delivery are separate tasks."
+  },
+  "status": "succeeded",
+  "summary": "Implemented OKF sync scope pre-claim validation and execution, selected evidence and feedback provenance checks, stable invocation and destination pins, offline discovery and digest-addressed replay. Selection v1 uses version, change_id, accepted_statement, targets [{path, edit}], sources [{id, title, resource, kind (public or feedback), files [{path, sha256}]}]. Recheck via okf_sync.scope(dispatcher, pr, params, initial=False) before proposal access. Offline fixture prepared. 113 focused real-PIM tests passed and Ruff format/check passed. Stage, finish and foreground proposal delivery are separate tasks."
+ }
+}
