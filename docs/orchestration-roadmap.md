@@ -1,8 +1,8 @@
 # Momotron and Gas City orchestration
 
-**Design direction · 20 December 2026** · [Delivery tracker #54](https://github.com/dixson3/momotron/issues/54)
+**Design direction · 27 December 2026** · [Delivery tracker #54](https://github.com/dixson3/momotron/issues/54)
 
-Build and test independent supervision, workforce management and operator tools in Momotron first. Keep direct local execution available. Use Gas City as a reference for operating many concurrent objectives. Once the team can measure comparable behavior, a separate Gas City delivery pack can adopt the proven workflows on its own runtime.
+Prove independent execution and supervision in Python first. Use those results to port the orchestrator to Rust and embed PIM. Qualify the Beads Protocol (BDP) implementation before porting bpim and combining its shared execution functionality with PIM. Integrate the result in Momotron, complete the outstanding OKF workflows, then evaluate Rig. Keep local execution available throughout.
 
 The two systems should be able to select the same kind of issue store, **bpim in server mode**, with full Beads Protocol (BDP) compliance and versioned Casefile operations. Each deployment selects its own orchestrator. A given run has one execution owner and one authoritative store for work. Neither orchestrator has to run inside the other.
 
@@ -43,11 +43,16 @@ A **Casefile** identifies the original request across revised plans, execution r
 
 | Stage | Work and exit condition |
 | --- | --- |
-| 1 · Recover local runs | Start the [optional service](https://github.com/dixson3/momotron/issues/49) alongside the [PIM contract fixtures](https://github.com/dixson3/pim/issues/126). Close the initiating chat, kill the controller and restart the service. Preserve a deliberate stop and recover a saved worker result once. |
-| 2 · Prove shared storage | Run the [original story](https://github.com/dixson3/bpim/issues/5) through the [Momotron adapter](https://github.com/dixson3/momotron/issues/50). Track [BDP conformance](https://github.com/dixson3/bpim/issues/6) and [Casefile extensions](https://github.com/dixson3/bpim/issues/7) independently. Verify the evidence after removing the worktree. |
-| 3 · Manage a workforce | Exercise [role pools](https://github.com/dixson3/momotron/issues/51) across projects, [native joins](https://github.com/dixson3/pim/issues/127) and [serialized integration](https://github.com/dixson3/momotron/issues/52). A failed branch can retry without repeating successful siblings. Review the actual integrated revision. |
-| 4 · Support a second operator | Deliver the [run view and decision inbox](https://github.com/dixson3/momotron/issues/53). A teammate can locate a stalled case, inspect the subject and evidence, and make an authorized decision without the initiating chat. |
-| 5 · Compare and transfer | Publish the [matched trial](https://github.com/dixson3/momotron/issues/54). Use the measured gaps to decide when to prioritize [server qualification](https://github.com/dixson3/bpim/issues/8) and the independent Gas City pack. |
+| 1 · Python reference | [RFC 1](./independent-controller-proposal.md) starts with [worker timeouts #14](https://github.com/dixson3/momotron/issues/14) and [direct execution #15](https://github.com/dixson3/momotron/issues/15). Prove the [full service #49](https://github.com/dixson3/momotron/issues/49) under interruption, stop and recovery. Publish reusable fixtures and run evidence. |
+| 2 · Rust and embedded PIM | [RFC 2](./rust-orchestrator-assessment.md) uses the [PIM contract suite](https://github.com/dixson3/pim/issues/126) to qualify the [controller #78](https://github.com/dixson3/momotron/issues/78) and [supervisor #79](https://github.com/dixson3/momotron/issues/79) against the Python baseline. |
+| 3 · Provider and common behavior | [RFC 3](./pim-bpim-convergence.md) covers [BDP conformance](https://github.com/dixson3/bpim/issues/6), the [Casefile extension](https://github.com/dixson3/bpim/issues/7), the [bpim Rust port](https://github.com/dixson3/bpim/issues/9) and [shared PIM functionality](https://github.com/dixson3/pim/issues/128). Verify both providers with the same negative fixtures. |
+| 4 · Momotron integration | Connect [#50](https://github.com/dixson3/momotron/issues/50) to the qualified contract. Pass the [original story](https://github.com/dixson3/bpim/issues/5) with a real provider and verify the evidence offline. |
+| 5 · Remaining OKF workflows | Keep shipped #66 and #67 supported. Resume [#68](https://github.com/dixson3/momotron/issues/68) with exploration #70 and checks #72. Complete all nine workflows and the installed walkthrough. |
+| 6 · Rig | [#80](https://github.com/dixson3/momotron/issues/80) compares one optional read-only Rig worker with acpx. Demonstrate guarded tools, checkpoint recovery and a working deployment without Rig. |
+
+### Wider orchestration work
+
+Retain [role pools](https://github.com/dixson3/momotron/issues/51), [native joins](https://github.com/dixson3/pim/issues/127), [serialized integration](https://github.com/dixson3/momotron/issues/52) and [operator views](https://github.com/dixson3/momotron/issues/53) for the workforce comparison. Exercise them before claiming parity. Use that comparison to prioritize [Gas City server qualification](https://github.com/dixson3/bpim/issues/8). The comparison has separate acceptance criteria and does not gate the OKF restart.
 
 ## How to judge parity
 
