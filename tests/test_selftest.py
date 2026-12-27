@@ -58,6 +58,7 @@ def test_checkout_reports_every_check(tmp_path, pim_binding, backend):
         "plan start",
         "planning",
         "run",
+        "native controller",
         "publish",
         "absolute_paths",
         "findings",
