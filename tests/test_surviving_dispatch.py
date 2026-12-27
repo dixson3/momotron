@@ -1,14 +1,56 @@
 """Interrupt real CLI processes only in the disposable graph fixture."""
 
+import ctypes
+import errno
 import json
 import os
 import signal
+import struct
 import time
+from types import SimpleNamespace
 
 import pytest
+from momotron_lib import worker_deadline as wd
 from test_graph_execute import _agent, _x
 from test_native_controller import until
 from test_native_recovery import check_recovered, resume
+
+
+def test_process_identity_on_host():
+    pid = os.getpid()
+    tick = wd.process_identity(pid)
+    assert tick and wd.process_state(pid, tick) == "live"
+    assert wd.process_state(pid, tick + 1) == "unknown"
+
+
+def test_darwin_identity(monkeypatch):
+    record = bytearray(136)
+    struct.pack_into("=I", record, 4, 2)
+    struct.pack_into("=I", record, 12, 123)
+    struct.pack_into("=QQ", record, 120, 100, 456)
+    count, error = 136, 0
+
+    def pidinfo(pid, flavor, arg, buf, size):
+        assert (pid, flavor, arg, size) == (123, 3, 0, 136)
+        buf.raw = bytes(record)
+        ctypes.set_errno(error)
+        return count
+
+    monkeypatch.setattr(wd, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(ctypes, "CDLL", lambda *a, **kw: SimpleNamespace(proc_pidinfo=pidinfo))
+    tick = wd.process_identity(123)
+    assert tick == 100_000_456 and wd.process_state(123, tick) == "live"
+    assert wd.process_state(123, tick + 1) == "unknown"
+    struct.pack_into("=I", record, 4, 5)
+    assert wd.process_state(123, tick) == "dead"
+    struct.pack_into("=I", record, 12, 234)
+    assert wd.process_state(123, tick) == "unknown"
+    struct.pack_into("=II", record, 4, 2, 0)
+    struct.pack_into("=I", record, 12, 123)
+    for response in [(64, 0), (0, errno.EPERM), (0, errno.ESRCH)]:
+        count, error = response
+        assert wd.process_identity(123) is None
+        assert wd.process_state(123, tick) == ("dead" if error == errno.ESRCH else "unknown")
 
 
 @pytest.mark.parametrize("backend,kill_dispatch", [("edn", False), ("ladybug", True)])

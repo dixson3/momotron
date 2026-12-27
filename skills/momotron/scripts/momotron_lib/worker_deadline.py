@@ -1,6 +1,7 @@
 """Attempt-local prompt deadlines. The caller owns the attempt lock throughout."""
 
 import ctypes
+import errno
 import hashlib
 import json
 import math
@@ -9,6 +10,7 @@ import platform
 import signal
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import threading
@@ -41,14 +43,47 @@ def read_record(path, limit=1024 * 1024):
         return raw
 
 
+# Darwin sys/proc_info.h, struct proc_bsdinfo. Read only status, PID and
+# start timeval. Require the full ABI size before interpreting any field.
+_BSD_INFO = struct.Struct("=4xI4xI104xQQ")
+
+
+def _darwin_process(pid: int) -> tuple[int, bool]:
+    proc_pidinfo = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True).proc_pidinfo
+    proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+    proc_pidinfo.restype = ctypes.c_int
+    buf = ctypes.create_string_buffer(_BSD_INFO.size)
+    ctypes.set_errno(0)
+    count = proc_pidinfo(pid, 3, 0, buf, len(buf))  # PROC_PIDTBSDINFO
+    if count != len(buf):
+        if count <= 0 and ctypes.get_errno() == errno.ESRCH:
+            raise ProcessLookupError(pid)
+        raise ValueError("process identity unavailable")
+    status, actual, seconds, micros = _BSD_INFO.unpack(buf.raw)
+    if actual != pid or not seconds or micros >= 1_000_000:
+        raise ValueError("invalid process identity")
+    return seconds * 1_000_000 + micros, status == 5  # SZOMB
+
+
+def _process_start(pid: int) -> tuple[int, bool]:
+    if sys.platform == "darwin":
+        return _darwin_process(pid)
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_bytes().rsplit(b") ", 1)[1].split()
+    except FileNotFoundError:
+        if Path("/proc/self/stat").exists():
+            raise ProcessLookupError(pid) from None
+        raise
+    return int(fields[19]), fields[0] in (b"Z", b"X")
+
+
 def process_identity(pid):
-    # Linux start ticks disambiguate PID reuse within a boot. Fail closed elsewhere.
-    if type(pid) is not int or pid <= 0:
+    if type(pid) is not int or not 0 < pid <= 2**31 - 1:
         return None
     try:
-        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1].split()
-        return None if fields[0] in ("Z", "X") else int(fields[19])
-    except (OSError, ValueError, IndexError):
+        tick, dead = _process_start(pid)
+        return None if dead else tick
+    except (OSError, ValueError, IndexError, AttributeError):
         return None
 
 
@@ -379,7 +414,7 @@ class Deadline(PromptClock):
         if data.get("agent_launch") and (
             not data.get("launch_token")
             or (
-                sys.platform.startswith("linux")
+                (sys.platform.startswith("linux") or sys.platform == "darwin")
                 and any(
                     type(data.get(k)) is not int or data[k] <= 0
                     for k in ("dispatcher_tick", "adapter_tick", "waiter_tick")
@@ -391,7 +426,7 @@ class Deadline(PromptClock):
             park("store identity changed")
         if (
             data.get("agent_launch")
-            and sys.platform.startswith("linux")
+            and (sys.platform.startswith("linux") or sys.platform == "darwin")
             and any(
                 process_state(data[key], data[tick]) == "unknown"
                 for key, tick in (
@@ -599,7 +634,12 @@ class Deadline(PromptClock):
             data = self._evidence()
             if independent(data):
                 proc.wait(timeout=max(0, self.remaining()) + 2 * GRACE + 1)
-                observed = json.loads(self.path.read_bytes())
+                try:
+                    observed = json.loads(read_record(self.path))
+                except (OSError, ValueError) as exc:
+                    raise MomoError(
+                        "controller-busy", "inspect worker completion evidence", attempt=self.attempt
+                    ) from exc
                 if not isinstance(observed, dict) or any(observed.get(k) != val for k, val in data.items()):
                     blocked(f"inspect attempt {self.attempt}: launch pin changed")
                 self.foreground = True
@@ -624,8 +664,13 @@ class Deadline(PromptClock):
 
 def artifact_fingerprint(directory: Path) -> str:
     """Hash the declared file set without putting paths or worker output in receipts."""
-    packet = json.loads((directory / "packet.json").read_bytes())
-    reply = json.loads((directory / "result.json").read_bytes())
+    try:
+        packet = json.loads(read_record(directory / "packet.json", 16 * 1024 * 1024))
+        reply = json.loads(read_record(directory / "result.json", 16 * 1024 * 1024))
+    except (ValueError, OSError) as exc:
+        raise MomoError(
+            "controller-busy", "cannot verify worker artifact evidence", attempt=directory.name
+        ) from exc
     root = Path(packet["workspace"]).resolve(strict=True)
     names = (
         (reply.get("outputs") or {}).get("artifacts", []) if isinstance(reply.get("outputs"), dict) else []
@@ -692,9 +737,13 @@ def wait_native(filename, *argv):
     if os.read(0, 1) != b"1":
         return
     path = Path(filename)
-    data = json.loads(path.read_bytes())
+    try:
+        data = json.loads(read_record(path))
+    except (OSError, ValueError):
+        return  # No trustworthy launch record, so leave the adapter unstarted.
     if (
-        data["attempt"] != path.parent.name
+        not isinstance(data, dict)
+        or data.get("attempt") != path.parent.name
         or data["run"] != path.parents[2].name
         or data["pgid"] != os.getpid()
         or data["host"] != platform.node()
@@ -749,13 +798,13 @@ def process_state(pid, tick):
     if type(pid) is not int or pid <= 0 or pid > 2**31 - 1 or type(tick) is not int or tick <= 0:
         return "unknown"
     try:
-        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1].split()
-        if int(fields[19]) != tick:
+        start, dead = _process_start(pid)
+        if start != tick:
             return "unknown"
-        return "dead" if fields[0] in ("Z", "X") else "live"
-    except FileNotFoundError:
-        return "dead" if Path("/proc/self/stat").exists() else "unknown"
-    except (OSError, ValueError, IndexError):
+        return "dead" if dead else "live"
+    except ProcessLookupError:
+        return "dead"
+    except (OSError, ValueError, IndexError, AttributeError):
         return "unknown"
 
 

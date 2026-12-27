@@ -779,7 +779,9 @@ def _verify_native_reply(pl, attempt, reply):
         return  # Deadline verified the explicit writer token.
     if not timing.data or rewrites.live_json(pl.run.path, directory / "result.json") != reply:
         raise MomoError(
-            "result-conflict", f"inspect attempt {attempt}: conflicting worker reply", attempt=attempt
+            "pim-result-conflict" if (directory / "ack.json").is_file() else "result-conflict",
+            f"inspect attempt {attempt}: conflicting worker reply",
+            attempt=attempt,
         )
 
 

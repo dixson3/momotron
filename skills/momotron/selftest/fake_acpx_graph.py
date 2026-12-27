@@ -236,8 +236,14 @@ Path(os.environ["MOMOTRON_WRITER_DONE"]).write_text(os.environ["MOMOTRON_WRITER_
     if os.environ.get("FAKE_INTERRUPT_DISPATCH"):
         # This prompt has no delegated work. Release this launch before killing its dispatcher.
         Path(os.environ["MOMOTRON_WRITER_DONE"]).write_text(os.environ["MOMOTRON_WRITER_ID"])
-        pin = json.loads(Path(packet["result_path"]).with_name("worker-deadline.json").read_text())
-        os.kill(pin.get("dispatcher_pid", os.getppid()), 9)
+        try:
+            pin = json.loads(Path(packet["result_path"]).with_name("worker-deadline.json").read_text())
+            target = pin.get("dispatcher_pid", os.getppid())
+            if type(target) is not int or target <= 1:
+                sys.exit(71)
+            os.kill(target, 9)
+        except (OSError, ValueError):
+            sys.exit(71)
         sys.exit(70)
     if barrier := os.environ.get("FAKE_BACKGROUND_DISPATCH"):
         Path(barrier + ".ready").write_text(str(os.getpid()))
