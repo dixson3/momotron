@@ -84,7 +84,7 @@ def test_saved_success(setup, workspace, tmp_path, fake_acpx, point):
 
 
 def test_orphan_waiter(setup, workspace, tmp_path, fake_acpx):
-    pl = setup()
+    pl = setup(plans_root="docs/product/v2/plans")
     gate = tmp_path / "gate"
     gate.touch()
     env = _env(tmp_path, Path(pl.pim.__file__).resolve().parents[1])
@@ -101,6 +101,8 @@ def test_orphan_waiter(setup, workspace, tmp_path, fake_acpx):
             "graph",
             "execute",
             str(pl.run.plan.path),
+            "--project",
+            str(pl.run.plan.project_root),
             "--run",
             pl.run.run_id,
             "--wait",
@@ -117,7 +119,16 @@ def test_orphan_waiter(setup, workspace, tmp_path, fake_acpx):
             doc = until(path, lambda d: d.get("worker_starts"))
             attempt = next(iter(doc["worker_starts"]))
             adir = pl.run.path / "attempts" / attempt
-            os.kill(doc["native"]["pid"], signal.SIGKILL)
+            receipt = doc["native"]
+            assert Path(receipt["plan"]) == pl.run.plan.path
+            assert Path(receipt["project"]) == pl.run.plan.project_root
+            assert Path(receipt["run_dir"]) == pl.run.path
+            assert Path(receipt["heartbeat_file"]) == path
+            assert Path(receipt["workspace"]) == workspace
+            (pl.run.plan.project_root / ".momotron/config.json").write_text(
+                json.dumps({"plans_root": "docs/replacement"})
+            )
+            os.kill(receipt["pid"], signal.SIGKILL)
             client.wait(timeout=10)
             resume(tmp_path, pl, fake_acpx)
             _, out = execute(tmp_path, pl, fake_acpx, workspace)
@@ -130,7 +141,7 @@ def test_orphan_waiter(setup, workspace, tmp_path, fake_acpx):
     check_recovered(tmp_path, pl, fake_acpx, workspace, adir)
     code, record = _x(tmp_path, pl, fake_acpx, "publish", "--workspace", workspace, "--refuse-drift")
     assert code == 0, record
-    moved = tmp_path / "archive" / "runs" / pl.run.run_id
+    moved = tmp_path / "renamed recovery archive"
     shutil.copytree(pl.run.path, moved, ignore=shutil.ignore_patterns("store"))
     for verb in ["verify", "inspect"]:
         code, view = _archive_cli(tmp_path, pl, verb, moved)

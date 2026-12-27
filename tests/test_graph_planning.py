@@ -119,7 +119,11 @@ def project(tmp_path) -> Path:
     return p
 
 
-def _run(pim, project, text) -> G.Run:
+def _run(pim, project, text, plans_root=None) -> G.Run:
+    if plans_root is not None:
+        config = project / ".momotron/config.json"
+        config.parent.mkdir()
+        config.write_text(json.dumps({"plans_root": plans_root}))
     pd = G.create_plan(project, "svc")
     pd.plan_file.write_text(text)
     out = G.start(pd, pim)
@@ -128,8 +132,8 @@ def _run(pim, project, text) -> G.Run:
 
 @pytest.fixture
 def planner(pim_binding, project):
-    def make(text=None):
-        run = _run(pim_binding, project, text or plan_text(FAST, SLOW))
+    def make(text=None, plans_root=None):
+        run = _run(pim_binding, project, text or plan_text(FAST, SLOW), plans_root)
         cm = G.open_store(pim_binding, run.plan, run.store_dir)
         store = cm.__enter__()
         made.append(cm)
@@ -231,7 +235,7 @@ def test_an_accepted_round_with_only_nonblocking_findings_is_validated_with_note
     assert done["result"] == "completed" and done["state"] == "validated" and done["subject"] == digest
     assert sorted(n["text"] for n in done["notes"]) == ["worry 1", "worry 1", "worry 2"]
     assert all(n["severity"] == "nonblocking" for n in done["notes"])
-    notes_file = pl.run.plan.revisions_dir / f"{digest}.notes.json"
+    notes_file = pl.run.path / "revisions" / f"{digest}.notes.json"
     assert done["notes_file"] == str(notes_file)
     assert json.loads(notes_file.read_text())["notes"] == done["notes"]
     assert pl.next()["result"] == "completed"  # idempotent, still no revision packet
@@ -244,6 +248,83 @@ def test_an_accepted_round_with_only_nonblocking_findings_is_validated_with_note
     assert all(f["disposition"] == "deferred" and f["noted"] for f in st["findings"])
     assert st["notes"]["notes"] == done["notes"]
     assert pl.revision_notes() == done["notes"]  # what execution packets carry as plan_notes
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_accepted_notes_belong_to_the_run(pim_binding, project, monkeypatch, custom):
+    from momotron_lib import config as C
+    from momotron_lib import graph_execute as X
+
+    cfg = C.resolve(project, ["plans_root=docs/plans"] if custom else None)
+    plan = G.create_plan(cfg, "svc")
+    plan.plan_file.write_text(
+        '(pim {:format :pim/document :version 1 :role :definition :id "svc"}'
+        ' (namespace work {:app issue} (issue task {:title "Work"})))\n'
+    )
+    allocate = plan._allocate_run_dir
+
+    def legacy_allocate():
+        slot = allocate()
+        legacy_root = plan.legacy_runs_dir
+        assert legacy_root is not None
+        legacy = legacy_root / slot.name
+        legacy.parent.mkdir()
+        slot.rename(legacy)
+        return legacy
+
+    with monkeypatch.context() as patch:
+        if not custom:
+            patch.setattr(plan, "_allocate_run_dir", legacy_allocate)
+        first = G.start(plan, pim_binding)
+    second = G.rerun(plan, pim_binding, revision="source")
+    third = G.rerun(plan, pim_binding, revision="source")
+    digest = first["pinned_plan"]["digest"]
+
+    def review(text):
+        def respond(packet):
+            finding = dict(subject="task", text=text, disposition="open", severity="nonblocking")
+            return {"status": "succeeded", "outputs": {"verdict": "accept", "findings": [finding]}}
+
+        return respond
+
+    for expected, started in zip(("first", "second", None), (first, second, third), strict=True):
+        run = plan.run(started["run_id"])
+        assert run.meta["plan"]["digest"] == digest
+        with G.open_run_store(pim_binding, run) as store:
+            pl = P.Planner(run, pim_binding, store)
+            done = drive(
+                pl,
+                {
+                    "validation:review": review(expected) if expected else accepting(),
+                    "validation:red-team": accepting(),
+                },
+            )
+            assert done["state"] == "validated"
+            assert done["notes_file"] == str(run.path / "revisions" / f"{digest}.notes.json")
+            assert [item["text"] for item in json.loads(run.notes_file(digest).read_text())["notes"]] == (
+                [expected] if expected else []
+            )
+
+    legacy = plan.revisions_dir / f"{digest}.notes.json"
+    legacy_bytes = json.dumps({"subject": digest, "notes": [{"text": "unrelated legacy note"}]}).encode()
+    legacy.write_bytes(legacy_bytes)
+    for expected, started in zip(("first", "second", None), (first, second, third), strict=True):
+        run = plan.run(started["run_id"])
+        with G.open_run_store(pim_binding, run) as store:
+            pl = P.Planner(run, pim_binding, store)
+            notes = run.notes_file(digest)
+            assert pl.status()["notes"]["file"] == str(notes)
+            notes.unlink()
+            assert pl.status()["notes"]["file"] is None
+            assert [item["text"] for item in pl.status()["notes"]["notes"]] == (
+                [expected] if expected else []
+            )
+            ctl = X.Controller(pl, project, None)
+            decision = ctl.controller_step()["decision"]
+            packet = json.loads(Path(decision["packet"]).read_text())
+            assert [item["text"] for item in packet["plan_notes"]] == ([expected] if expected else [])
+            assert notes.exists() is not run.historical
+        assert legacy.read_bytes() == legacy_bytes
 
 
 def test_an_accepted_round_with_a_blocking_finding_still_routes_revise(planner):
@@ -455,7 +536,8 @@ def experiment_agents(expect: int):
 
 
 def test_research_and_experiments_attach_evidence_to_the_plan_revision(planner, tmp_path):
-    pl = planner(plan_text(FAST, FAST))
+    pl = planner(plan_text(FAST, FAST), plans_root="docs/product/v2/plans")
+    assert pl.research_workspace == pl.run.plan.project_root
     rev = pl.latest()
     r = pl.research("What latency budget is realistic?")
     e = pl.experiment("Are endpoints cached?", "GET /a CACHED\nGET /b MISS\nGET /c MISS\n")
@@ -478,9 +560,10 @@ def test_research_and_experiments_attach_evidence_to_the_plan_revision(planner, 
     files = {Path(x["file"]).name: x for x in prov["evidence"]}
     assert set(files) == {"report.md", "sources.json", "observations.json"}
     assert all(x["verified"] for x in files.values())
-    report = pl.run.plan.path / files["report.md"]["file"]
+    report = pl.run.plan.resolve(f"file:{files['report.md']['file']}")
+    assert report.is_relative_to(pl.run.path)
     assert "## Sources" in report.read_text() and files["report.md"]["run"] == r["run"]
-    obs = json.loads((pl.run.plan.path / files["observations.json"]["file"]).read_text())
+    obs = json.loads((pl.run.plan.state_base / files["observations.json"]["file"]).read_text())
     assert obs["supported"] is False  # 1 of 3 matched: a negative finding, still evidence
     assert obs["observations"]["matches"] == 1 and obs["tool"]["tool"] == "text-metrics"
     assert obs["tool"]["version"] and obs["inputs"]["input.txt"]

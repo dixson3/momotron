@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Callable
+from pathlib import PureWindowsPath
 from typing import Any
 
 from .errors import MomoError
+from .plan_names import PLAN_NAME_LIMIT, template_parts, valid_sequence_width
 
 SCHEMA_VERSION = 1
 
@@ -97,11 +100,43 @@ def _edn_process_ref(ctx, path, value):
     return value
 
 
+def _plans_root(ctx, path, value):
+    _str(ctx, path, value)
+    parts = value.split("/")
+    if (
+        not value.strip()
+        or value.startswith("/")
+        or "\\" in value
+        or any(PureWindowsPath(part).drive or part in (".", "..") for part in parts)
+        or any(unicodedata.category(char) in ("Cc", "Cs") for char in value)
+    ):
+        ctx.fail(path, "expected a project-relative directory without dot components or control characters")
+    return value
+
+
+def _plan_name_template(ctx, path, value):
+    _str(ctx, path, value)
+    try:
+        template_parts(value)
+    except ValueError as exc:
+        ctx.fail(path, str(exc))
+    return value
+
+
+def _plan_sequence_width(ctx, path, value):
+    if not valid_sequence_width(value):
+        ctx.fail(path, f"expected an integer between 1 and {PLAN_NAME_LIMIT}")
+    return value
+
+
 _config = _record(
     {},
     {
         "schema_version": _const(SCHEMA_VERSION),
         "engine": _const("graph"),
+        "plans_root": _plans_root,
+        "plan_name_template": _plan_name_template,
+        "plan_sequence_width": _plan_sequence_width,
         "backend": _const("pim"),
         "pim": _record({}, {"site": _str, "checkout": _str, "store": _one_of("edn", "ladybug")}),
         "acpx": _record({}, {"agent": _str}),

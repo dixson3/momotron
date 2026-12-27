@@ -17,11 +17,12 @@ from . import skill_root
 _TOKENS = re.compile(r"\{\{momotron:([a-z]+)\}\}")
 
 
-def run_bases(plan: Path, run: Path) -> dict[str, Path]:
+def run_bases(plan: Path, run: Path, *, project: Path, state: Path) -> dict[str, Path]:
     return {
         "run": run,
         "plan": plan,
-        "project": plan.parents[2],
+        "project": project,
+        "state": state,
         "skill": skill_root(),
         "home": Path.home().resolve(),
     }
@@ -60,7 +61,12 @@ _PERCENT_ESCAPE = re.compile(r"%[0-9A-Fa-f]{2}")
 
 
 def add_base(
-    bases: dict[str, list[str]], name: str, value: str | Path | None, *, outside: Path | None = None
+    bases: dict[str, list[str]],
+    name: str,
+    value: str | Path | None,
+    *,
+    outside: Path | None = None,
+    canonical: Path | None = None,
 ) -> None:
     """Keep the spelling supplied at run time and the spelling it resolves to."""
     if not isinstance(value, (str, Path)):
@@ -69,15 +75,44 @@ def add_base(
     if not path.is_absolute() or len(path.parts) < 3:
         return
     try:
-        resolved = path.resolve()
-    except (OSError, ValueError):
+        resolved = canonical if canonical is not None else path.resolve()
+    except (OSError, RuntimeError, ValueError):
         return
-    if outside is not None and resolved.is_relative_to(outside):
-        return
-    aliases = bases.setdefault(name, [])
     for spelling in (str(value).rstrip("/"), str(resolved)):
+        if (
+            outside is not None
+            and resolved.is_relative_to(outside)
+            and Path(spelling).is_relative_to(outside)
+        ):
+            continue
+        aliases = bases.setdefault(name, [])
         if spelling not in aliases:
             aliases.append(spelling)
+
+
+def add_layout_aliases(
+    bases: dict[str, list[str]],
+    layout: Mapping[str, Path],
+    *,
+    project: str | Path | None = None,
+    plan: str | Path | None = None,
+) -> None:
+    """Register paths spelled through a caller’s project or plan alias."""
+    state, run = layout["state"], layout["run"]
+    if isinstance(project, (str, Path)):
+        project = Path(project)
+        add_base(bases, "project", project, canonical=layout["project"])
+        for name in ("state", "plan", "run"):
+            if layout[name].is_relative_to(layout["project"]):
+                relative = layout[name].relative_to(layout["project"])
+                add_base(bases, name, project / relative, canonical=layout[name])
+    if isinstance(plan, (str, Path)):
+        plan = Path(plan)
+        add_base(bases, "plan", plan, canonical=layout["plan"])
+        if state == layout["plan"]:
+            add_base(bases, "run", plan / run.relative_to(state), canonical=run)
+            if plan.parent.parts[-2:] == (".momotron", "plans"):
+                add_base(bases, "project", plan.parents[2], canonical=layout["project"])
 
 
 def _spellings(value: str, macos: bool) -> set[str]:
@@ -111,7 +146,7 @@ class PathMatcher:
     def __init__(self, bases: dict[str, list[str]]):
         macos = sys.platform == "darwin"
         spellings = {}
-        for name in ("run", "plan", "project", "workspace", "skill", "python", "home"):
+        for name in ("run", "plan", "state", "project", "workspace", "skill", "python", "home"):
             for value in bases.get(name, []):
                 for spelling in sorted(_spellings(value, macos)):
                     key = spelling.casefold() if macos else spelling

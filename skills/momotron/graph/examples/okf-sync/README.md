@@ -12,7 +12,7 @@ MOMOTRON_PIM_REQUIRE=1 UV_OFFLINE=1 UV_PYTHON_DOWNLOADS=never \
   uv run pytest -q tests/test_okf_sync_e2e.py::test_cli
 ```
 
-The test creates a private project and home, copies the checkout, starts `plan.edn`, and supplies deterministic planning replies. It runs each execution command in a fresh interpreter. It also publishes the run with drift refusal and verifies the archive after removing the store from the copy.
+The test creates a private project and home, copies the checkout, starts `plan.edn`, and supplies deterministic planning replies. It runs each execution command in a fresh interpreter. It also publishes with drift refusal and verifies a store-free copy of the reported `run_dir`. Keep the run data local when adapting the example to your own plan collection.
 
 ## Follow the review
 

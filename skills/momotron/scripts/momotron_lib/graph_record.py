@@ -83,6 +83,7 @@ EVIDENCE_DIRS = ("attempts", "controller", "sessions", "artifacts")
 RECORD_DIRS = ("attempts", "sessions", "controller", "artifacts")
 RECORD_TOP = ("run.json", GRAPH_FILE, RESULT_FILE, ARCHIVE_FILE, INDEX_REL)
 _REVISION_INPUT = re.compile(r"^inputs/revisions/[0-9a-f]{64}\.edn$")
+_REVISION_NOTES = re.compile(r"revisions/[0-9a-f]{64}\.notes\.json")
 _GIT_ENV_DROP = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 GIT_TIMEOUT = 30
 
@@ -137,7 +138,7 @@ def is_record_file(key: str, pinned: set[str]) -> bool:
     return (
         key in RECORD_TOP
         or key in pinned
-        or bool(_REVISION_INPUT.match(key))
+        or bool(_REVISION_INPUT.match(key) or _REVISION_NOTES.fullmatch(key))
         or key.split("/", 1)[0] in RECORD_DIRS
     )
 
@@ -196,7 +197,7 @@ def git_ignored(run_dir: Path, keys: list[str]) -> tuple[str, set[str]]:
             )
         return proc.stdout
 
-    if check([str(run_dir), str(run_dir / "run.json")]):
+    if check([str(run_dir), str(run_dir / "run.json")], "--no-index"):
         return "run-ignored", set()
     return "consulted", {p for p in check(keys).split("\0") if p}
 
@@ -344,14 +345,11 @@ class Recorder:
 
     def _path_matcher(self, stage: rewrites.RewriteStage) -> paths.PathMatcher:
         run = self.run.path
-        fixed = paths.run_bases(self.run.plan.path, run)
+        plan = self.run.plan
+        fixed = plan.run_bases(run)
         for name, value in fixed.items():
             paths.add_base(stage.bases, name, value)
-        given = self.run.plan.given_path
-        paths.add_base(stage.bases, "plan", given)
-        paths.add_base(stage.bases, "run", given / "runs" / self.run.run_id)
-        if given.parent.name == "plans" and given.parents[1].name == ".momotron":
-            paths.add_base(stage.bases, "project", given.parents[2])
+        paths.add_layout_aliases(stage.bases, fixed, project=plan.given_project_root, plan=plan.given_path)
         paths.add_base(stage.bases, "home", Path.home())
 
         project = fixed["project"]
@@ -372,6 +370,10 @@ class Recorder:
                     continue
                 paths.add_base(
                     stage.bases, "workspace", doc.get("workspace") or doc.get("cwd"), outside=project
+                )
+                paths.add_base(stage.bases, "workspace", doc.get("workspace_given"), outside=project)
+                paths.add_layout_aliases(
+                    stage.bases, fixed, project=doc.get("project_given"), plan=doc.get("plan_given")
                 )
                 if doc.get("mode") == "native" and doc.get("protocol") == 1:
                     paths.add_base(stage.bases, "python", doc.get("python"))
@@ -406,7 +408,7 @@ class Recorder:
         """Normalize older artifact names while keeping the snapshot below its own root."""
         path = Path(value)
         if path.is_absolute() or ".." in path.parts:
-            packet = rewrites.live_packet(self.run.path, pending.with_name("packet.json")) or {}
+            packet = rewrites.live_packet(self.run, pending.with_name("packet.json")) or {}
             workspace = packet.get("workspace") or self.workspace
             if not workspace:
                 return None
@@ -524,11 +526,10 @@ class Recorder:
             why = git_ignore_sources(run, refused)
             raise MomoError(
                 "evidence-ignored",
-                f"Git ignores {len(refused)} file(s) the published record depends on, so a clone would "
-                "not verify. Nothing was published. Change the ignore rule, or track the file(s) with "
-                "`git add -f`, then publish again.",
+                f"Git ignores {len(refused)} file(s) required by the record. "
+                "Ignore the entire local run directory, or narrow the conflicting rule, then publish again.",
                 files=[{"path": k, **why.get(k, {})} for k in refused],
-                remedies=["change the ignore rule", "git add -f <file>"],
+                remedies=["ignore the entire run directory", "narrow the conflicting ignore rule"],
             )
         excluded += [{"path": k, "rule": "git-ignored"} for k in sorted(ignored)]
         rules = ["cache", "unpinned-input", *(["git-ignored"] if case == "consulted" else [])]
@@ -715,7 +716,7 @@ class Recorder:
                     "run_id": self.run.run_id,
                     "outcome": outcome,
                     "reason": reason,
-                    "index": f"file:runs/{self.run.run_id}/{INDEX_REL}",
+                    "index": self.run.plan.reference(self.run.path / INDEX_REL),
                     "index_sha256": _sha(self.run.path / INDEX_REL),
                     "mount": self.pol.exec_mount()["name"],
                     "closed": sorted(a for a, o in st.items() if o["closed"]),
@@ -830,26 +831,85 @@ class Recorder:
 # ------------------------------------------------------------------- verification
 
 
+def _invalid_reference(dsn: Any) -> MomoError:
+    return MomoError(
+        "archive-invalid",
+        f"unsafe archive reference {dsn!r}",
+        problems=[{"dsn": dsn, "problem": "unsafe-reference"}],
+    )
+
+
+def _relative_file(dsn: str) -> Path:
+    if not isinstance(dsn, str) or not dsn.startswith("file:"):
+        raise _invalid_reference(dsn)
+    value = dsn.removeprefix("file:")
+    relative = Path(value)
+    if (
+        not relative.parts
+        or relative.is_absolute()
+        or ".." in relative.parts
+        or "\\" in value
+        or re.match(r"^[A-Za-z]:", value)
+        or any(ord(c) < 32 for c in value)
+    ):
+        raise _invalid_reference(dsn)
+    return relative
+
+
 def _resolve(base: Path, dsn: str) -> Path:
-    if not dsn.startswith("file:"):
-        raise MomoError("archive-invalid", f"not a file DSN: {dsn}")
-    return (base / dsn[len("file:") :].split("#", 1)[0]).resolve()
+    relative = _relative_file(dsn)
+    try:
+        path = (base / relative).resolve()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise _invalid_reference(dsn) from exc
+    if not path.is_relative_to(base):
+        raise _invalid_reference(dsn)
+    return path
+
+
+def _archive_layout(run_dir: Path) -> tuple[dict, str, tuple[str, str]]:
+    """Read the origin identity and the relative run prefix recorded by the store DSN."""
+    try:
+        meta = G.read_run_meta(run_dir)
+        run_id, dsn = meta["run_id"], meta["store"]["dsn"]
+        backend = G.dsn_backend(dsn)
+        store = _relative_file("file:" + dsn.partition(":")[2])
+    except (MomoError, KeyError, TypeError) as exc:
+        raise MomoError("archive-invalid", "invalid store identity in run.json") from exc
+    if not isinstance(run_id, str) or not G._safe_run_id(run_id):
+        raise MomoError("archive-invalid", "invalid run ID in run.json")
+    if not isinstance(meta.get("plan_name"), str) or not meta["plan_name"]:
+        raise MomoError("archive-invalid", "missing plan identity in run.json")
+    prefix = (store.parts[0], run_id)
+    expected = G.BACKENDS[backend].store_path(Path(*prefix) / G.STORE_DIRNAME)
+    if prefix[0] not in ("run", "runs") or dsn != f"{backend}:{expected.as_posix()}":
+        raise MomoError("archive-invalid", "store reference does not identify the archived run")
+    return meta, backend, prefix
 
 
 def archive_backend(run_dir: Path, res: dict | None, pim: Any = None) -> str:
     """The store backend of a published run: ``store.backend`` of its result.edn (a result
     without the field was published before EDN run stores existed and reads as ``ladybug``).
     It must agree with the store DSN in ``run.json`` (``archive-invalid`` otherwise). With
-    ``pim`` the binding must serve that backend (``pim-capabilities-unsupported``), checked by
-    :func:`graph_layout.run_backend` before the archive is read or a store created. Before
+    ``pim`` the binding must serve that backend before the graph is opened or a store created. Before
     result.edn exists (during publish) the backend is the run's."""
+    meta, recorded, _ = _archive_layout(run_dir)
     if pim is not None:
-        recorded = G.run_backend(pim, run_dir)
-    else:
-        recorded = G.Run(G.PlanDir(run_dir.parents[1]), run_dir.name).backend
+        G.require_capabilities(pim, recorded)
     if res is None:
         return recorded
-    named = (res.get("store") or {}).get("backend") or "ladybug"
+    store = res.get("store")
+    if (
+        not isinstance(store, dict)
+        or res.get("run_id") != meta["run_id"]
+        or res.get("plan") != meta["plan_name"]
+        or store.get("store_uuid") != meta["store"].get("store_uuid")
+    ):
+        raise MomoError("archive-invalid", "result.edn and run.json name different runs or stores")
+    store_ref = store.get("dsn", "file:store")
+    if store_ref != "file:store":
+        raise _invalid_reference(store_ref)
+    named = store.get("backend") or "ladybug"
     if named != recorded:
         raise MomoError(
             "archive-invalid",
@@ -863,6 +923,54 @@ def is_sanitized_archive(run_dir: Path) -> bool:
     return (run_dir / GRAPH_SANITIZED_FILE).is_file() and not (run_dir / RESULT_FILE).is_file()
 
 
+def _manifest_problems(run_dir: Path) -> list[dict]:
+    from . import okf_pins
+
+    dsn = "file:inputs/manifest.json"
+    manifest = _resolve(run_dir, dsn)
+    if not manifest.is_file():
+        return [{"dsn": dsn, "problem": "missing"}]
+    try:
+        okf_pins.verify(run_dir)
+    except MomoError as error:
+        return [{"dsn": dsn, "problem": error.code}]
+    return []
+
+
+def _artifact_inventory(entries: list[dict]) -> dict[str, str]:
+    if not isinstance(entries, list):
+        raise MomoError("archive-invalid", "an archive inventory must be a list")
+    inventory = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("sha256"), str):
+            raise MomoError("archive-invalid", "an archive inventory entry must contain a digest")
+        dsn = entry.get("dsn")
+        if not isinstance(dsn, str):
+            raise _invalid_reference(dsn)
+        _relative_file(dsn)
+        if dsn in inventory:
+            raise MomoError("archive-invalid", f"duplicate archive entry {dsn}")
+        inventory[dsn] = entry["sha256"]
+    return inventory
+
+
+def _result_entries(result: dict) -> list[dict]:
+    graph, index, artifacts = result.get("graph"), result.get("index"), result.get("artifacts")
+    if (
+        not isinstance(graph, dict)
+        or graph.get("dsn") != f"file:{GRAPH_FILE}"
+        or not isinstance(index, dict)
+        or index.get("dsn") != f"file:{INDEX_REL}"
+        or not isinstance(artifacts, list)
+    ):
+        raise MomoError(
+            "archive-invalid", "result.edn must identify the run-local graph, index and artifacts"
+        )
+    entries = [*artifacts, index, graph]
+    _artifact_inventory(entries)
+    return entries
+
+
 def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = True) -> dict:
     """Offline verification of a published run directory or its sanitized copy."""
     run_dir = Path(run_dir).resolve()
@@ -870,30 +978,27 @@ def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = Tru
         from . import graph_sanitize
 
         return graph_sanitize.verify(run_dir)
-    problems: list[dict] = []
-    from . import okf_pins
-
-    try:
-        okf_pins.verify(run_dir)
-    except MomoError as error:
-        problems.append({"dsn": "file:inputs/manifest.json", "problem": error.code})
     entries: list[dict] = []
-    rf = run_dir / RESULT_FILE
+    rf = _resolve(run_dir, f"file:{RESULT_FILE}")
     res = read_edn(rf.read_text(encoding="utf-8")) if rf.is_file() else None
-    if offline_pim is not None:
-        archive_backend(run_dir, res, offline_pim)  # the gate, before the archive is read
-    if res is not None:
-        entries = [
-            *res["artifacts"],
-            res["index"],
-            {"dsn": res["graph"]["dsn"], "sha256": res["graph"]["sha256"]},
-        ]
-    elif require_result:
+    if res is None and require_result:
         raise MomoError("archive-unpublished", f"{rf} does not exist (the run was not published)")
+    if res is not None and not isinstance(res, dict):
+        raise MomoError("archive-invalid", "result.edn must contain a record")
+    archive_backend(run_dir, res, offline_pim)
+    problems = _manifest_problems(run_dir)
+    manifest_ok = not problems
+    if res is not None:
+        entries = _result_entries(res)
+    index_dsn = f"file:{INDEX_REL}"
+    index_file = _resolve(run_dir, index_dsn)
     try:
-        index = json.loads((run_dir / INDEX_REL).read_text(encoding="utf-8"))
+        index = json.loads(index_file.read_text(encoding="utf-8"))
+        inventory = _artifact_inventory(index["files"])
         if res is None:
             entries = index["files"]
+        elif inventory != _artifact_inventory(res["artifacts"]):
+            problems.append({"dsn": index_dsn, "problem": "inventory-mismatch"})
     except (OSError, ValueError, KeyError, TypeError) as e:
         if res is None:
             raise MomoError(
@@ -901,7 +1006,9 @@ def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = Tru
                 f"the artifact index {run_dir / INDEX_REL} cannot be read: {e}",
                 problems=[{"dsn": f"file:{INDEX_REL}", "problem": "unreadable"}],
             ) from None
-        index = {}  # the indexed digest check below reports the missing or altered index
+        index = {}
+        if index_file.is_file():
+            problems.append({"dsn": index_dsn, "problem": "unreadable"})
     for e in entries:
         f = _resolve(run_dir, e["dsn"])
         if not f.is_file():
@@ -911,8 +1018,11 @@ def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = Tru
                 {"dsn": e["dsn"], "problem": "digest-mismatch", "expected": e["sha256"], "observed": _sha(f)}
             )
     traced = None
-    if offline_pim is not None and (run_dir / GRAPH_FILE).is_file():
-        traced = trace(offline_pim, f"offline:{run_dir / GRAPH_FILE}", run_dir, index=index)
+    graph_dsn = f"file:{GRAPH_FILE}"
+    graph = _resolve(run_dir, graph_dsn)
+    graph_ok = graph.is_file() and not any(p["dsn"] in (graph_dsn, index_dsn) for p in problems)
+    if offline_pim is not None and manifest_ok and graph_ok:
+        traced = trace(offline_pim, f"offline:{graph}", run_dir, index=index)
         for ep in traced["epics"]:
             for hk in ep["hooks"]:
                 ev = hk.get("evidence")
@@ -926,22 +1036,30 @@ def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = Tru
     }
 
 
+def _archived_evidence(run_dir: Path, prefix: tuple[str, str], target: str) -> tuple[Path, str, str]:
+    dsn, _, digest = target.rpartition("#sha256=")
+    relative = _relative_file(dsn)
+    if len(relative.parts) < 3 or relative.parts[:2] != prefix or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise _invalid_reference(target)
+    path = _resolve(run_dir, f"file:{Path(*relative.parts[2:]).as_posix()}")
+    return path, relative.as_posix(), digest
+
+
 @PB.read_scope()
 def trace(pim: Any, store_uri: str, run_dir: Path, *, source: Any = None, index: dict | None = None) -> dict:
     """Provenance of every epic of the executing mount: close → guard seal → hook invocation run →
     accepted attempts → checked evidence file (digest re-hashed). Read-only; works on
     ``offline:`` exports and on live (restored) stores alike."""
     run_dir = Path(run_dir).resolve()
-    plan_dir = run_dir.parents[1]
-    meta = json.loads((run_dir / G.RUN_FILE).read_text(encoding="utf-8"))
-    manifest = json.loads((run_dir / "inputs" / "manifest.json").read_text(encoding="utf-8"))
+    meta, _, run_prefix = _archive_layout(run_dir)
+    manifest = json.loads(_resolve(run_dir, "file:inputs/manifest.json").read_text(encoding="utf-8"))
     plan_ns, pns = meta["plan"]["namespace"], manifest["planning"]["namespace"]
     rewritten = rewrites.indexed_rewrites(run_dir, index)
     handles: dict[str | None, Any] = {}
 
     def h(ns: str | None) -> Any:
         if ns not in handles:
-            handles[ns] = G.pim_handle(pim, store_uri, ns, plan_dir, source=source)
+            handles[ns] = G.pim_handle(pim, store_uri, ns, run_dir, source=source)
         return handles[ns]
 
     try:
@@ -987,17 +1105,14 @@ def trace(pim: Any, store_uri: str, run_dir: Path, *, source: Any = None, index:
                         ]
                     target = refs.get(f"{hk['hook']}:{r['run']}")
                     if target:
-                        path = _resolve(plan_dir, target)
-                        want = target.split("#sha256=", 1)[-1]
+                        path, relative, want = _archived_evidence(run_dir, run_prefix, target)
                         tracked = rewritten.get(path)
                         actual = _sha(path) if path.is_file() else None
                         changed = bool(tracked and tracked == (want, actual) and actual != want)
                         ok = actual == want or changed
                         item["evidence"] = {
                             "target": target,
-                            "path": path.relative_to(plan_dir).as_posix()
-                            if path.is_relative_to(plan_dir)
-                            else str(path),
+                            "path": relative,
                             "sha256": want,
                             "ok": ok,
                             **({"rewritten": True} if changed else {}),
@@ -1046,22 +1161,21 @@ def restore(run_dir: Path, dest: Path, pim: Any) -> dict:
     """Fork the export to a fresh writable store and answer its provenance queries.
     A restored Ladybug store gets a fresh owner that is stopped afterwards."""
     run_dir, dest = Path(run_dir).resolve(), Path(dest).resolve()
-    rep = verify(run_dir)  # never restore an archive that does not verify
+    rep = verify(run_dir, offline_pim=pim)
     if rep.get("sanitized"):
         raise MomoError("sanitized-archive", "a sanitized archive cannot be restored")
     if rep["problems"]:
         raise MomoError("archive-invalid", "the archive does not verify", problems=rep["problems"])
-    backend = archive_backend(run_dir, rep["result_doc"], pim)  # the gate, before a store is created
+    meta, backend, _ = _archive_layout(run_dir)
     b = G.BACKENDS[backend]
     store = dest / G.STORE_DIRNAME
-    if store.exists():
+    if store.exists() or store.is_symlink():
         raise MomoError("store-exists", f"{store} already exists")
     dest.mkdir(parents=True, exist_ok=True)
     if backend == "edn":
         store.mkdir()  # pim creates the store file, not its directory
-    plan = G.PlanDir(run_dir.parents[1])
-    imp = _transfer(pim, "fork", run_dir / GRAPH_FILE, backend, store, plan.name)
-    with G.open_store(pim, plan, store, backend=backend) as source:
+    imp = _transfer(pim, "fork", run_dir / GRAPH_FILE, backend, store, meta["plan_name"])
+    with G.open_store(pim, None, store, backend=backend, cwd=run_dir) as source:
         traced = trace(pim, b.uri(store), run_dir, source=source)
     return {"result": "ok", "store": str(store), "backend": backend, "import": imp, "provenance": traced}
 

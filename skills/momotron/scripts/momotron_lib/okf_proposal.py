@@ -154,7 +154,7 @@ def trusted(pl, attempt, workspace=None, *, replay=False):
     if workspace is None:
         with ExitStack() as stack:
             token = S.digest(S.canonical(dict(store=run.meta["store"]["store_uuid"], run=run.run_id, **ctx)))
-            fd = S.directory(stack, None, [run.plan.path.parents[1], "cache", PID, token])
+            fd = S.directory(stack, None, [run.plan.cache_dir.parent, "cache", PID, token])
             guard = S.directory(stack, None, [run.path])
             guard_fd = os.open("sync-" + token, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=guard)
             stack.callback(os.close, guard_fd)

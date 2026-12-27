@@ -143,7 +143,7 @@ class Sessions:
         model: str | None = None,
     ):
         self.run, self.exe, self.agent, self.model = run, exe, agent, model
-        self.cwd = Path(cwd or run.plan.path.parents[2]).resolve()
+        self.cwd = Path(cwd or run.plan.project_root).resolve()
         self.dir = run.path / "sessions"
 
     def name(self, role: str) -> str:
@@ -304,7 +304,7 @@ class AcpxWorker:
         Q.reject_dispatch(packet)
         adir = Path(packet["result_path"]).parent
         pf = adir / "packet.json"
-        packet = rewrites.live_packet(self.sessions.run.path, pf) or packet
+        packet = rewrites.live_packet(self.sessions.run, pf) or packet
         Q.reject_dispatch(packet)
         self.sessions.ensure(WORKER)
         if _read(pf) != packet:
@@ -513,7 +513,7 @@ class Driver:
                 raise MomoError(
                     "controller-busy", f"inspect attempt {attempt}: missing packet", attempt=attempt
                 )
-            packet = rewrites.live_packet(self.pl.run.path, packet_path)
+            packet = rewrites.live_packet(self.pl.run, packet_path)
             if packet is None:
                 raise MomoError("result-conflict", "missing native worker packet")
         else:
@@ -616,7 +616,7 @@ def _outcome(
     first acceptance of an attempt) the configured formatters run before the digests are taken,
     so the accepted digest is of the formatted bytes."""
     Q.reject_dispatch(packet)
-    d = pl._disp(packet.get("actor") or WORKER, Path(packet.get("workspace") or pl.run.path))
+    d = pl._disp(packet.get("actor") or WORKER, Path(packet.get("workspace") or pl.run.plan.project_root))
     oc = d.agent_outcome(packet, reply)
     if oc.kind == "complete" and isinstance((oc.outputs or {}).get("artifacts"), list):
         ws = Path(packet["workspace"]).resolve()
@@ -680,6 +680,10 @@ def _submit_worker_reply(pl, attempt, reply):
             stack.enter_context(_exclusive_lock(directory, blocking=False))
         except BlockingIOError as exc:
             raise MomoError("controller-busy", "attempt is being dispatched") from exc
+        from . import graph_record as archive
+
+        if (pl.run.path / archive.RESULT_FILE).is_file():
+            return _published_worker_reply(pl, attempt, reply)
         if (_controller_doc(pl.run).get("worker_starts", {}).get(attempt) or {}).get("native_launch") or (
             directory / "native-worker"
         ).exists():
@@ -701,6 +705,54 @@ def _submit_worker_reply(pl, attempt, reply):
         return accept_reply(pl, attempt, reply)
 
 
+def _published_worker_reply(pl, attempt: str, reply) -> dict:
+    """Replay a sealed acknowledgement from the archive and the accepted PIM attempt."""
+    from . import graph_record as archive
+
+    run = pl.run.path
+    verified = archive.verify(run)
+    if verified["problems"]:
+        raise MomoError("archive-invalid", "the published run does not verify", problems=verified["problems"])
+    directory = f"attempts/{attempt}"
+    indexed = {entry["dsn"] for entry in verified["result_doc"]["artifacts"]}
+    required = {name: f"file:{directory}/{name}.json" for name in ("pending", "result", "ack")}
+    if not set(required.values()) <= indexed:
+        raise MomoError("unknown-attempt", f"no sealed reply for attempt {attempt}", attempt=attempt)
+    records = {name: json.loads(archive._resolve(run, ref).read_text()) for name, ref in required.items()}
+    submitted, _ = secrets.scan_value(reply)
+    if submitted != records["result"]:
+        index = json.loads(archive._resolve(run, f"file:{archive.INDEX_REL}").read_text())
+        original = rewrites.digest((json.dumps(submitted, indent=1, sort_keys=True) + "\n").encode())
+        json_sha = rewrites.json_digest(submitted)
+        if not any(
+            row.get("path") == f"{directory}/result.json"
+            and (row.get("original_json_sha256") == json_sha or row.get("original_sha256") == original)
+            for row in index.get("redactions", [])
+        ):
+            raise MomoError("pim-result-conflict", f"different reply for published attempt {attempt}")
+    pending, ack = records["pending"], records["ack"]
+    pr = T.ProcRun(pending["pid"], pending["process_run"], pending["namespace"])
+    occ = pl._disp(pending["claimant"]).occurrence(pr, pending["occurrence"])
+    accepted = next((a for a in occ["attempts"] if a["attempt"] == attempt), {})
+    status = accepted.get("status")
+    if status == "succeeded":
+        digest = pl.pim.result_digest("complete", accepted.get("outputs") or {}, accepted.get("result"))
+    elif status == "failed":
+        digest = pl.pim.result_digest("fail", reason=accepted.get("reason"))
+    else:
+        digest = None
+    if pending["attempt"] != attempt or digest is None or digest != pending["result_sha256"]:
+        raise MomoError("pim-result-conflict", f"published reply differs from accepted attempt {attempt}")
+    return {
+        "attempt": attempt,
+        "ack": ack.get("ack"),
+        "replayed": True,
+        "kind": pending["kind"],
+        "result_sha256": digest,
+        **secrets.report(run, attempt),
+    }
+
+
 def _verify_native_reply(pl, attempt, reply):
     directory = pl.run.path / "attempts" / attempt
     timing = Deadline(
@@ -720,7 +772,7 @@ def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | No
     attempt = _require_attempt(attempt)
     adir = pl.run.path / "attempts" / attempt
     pf = adir / "packet.json"
-    packet = rewrites.live_packet(pl.run.path, pf)
+    packet = rewrites.live_packet(pl.run, pf)
     if packet is None:
         raise MomoError("unknown-attempt", f"no packet for attempt {attempt}", attempt=attempt)
     if Q.protected(packet) or Q.is_attempt(pl, attempt):
@@ -1254,7 +1306,7 @@ class Controller:
                     if not timing.data or not timing.data.get("native_launch"):
                         raise MomoError("controller-busy", "native launch proof missing")
                     pending = rewrites.live_json(self.run.path, directory / "pending.json")
-                    packet = rewrites.live_packet(self.run.path, directory / "packet.json")
+                    packet = rewrites.live_packet(self.run, directory / "packet.json")
                     if packet is None:
                         raise MomoError("result-conflict", "missing recovery packet")
                     if pending is not None:
@@ -1462,7 +1514,7 @@ class Controller:
         attempt = _require_attempt(attempt)
         self.acquire()
         adir = self.run.path / "attempts" / attempt
-        packet = rewrites.live_packet(self.run.path, adir / "packet.json")
+        packet = rewrites.live_packet(self.run, adir / "packet.json")
         Q.reject_dispatch(packet)
         if packet is None or packet.get("kind") != "agent":
             raise MomoError("unknown-attempt", f"no agent packet for attempt {attempt}", attempt=attempt)
@@ -2028,8 +2080,9 @@ def controller_packet(
     controller may use to change the graph (argv templates; ``{attempt}``/``{owner}`` filled in)."""
     run = pl.run
     base = [*entry_argv(os.environ.get("MOMOTRON_PYTHON")), "graph"]
-    tail = [str(run.plan.path), "--run", run.run_id, "--project", str(run.plan.path.parents[2])]
-    ws = ["--workspace", str(workspace), "--acpx-agent", sessions.agent]
+    tail = [str(run.plan.path), "--run", run.run_id, "--project", str(run.plan.project_root)]
+    raw_workspace = os.path.join(Path.cwd(), getattr(pl, "sync_workspace", workspace))
+    ws = ["--workspace", raw_workspace, "--acpx-agent", sessions.agent]
     if sessions.model:
         ws += ["--model", sessions.model]
     disp = pl._disp(P.MOMOTRON)
@@ -2040,10 +2093,14 @@ def controller_packet(
         "plan": run.plan.name,
         "run_id": run.run_id,
         "plan_dir": str(run.plan.path),
-        "run_dir": f"runs/{run.run_id}",
+        "plan_given": str(run.plan.given_path),
+        "project": str(run.plan.project_root),
+        "project_given": str(run.plan.given_project_root),
+        "run_dir": str(run.path),
         "store": run.meta["store"]["dsn"],
-        "heartbeat": f"runs/{run.run_id}/{CONTROLLER_FILE}",
-        "workspace": str(workspace),
+        "heartbeat": str(run.path / CONTROLLER_FILE),
+        "workspace": str(Path(workspace).resolve()),
+        "workspace_given": raw_workspace,
         "sessions": {r: sessions.name(r) for r in ROLES},
         "state_sha256": state_digest(pl),
         "role": disp._role(CONTROLLER_PROCESS, CONTROLLER_ROLE),
@@ -2296,7 +2353,7 @@ def _launch_prompt(
         wait_timeout=(wait_timeout or controller_timeout + grace) if wait else None,
         wait_grace=grace,
     )
-    packet = controller_packet(pl, sessions, Path(workspace).resolve(), prompt_id, effective)
+    packet = controller_packet(pl, sessions, workspace, prompt_id, effective)
     packet.update(budgets)
     T._write_json(pdir / "packet.json", packet)
     prompt = pdir / "prompt.md"

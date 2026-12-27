@@ -27,7 +27,25 @@ momotron run demo --workspace ../checkout
 momotron resume demo
 ```
 
-Edit the EDN plan under `.momotron/plans/demo/plan.edn`. Follow each planning packet and submit its result with `graph plan-submit`. Use `graph observe` to see controller state and interventions. An operator answers through `graph answer` using the request ID, generation and recorded choice. A rejected decision gate blocks downstream work. `resume` reopens the same store. `graph rerun` creates a fresh one.
+Edit the EDN plan at the `plan_file` reported by `momotron new`. Follow each planning packet and submit its result with `graph plan-submit`. Use `graph observe` to see controller state and interventions. An operator answers through `graph answer` using the request ID, generation and recorded choice. A rejected decision gate blocks downstream work. `resume` reopens the same store. `graph rerun` creates a fresh one.
+
+### Choose a plan collection
+
+Set `"plans_root": "docs/plans"` in `.momotron/config.json` and run `momotron init` to use a project-relative collection. The default is `.momotron/plans`. Use `momotron config show` to check the resolved path. Bare names use the current collection. After changing roots, pass the original plan directory explicitly with `--project` to reopen its state. See [plan selection and layout](docs/graph-runtime.md#plan-selection).
+
+### Generate plan identifiers
+
+Set these values in `.momotron/config.json` to generate identifiers for new plans.
+
+```json
+{
+  "plans_root": "docs/plans",
+  "plan_name_template": "mplan-{seq}-{hash}-{name}",
+  "plan_sequence_width": 3
+}
+```
+
+Run `momotron init` and `momotron new demo`. A fresh collection can return a `plan` such as `mplan-001-k8s2q-demo` and a `plan_file` under `docs/plans/mplan-001-k8s2q-demo/`. Use the returned `plan` for commands such as `momotron plan start`, or pass the returned `path` explicitly with the same `--project` after changing collections. Use the separately reported `run_dir` for local run records. A project without `plan_name_template` uses the requested name directly. A template uses `{seq}`, `{hash}`, and `{name}` once each. Sequence width is a minimum, and `{hash}` uses five characters from `a-z` and `0-9`. Requested and generated names start with an ASCII letter and fit in 63 characters. See the [naming and allocation rules](docs/graph-runtime.md#generated-plan-identifiers).
 
 ### Choose a controller
 
@@ -66,16 +84,17 @@ Use `momotron graph observe` to find a paused request. Keep the checkout, privat
 momotron render demo
 momotron serve demo
 momotron feedback import demo
-momotron graph publish demo --workspace ../checkout
+momotron graph publish demo --workspace ../checkout --refuse-drift
+momotron graph verify "$RUN_DIR"
 ```
 
-The HTML review page includes nodes, dependencies and run history. The loopback review server saves comments into the page. Feedback import writes snapshots under the plan's `reviews/` directory.
+The HTML review page includes nodes, dependencies and run history. The loopback review server saves comments into the page. Feedback import writes snapshots under `reviews/` in the plan's review directory.
 
 A `format` key in `.momotron/policy.json` names formatters that run on a worker's declared files before their digests are accepted. `graph publish` reports declared files that changed afterwards as `drift`.
 
 If publication finds a credential, the operator decides whether to rerun or use `--allow-secrets` to publish a private record. For a published EDN run, `graph sanitize demo --dest ../shareable-run --values-file ../values.txt` creates a separate copy for sharing. See [credential handling](docs/graph-runtime.md#credential-handling).
 
-After publish, commit the run directory under `.momotron/plans/<plan>/runs/` with the tracked files listed in the [run layout](docs/graph-runtime.md#layout). The rules written by `momotron init` exclude the live store, controller lease, partial export, locks and temporary files.
+Use the reported `run_dir` for `RUN_DIR`. New runs use `run/` under the plan state base, and historical `runs/` records retain their layout. Keep run data local. Git tracks plan sources and default revision snapshots, and `init` keeps new run history local. A clone receives the tracked files. Before removing a delivery worktree, [retain and verify the published record in the surviving checkout](docs/graph-runtime.md#retain-a-published-run-before-worktree-cleanup).
 
 ## Development
 

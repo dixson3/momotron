@@ -193,7 +193,16 @@ def test_publish_paths_from_copied_skill_and_acpx_logs(
     monkeypatch.setattr(paths, "skill_root", lambda: skill)
     monkeypatch.setattr(G, "GRAPH_DIR", skill / "graph")
     monkeypatch.setattr(execute_tests, "ENTRY", skill / "scripts/momotron.py")
-    pd = G.create_plan(project, "portable")
+    (project / ".momotron").mkdir()
+    (project / ".momotron/config.json").write_text(json.dumps({"plans_root": "docs/design/v2/plans"}))
+    project_alias = tmp_path / "portable-project-alias"
+    project_alias.symlink_to(project, target_is_directory=True)
+    workspace_alias = tmp_path / "portable-workspace-alias"
+    workspace_alias.symlink_to(workspace, target_is_directory=True)
+    created = G.create_plan(project_alias, "portable")
+    plan_alias = tmp_path / "portable-plan-alias"
+    plan_alias.symlink_to(created.path, target_is_directory=True)
+    pd = G.locate(project_alias, plan_alias)
     pd.plan_file.write_text(
         '(pim {:format :pim/document :version 1 :role :definition :id "portable"}'
         ' (namespace work {:app issue} (issue t1 {:title "Work"})))\n'
@@ -211,7 +220,7 @@ def test_publish_paths_from_copied_skill_and_acpx_logs(
             mode,
             "--wait",
             "--workspace",
-            workspace,
+            workspace_alias,
             env={"FAKE_GRAPH_ECHO_PATHS": "1", "MOMOTRON_PYTHON": str(python)},
         )
         assert code == 0 and result["result"] == "completed", result
@@ -224,7 +233,8 @@ def test_publish_paths_from_copied_skill_and_acpx_logs(
             )
             assert not (run.path / "sessions/controller.json").exists()
         worker_log = next(f for f in run.path.glob("attempts/*/worker.log") if f.is_file())
-        samples = [str(home), str(skill), str(workspace), str(python)]
+        samples = [str(home), str(skill), str(workspace), str(python), str(plan_alias), str(pd.state_base)]
+        samples.extend((str(project_alias / pd.state_base.relative_to(project)), str(workspace_alias)))
         if platform.system() == "Darwin":
             samples.append(unicodedata.normalize("NFD", str(project).upper()))
         samples.extend(
@@ -237,7 +247,16 @@ def test_publish_paths_from_copied_skill_and_acpx_logs(
         index = json.loads((run.path / R.INDEX_REL).read_text())
         assert any(e["tokens"].get("workspace") for e in index["redactions"] if e["kind"] == "path")
         assert any(e["tokens"].get("python") for e in index["redactions"] if e["kind"] == "path")
-        names = (project.name, home.name, skill.parent.name, workspace.name)
+        names = (
+            project.name,
+            home.name,
+            skill.parent.name,
+            workspace.name,
+            project_alias.name,
+            plan_alias.name,
+            workspace_alias.name,
+            pd.state_base.name,
+        )
         forbidden = set(names)
         for name in names:
             for form in ("NFC", "NFD"):
@@ -254,9 +273,8 @@ def test_publish_paths_from_copied_skill_and_acpx_logs(
             text = (run.path / rel).read_text(errors="ignore").casefold()
             assert not any(name.casefold() in text for name in forbidden), rel
 
-        copied = tmp_path / "copied plan" / pd.name
-        shutil.copytree(pd.path, copied, ignore=shutil.ignore_patterns("store"))
-        moved = copied / "runs" / run.run_id
+        moved = tmp_path / "copied portable record"
+        shutil.copytree(run.path, moved, ignore=shutil.ignore_patterns("store"))
         for verb, options in (
             ("verify", ()),
             ("inspect", ()),
@@ -428,7 +446,7 @@ def test_policy_source_is_portable_in_the_export(setup, workspace, tmp_path, mon
 def test_a_published_run_moves_verifies_traces_and_restores(
     setup, workspace, tmp_path, fake_acpx, backend, monkeypatch
 ):
-    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY), backend=backend)
+    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY), backend=backend, plans_root="docs/product/v2/plans")
     assert pl.run.backend == backend
     if backend == "ladybug":
         owner_id = G.owner_status(pl.pim, pl.run.store_dir)["store_uuid"]
@@ -441,7 +459,7 @@ def test_a_published_run_moves_verifies_traces_and_restores(
     assert shutil.which("pim") is None
     assert X.Controller(pl, workspace, LeakyWorker()).run_loop()["result"] == "completed"
     run_dir = pl.run.path
-    ws = ("--workspace", workspace)
+    ws = ("--workspace", workspace, "--refuse-drift")
 
     # interrupted publishes: after the terminal record, then after the export; no result.edn yet
     code, out = _cli(tmp_path, pl, fake_acpx, "publish", *ws, env={R.CRASH_ENV: "after-terminal"})
@@ -490,10 +508,21 @@ def test_a_published_run_moves_verifies_traces_and_restores(
             assert TOKEN not in f.read_text(errors="ignore"), f
     assert all(TOKEN not in json.dumps(r) for r in res["redactions"])
 
-    # move the finished plan directory to a fresh checkout (another absolute path, with spaces)
-    checkout = tmp_path / "fresh checkout" / "plans copy" / pl.run.plan.name
-    shutil.copytree(pl.run.plan.path, checkout, ignore=shutil.ignore_patterns("store"))
-    moved = checkout / "runs" / pl.run.run_id
+    project = pl.run.plan.project_root
+    for extra in ((), ("--run", pl.run.run_id)):
+        code, checked = _archive_cli(
+            tmp_path, pl, "verify", Path(pl.run.plan.name), "--project", project, *extra
+        )
+        assert code == 0 and checked["run_dir"] == str(run_dir), checked
+    code, checked = _archive_cli(tmp_path, pl, "verify", run_dir)
+    assert code == 0 and checked["problems"] == [], checked
+
+    # Copy only the run to an unrelated name. Its source and project settings are absent for offline verbs.
+    moved = tmp_path / "elsewhere" / "renamed archive"
+    shutil.copytree(run_dir, moved, ignore=shutil.ignore_patterns("store"))
+    pl.run.plan.path.rename(tmp_path / "retired plan")
+    for filename in ("config.json", "policy.json"):
+        (project / ".momotron" / filename).rename(tmp_path / filename)
     scope = str(tmp_path.resolve())
     before = _owners(scope)
     code, seen = _archive_cli(tmp_path, pl, "verify", moved)
@@ -561,8 +590,21 @@ def test_a_published_run_moves_verifies_traces_and_restores(
     doc["store"]["backend"] = backend
     (moved / R.RESULT_FILE).write_text(R.edn(doc) + "\n")
 
+    # An unsafe member reference is rejected before restore creates its destination.
+    doc["artifacts"].append({"dsn": "file:../outside.edn", "sha256": "0" * 64})
+    (moved / R.RESULT_FILE).write_text(R.edn(doc) + "\n")
+    never = tmp_path / "invalid restore"
+    code, bad = _archive_cli(tmp_path, pl, "restore", moved, "--dest", never)
+    assert code == 2 and bad["error"]["code"] == "archive-invalid", bad
+    assert not never.exists()
+    doc["artifacts"].pop()
+    (moved / R.RESULT_FILE).write_text(R.edn(doc) + "\n")
+
     # a missing (or altered) artifact in the copy fails verification, naming it
-    ev = moved.parents[1] / adr["e2"]["evidence"]["path"]
+    ref = adr["e2"]["evidence"]["path"]
+    prefix = f"run/{pl.run.run_id}/"
+    assert ref.startswith(prefix)
+    ev = moved / ref.removeprefix(prefix)
     ev.unlink()
     altered = next(p for p in (moved / "attempts").rglob("ack.json"))
     altered.write_text(altered.read_text() + " ")
@@ -573,6 +615,82 @@ def test_a_published_run_moves_verifies_traces_and_restores(
     assert probs[f"file:{rel_ev}"] == "missing"
     assert probs[f"file:{altered.relative_to(moved).as_posix()}"] == "digest-mismatch"
     assert rel_ev in bad["error"]["message"]
+
+
+@pytest.mark.parametrize("prefix", ["run", "runs"])
+def test_archive_evidence_uses_recorded_prefix_and_local_member(tmp_path, prefix):
+    run = tmp_path / "independently named"
+    run.mkdir()
+    evidence = run / "proof#one.json"
+    evidence.write_text("{}")
+    namespace = (prefix, "example-id")
+    digest = G.sha256_file(evidence)
+    ref = f"file:{prefix}/example-id/{evidence.name}#sha256={digest}"
+    assert R._archived_evidence(run, namespace, ref) == (
+        evidence,
+        f"{prefix}/example-id/{evidence.name}",
+        digest,
+    )
+    wrong = "runs" if prefix == "run" else "run"
+    for path in (
+        f"{wrong}/example-id/proof.json",
+        f"{prefix}/another-id/proof.json",
+        f"{prefix}/example-id/../proof.json",
+        f"/{prefix}/example-id/proof.json",
+    ):
+        with pytest.raises(MomoError) as exc:
+            R._archived_evidence(run, namespace, f"file:{path}#sha256={digest}")
+        assert exc.value.code == "archive-invalid"
+    outside = tmp_path / "fixture outside the record.json"
+    outside.write_text("{}")
+    (run / "linked.json").symlink_to(outside)
+    with pytest.raises(MomoError, match="unsafe archive reference"):
+        R._archived_evidence(run, namespace, f"file:{prefix}/example-id/linked.json#sha256={digest}")
+
+
+def test_published_worker_reply_replays_without_changing_the_record(setup, workspace, tmp_path, fake_acpx):
+    text = (
+        '(pim {:format :pim/document :version 1 :role :definition :id "archive-replay"}'
+        ' (namespace work {:app issue} (issue task {:title "Work"})))\n'
+    )
+    pl = setup(text=text, plans_root="docs/projects/deep/plans")
+    submitted = {}
+
+    def worker(packet):
+        reply = Worker()(packet)
+        outputs = reply["outputs"]
+        assert isinstance(outputs, dict)
+        outputs["summary"] = f"Finished in {workspace}; state at {pl.run.plan.state_base}"
+        submitted[packet["attempt"]] = reply
+        return reply
+
+    assert X.Controller(pl, workspace, worker).run_loop()["result"] == "completed"
+    code, published = _cli(tmp_path, pl, fake_acpx, "publish", "--workspace", workspace, "--refuse-drift")
+    assert code == 0, published
+    [(attempt, reply)] = submitted.items()
+    run = pl.run.path
+    index = _index_doc(pl)
+    proof = {entry["dsn"][5:]: entry["sha256"] for entry in index["files"]}
+    attempt_dir = run / "attempts" / attempt
+    assert "{{momotron:workspace}}" in (attempt_dir / "packet.json").read_text()
+    assert "{{momotron:state}}" in (attempt_dir / "result.json").read_text()
+    assert not (run / rewrites.STAGE).exists()
+    workspace.rename(tmp_path / "former workspace")
+    original_reply = tmp_path / "submit again.json"
+    original_reply.write_text(json.dumps(reply))
+    code, replay = _cli(
+        tmp_path, pl, fake_acpx, "worker-reply", "--attempt", attempt, "--result", original_reply
+    )
+    assert code == 0 and replay["replayed"], replay
+    code, replay = _cli(tmp_path, pl, fake_acpx, "worker-reply", "--attempt", attempt)
+    assert code == 0 and replay["replayed"], replay
+    original_reply.write_text(json.dumps({**reply, "outputs": {"summary": "Different result"}}))
+    code, refused = _cli(
+        tmp_path, pl, fake_acpx, "worker-reply", "--attempt", attempt, "--result", original_reply
+    )
+    assert code == 2 and refused["error"]["code"] == "pim-result-conflict", refused
+    assert all(G.sha256_file(run / path) == digest for path, digest in proof.items())
+    assert R.verify(run, offline_pim=pl.pim)["problems"] == []
 
 
 @BACKENDS
@@ -640,14 +758,11 @@ def _walk(run_dir: Path) -> set[str]:
 
 
 def _clone(pl, tmp_path, leave_out: set[str]) -> Path:
-    """The plan directory as a clone would hold it: no store and none of ``leave_out``."""
-    run_rel = pl.run.path.relative_to(pl.run.plan.path)
-    dest = tmp_path / "clone" / pl.run.plan.name
+    """Copy an archive to another directory, leaving out the live store and requested files."""
+    dest = tmp_path / "clone" / pl.run.plan.name / pl.run.path.relative_to(pl.run.plan.state_base)
 
     def ignore(d, names):
         base = Path(d)
-        if not base.is_relative_to(pl.run.path):
-            return []
         return [
             n
             for n in names
@@ -655,8 +770,8 @@ def _clone(pl, tmp_path, leave_out: set[str]) -> Path:
             or (base / n).relative_to(pl.run.path).as_posix() in leave_out
         ]
 
-    shutil.copytree(pl.run.plan.path, dest, ignore=ignore)
-    return dest / run_rel
+    shutil.copytree(pl.run.path, dest, ignore=ignore)
+    return dest
 
 
 @pytest.fixture
@@ -676,7 +791,7 @@ def git_project(monkeypatch):
 
 def _git_add(project: Path, *paths: Path) -> None:
     subprocess.run(
-        ["git", "-C", str(project), "add", "-f", "--", *map(str, paths)], check=True, capture_output=True
+        ["git", "-C", str(project), "add", "--", *map(str, paths)], check=True, capture_output=True
     )
 
 
@@ -776,11 +891,13 @@ def test_git_ignored_files_are_left_out_and_an_ignored_record_file_is_refused(
     assert X.Controller(pl, workspace, worker).run_loop()["result"] == "completed"
     run, project = pl.run.path, pl.run.plan.path.parents[2]
     # Projects without the managed block still use their root ignore rules.
-    git_project(project, "*.scratch\n!keep.scratch\n**/attempts/*/result.json\nbuild/\n")
+    git_project(project, "")
     (run / "evidence").mkdir()
     for name in ("a.scratch", "keep.scratch", "tracked.scratch"):
         (run / "evidence" / name).write_text(name)
     _git_add(project, run / "evidence" / "tracked.scratch")
+    ignore = project / ".gitignore"
+    ignore.write_text("*.scratch\n!keep.scratch\n**/attempts/*/result.json\nbuild/\n")
 
     with pytest.raises(MomoError) as ei:
         _publish(pl, workspace)
@@ -791,13 +908,17 @@ def test_git_ignored_files_are_left_out_and_an_ignored_record_file_is_refused(
     assert refused[results[0]]["pattern"] == "**/attempts/*/result.json"
     assert refused[results[0]]["source"].endswith(".gitignore") and refused[results[0]]["line"] == 3
     assert refused["artifacts/workspace/build/out.txt"]["pattern"] == "build/"  # a copy inherits the rule
-    assert "git add -f" in ei.value.message and "remove" not in ei.value.message.lower()
+    assert "Ignore the entire local run directory" in ei.value.message
+    assert ei.value.detail["remedies"] == [
+        "ignore the entire run directory",
+        "narrow the conflicting ignore rule",
+    ]
     for name in (R.INDEX_REL, R.GRAPH_FILE, R.RESULT_FILE):
         assert not (run / name).exists()
     assert pl._nodes(R.RESULT_LABEL) == []
 
-    # the remedy: track the refused files; a tracked file is not reported as ignored
-    _git_add(project, *(run / k for k in refused))
+    # Scope project rules to their actual targets; the previously tracked file stays tracked.
+    ignore.write_text("*.scratch\n!keep.scratch\n/tests/**/attempts/*/result.json\n/build/\n")
     out = _publish(pl, workspace)
     idx = _index_doc(pl)
     assert idx["exclusion"] == {"rules": ["cache", "unpinned-input", "git-ignored"], "git": "consulted"}
@@ -810,11 +931,9 @@ def test_git_ignored_files_are_left_out_and_an_ignored_record_file_is_refused(
     assert R.verify(moved, offline_pim=pl.pim)["problems"] == []
 
 
-def test_ignored_snapshot_artifacts_can_be_force_added_or_reincluded_after_the_block(
-    setup, workspace, git_project
-):
-    pl = setup(pol=policy(DOCS_MAY))
-    run, project = pl.run.path, pl.run.plan.path.parents[2]
+def test_custom_state_publication_preserves_locally_ignored_snapshot_artifacts(setup, workspace, git_project):
+    pl = setup(pol=policy(DOCS_MAY), plans_root="docs/design/v2/plans")
+    run, project = pl.run.path, pl.run.plan.project_root
     git_project(project, "dist/\n")
     C.init_project(project)
 
@@ -830,24 +949,16 @@ def test_ignored_snapshot_artifacts_can_be_force_added_or_reincluded_after_the_b
         return reply
 
     assert X.Controller(pl, workspace, worker).run_loop()["result"] == "completed"
-    with pytest.raises(MomoError) as ei:
-        _publish(pl, workspace)
-    assert ei.value.code == "evidence-ignored"
+    outcome = _publish(pl, workspace)
+    assert outcome["outcome"] == "completed" and outcome["exclusion"]["git"] == "run-ignored"
     snapshot = "artifacts/workspace"
-    nested = f"{snapshot}/dist/app.js"
-    lock = f"{snapshot}/.declared.lock"
-    refused = {f["path"]: f for f in ei.value.detail["files"]}
-    assert set(refused) == {nested, lock}
-    assert refused[nested]["source"].endswith(f"/{snapshot}/.gitignore")
-    assert refused[lock]["pattern"] == "plans/**/.*.lock"
-    _git_add(project, run / nested)
-    gi = project / ".momotron/.gitignore"
-    exception = f"!plans/*/runs/*/{lock}\n"
-    gi.write_text(gi.read_text().replace("/cache/\n", "old-cache/\n") + exception)
-    assert C.init_project(project)["updated"] == [".momotron/.gitignore"]
-    assert gi.read_text().endswith(f"{C.GITIGNORE_END}\n{exception}")
-    assert _publish(pl, workspace)["outcome"] == "completed"
-    assert {nested, lock, f"{snapshot}/.gitignore"} <= _listed(pl)
+    assert {f"{snapshot}/{path}" for path in ("dist/app.js", ".declared.lock", ".gitignore")} <= _listed(pl)
+    subprocess.run(["git", "-C", str(project), "add", "-A"], check=True)
+    tracked = subprocess.run(
+        ["git", "-C", str(project), "ls-files"], check=True, capture_output=True, text=True
+    ).stdout
+    assert "docs/design/v2/plans/exec/plan.edn\n" in tracked
+    assert ".momotron/state/" not in tracked
     assert R.verify(run, offline_pim=pl.pim)["problems"] == []
 
 
@@ -867,7 +978,10 @@ def test_a_project_that_ignores_its_runs_publishes_without_the_git_rule(
 ):
     pl = setup(pol=policy(DOCS_MAY))
     assert X.Controller(pl, workspace, Worker()).run_loop()["result"] == "completed"
-    git_project(pl.run.plan.path.parents[2], ".momotron/plans/*/runs/\n")
+    project = pl.run.plan.project_root
+    git_project(project, "")
+    _git_add(project, pl.run.path / "run.json")
+    (project / ".gitignore").write_text(".momotron/plans/*/run/\n")
     out = _publish(pl, workspace)
     idx = _index_doc(pl)
     assert out["outcome"] == "completed"
@@ -992,7 +1106,7 @@ def test_sanitize_published_edn_archive_and_verify_the_source_relation(
 ):
     from momotron_lib import graph_secrets as secrets
 
-    pl = setup(backend="edn")
+    pl = setup(backend="edn", plans_root="docs/product/v2/plans")
     literal = 'example "quoted" \\ café'
     token = "ghp_" + "q" * 36
     boundary = " PRIVATE KEY-----"
@@ -1012,6 +1126,9 @@ def test_sanitize_published_edn_archive_and_verify_the_source_relation(
     (evidence / "literal.txt").write_text(f"{literal}\n{raw}\n{json.dumps(raw)}\npassword = example-only")
     (evidence / "token.txt").write_text(token)
     assert _publish(pl, workspace, allow_secrets=True)["outcome"] == "completed"
+    detached = tmp_path / "archive source in another location"
+    shutil.copytree(source, detached, ignore=shutil.ignore_patterns("store"))
+    source = detached
     before = {p.relative_to(source): G.sha256_file(p) for p in source.rglob("*") if p.is_file()}
     assert token in (source / R.GRAPH_FILE).read_text()
     assert "café" in (source / R.GRAPH_FILE).read_text()

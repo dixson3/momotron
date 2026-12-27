@@ -103,7 +103,10 @@ def test_create_and_reopen_a_plan_in_a_path_containing_spaces(pim_binding, site,
     rid, uuid = out["run_id"], out["store"]["store_uuid"]
     run_dir = pd.runs_dir / rid
     assert (run_dir / "store").is_dir() and (run_dir / "run.json").is_file()
-    assert out["store"]["dsn"] == G.BACKENDS[backend].dsn(rid) and out["store"]["backend"] == backend
+    assert (
+        out["store"]["dsn"] == f"{backend}:run/{rid}/store" + ("/store.edn" if backend == "edn" else "")
+        and out["store"]["backend"] == backend
+    )
     assert [r["alias"] for r in out["ready"]] == ["delivery", "design"]
 
     # inputs pinned with digests: the plan bytes, its pim digest, the tools that ran it
@@ -138,7 +141,9 @@ def test_create_and_reopen_a_plan_in_a_path_containing_spaces(pim_binding, site,
     code, rr = cli(tmp_path, site, "graph", "rerun", "demo", "--project", project)
     assert code == 0, rr
     assert rr["run_id"] != rid and rr["store"]["store_uuid"] != uuid
-    assert rr["store"]["dsn"] == G.BACKENDS[backend].dsn(rr["run_id"])
+    assert rr["store"]["dsn"] == f"{backend}:run/{rr['run_id']}/store" + (
+        "/store.edn" if backend == "edn" else ""
+    )
     assert rr["rerun_of"] == {"run_id": rid, "plan_digest": m["plan"]["digest"], "store_uuid": uuid}
     assert rr["pinned_plan"]["digest"] == m["plan"]["digest"]
     # resume now defaults to the latest run; the first run's store is untouched
@@ -175,16 +180,24 @@ def test_relative_file_dsns_resolve_against_the_plan_directory(pim_binding, proj
     monkeypatch.chdir(elsewhere)
     assert pd.resolve("file:runs/x/inputs/plan.edn") == pd.path / "runs/x/inputs/plan.edn"
     assert pd.resolve("ladybug:runs/x/store") == pd.path / "runs/x/store"
-    assert pd.resolve("file:/abs/file.edn") == Path("/abs/file.edn")
+    assert G.resolve_dsn(pd.state_base, "file:/abs/file.edn") == Path("/abs/file.edn")
+    for dsn in ("file:/abs/file.edn", "file:../escape.edn", f"file:{pd.state_base}/inside.edn"):
+        with pytest.raises(MomoError) as exc:
+            pd.resolve(dsn)
+        assert exc.value.code == "state-path-invalid"
+    for path in (pd.state_base / "../escape.edn", pd.state_base.parent / "other/plan.edn"):
+        with pytest.raises(MomoError) as exc:
+            pd.reference(path)
+        assert exc.value.code == "state-path-invalid"
     with pytest.raises(MomoError) as ei:
         pd.resolve("https://example.invalid/plan.edn")
     assert ei.value.code == "dsn-unsupported"
     out = G.start(pd, pim_binding)  # cwd is unrelated: the store and plan DSNs are plan-relative
     meta = json.loads((pd.runs_dir / out["run_id"] / "run.json").read_text())
-    assert meta["store"]["dsn"] == f"edn:runs/{out['run_id']}/store/store.edn"  # the default backend
+    assert meta["store"]["dsn"] == f"edn:run/{out['run_id']}/store/store.edn"  # the default backend
     assert pd.resolve(meta["store"]["dsn"]) == pd.runs_dir / out["run_id"] / "store" / "store.edn"
     assert pd.run(out["run_id"]).store_dir == pd.runs_dir / out["run_id"] / "store"
-    assert meta["plan"]["inputs"] == f"file:runs/{out['run_id']}/inputs/plan.edn"
+    assert meta["plan"]["inputs"] == f"file:run/{out['run_id']}/inputs/plan.edn"
     assert pd.resolve(meta["plan"]["inputs"]).is_file()
     assert not list(elsewhere.iterdir())  # nothing was written relative to the cwd
 
@@ -423,6 +436,238 @@ def test_discovery_finds_plans_under_the_project_plans_root(pim_binding, project
     assert code == 2 and out["error"]["code"] == "plan-exists"
 
 
+def test_configured_discovery_and_explicit_plan_paths(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    real_collection = project / "docs/writing/plans"
+    real_collection.mkdir(parents=True)
+    (project / "collection").symlink_to(real_collection, target_is_directory=True)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    cfg = C.resolve(project, ["plans_root=collection"])
+    assert cfg.plans_root == real_collection
+    last = G.create_plan(cfg, "zeta")
+    first = G.create_plan(cfg, "alpha")
+    assert first.project_root == project
+    assert first.path == first.given_path == real_collection / "alpha"
+    neighbor = real_collection / "markdown"
+    neighbor.mkdir()
+    (neighbor / "plan.md").touch()
+    nested = neighbor / "nested"
+    nested.mkdir()
+    (nested / G.PLAN_FILE).touch()
+    external = tmp_path / "external"
+    external.mkdir()
+    (external / G.PLAN_FILE).touch()
+    escape = real_collection / "escape"
+    escape.symlink_to(external, target_is_directory=True)
+    redirected_file = real_collection / "redirected-file"
+    redirected_file.mkdir()
+    (redirected_file / G.PLAN_FILE).symlink_to(external / G.PLAN_FILE)
+
+    assert [p["path"] for p in G.discover(cfg)] == [str(first.path), str(last.path)]
+    assert G.locate(cfg, "alpha").path == first.path
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(MomoError, match="no plan.edn"):
+        G.locate(cfg, "external")
+    for name in ("escape", "redirected-file", "nested", "markdown"):
+        with pytest.raises(MomoError, match="no plan.edn"):
+            G.locate(cfg, name)
+    assert G.locate(cfg, "./external").path == external
+    assert G.locate(cfg, external).project_root == project
+
+    switched = C.resolve(project, ["plans_root=docs/different"])
+    given = project / "collection/alpha"
+    pd = G.locate(switched, "project/collection/alpha")
+    assert pd.path == first.path
+    assert pd.given_path == given and pd.project_root == project
+    assert pd.state_base == first.state_base
+    with pytest.raises(MomoError, match="no plan.edn"):
+        G.locate(switched, "alpha")
+
+
+def test_ordinary_verbs_keep_the_selected_source(site, project, tmp_path, monkeypatch, run_cli):
+    monkeypatch.setenv("MOMOTRON_PIM_SITE", str(site))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.chdir(tmp_path)
+    project_args = ("--project", project, "--set", "plans_root=docs/product/plans")
+
+    def ok(*args):
+        code, out = run_cli(*args, *project_args)
+        assert code == 0, out
+        return out
+
+    source = ok("new", "service")["path"]
+    code, out = run_cli("run", "service", "--workspace", tmp_path / "another-checkout", *project_args)
+    assert code == 2 and out["error"]["code"] == "no-run"
+    validated = ok("validate", "service")
+    rendered = ok("render", "service")
+    assert rendered["digest"] == validated["digest"]
+    assert ok("feedback", "import", "service")["html_sha256"] == rendered["sha256"]
+    started = ok("graph", "start", "service")
+    assert ok("resume", source)["run_id"] == started["run_id"]
+    assert ok("status", "service")["path"] == source
+    assert not (project / ".momotron/plans").exists()
+
+
+def test_custom_collections_isolate_run_revision_and_review_state(
+    site, project, tmp_path, monkeypatch, run_cli
+):
+    monkeypatch.setenv("MOMOTRON_PIM_SITE", str(site))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+
+    def ok(root, *argv):
+        code, out = run_cli(*argv, "--project", project, "--set", f"plans_root={root}")
+        assert code == 0, out
+        return out
+
+    first, second = "docs/plans", "docs/product/v2/plans"
+    records = []
+    for root in (first, second):
+        source = Path(ok(root, "new", "twin")["path"])
+        (source / "runs").mkdir()
+        sentinel = source / "runs/untouched"
+        sentinel.write_bytes(b"authored content")
+        revision = Path(ok(root, "validate", "twin")["revision"])
+        assert revision == Path(ok(root, "validate", "twin")["revision"])
+        run = ok(root, "graph", "start", "twin")
+        review = ok(root, "render", "twin")
+        feedback = ok(root, "feedback", "import", "twin")
+        cfg = C.resolve(project, [f"plans_root={root}"])
+        plan = G.locate(cfg, "twin")
+        assert plan.state_base.parent == project / ".momotron/state"
+        assert len(plan.state_base.name) == 64
+        assert revision.parent == plan.state_base / "run/.plan/revisions"
+        assert Path(run["run_dir"]).parent == plan.state_base / "run"
+        assert (plan.review_dir / feedback["snapshot"]).is_file()
+        assert review["html"] == str(plan.review_dir / "plan.html")
+        assert {path.name for path in source.iterdir()} == {"plan.edn", "runs"}
+        assert sentinel.read_bytes() == b"authored content"
+        records.append((plan, revision, run, review))
+
+    (
+        (first_plan, first_revision, first_run, first_review),
+        (second_plan, second_revision, second_run, second_review),
+    ) = records
+    first_store = first_run["store"]["store_uuid"]
+    assert first_revision.name == second_revision.name and first_revision != second_revision
+    assert first_store != second_run["store"]["store_uuid"]
+    assert first_review["html"] != second_review["html"]
+    alias = project / "alias"
+    alias.symlink_to(first_plan.path, target_is_directory=True)
+    reopened = ok(second, "graph", "resume", alias)
+    assert reopened["store"]["store_uuid"] == first_store
+    assert ok(second, "graph", "show", alias)["latest"] == first_run["run_id"]
+    rerun = ok(second, "graph", "rerun", alias, "--revision", "source")
+    assert rerun["rerun_of"]["store_uuid"] == first_store
+    assert ok(second, "graph", "show", alias)["latest"] == rerun["run_id"]
+    assert ok(second, "graph", "show", "twin")["latest"] == second_run["run_id"]
+    explicit_output = tmp_path / "review.html"
+    assert ok(second, "render", alias, "--out", explicit_output)["html"] == str(explicit_output)
+
+    external = tmp_path / "external/twin"
+    external.mkdir(parents=True)
+    shutil.copyfile(first_plan.plan_file, external / G.PLAN_FILE)
+    external_run = ok(second, "graph", "start", external)
+    run_path = Path(external_run["run_dir"])
+    external_state = run_path.parents[1]
+    assert external_state.parent == project / ".momotron/state"
+    assert external_state not in {first_plan.state_base, second_plan.state_base}
+    assert str(external) not in (run_path / G.RUN_FILE).read_text()
+    assert str(external) not in (run_path / "inputs/manifest.json").read_text()
+    assert list(external.iterdir()) == [external / G.PLAN_FILE]
+
+
+@pytest.mark.parametrize("backend", ["edn", "ladybug"])
+def test_historical_run_reopens_and_reserves_its_id(
+    site, pim_binding, project, tmp_path, monkeypatch, run_cli, backend
+):
+    from momotron_lib import graph_planning as P
+    from momotron_lib import graph_record as R
+
+    monkeypatch.setenv("MOMOTRON_PIM_SITE", str(site))
+    plan = G.create_plan(project, "history")
+    allocate = plan._allocate_run_dir
+
+    def allocate_legacy():
+        fresh = allocate()
+        legacy_root = plan.legacy_runs_dir
+        assert legacy_root is not None
+        legacy = legacy_root / fresh.name
+        legacy.parent.mkdir()
+        fresh.rename(legacy)
+        return legacy
+
+    with monkeypatch.context() as patch:
+        patch.setattr(plan, "_allocate_run_dir", allocate_legacy)
+        original = G.start(plan, pim_binding, backend=backend)
+    reopen_project = project
+    if backend == "edn":
+        reopen_project = tmp_path / "copy"
+        shutil.copytree(plan.path, reopen_project / ".momotron/plans/history")
+    # Reopen Ladybug in place. Its owner pins the physical identity and location.
+    reopened = G.locate(reopen_project, "history")
+    rid = original["run_id"]
+    historical = reopened.run(rid)
+    assert historical.path == reopened.legacy_runs_dir / rid and historical.historical
+    suffix = "/store.edn" if backend == "edn" else ""
+    assert historical.meta["store"]["dsn"] == f"{backend}:runs/{rid}/store{suffix}"
+    assert historical.meta["plan"]["inputs"] == f"file:runs/{rid}/inputs/plan.edn"
+    before = (historical.path / G.RUN_FILE).read_bytes()
+    code, shown = run_cli("status", "history", "--project", reopen_project)
+    assert code == 0 and shown["latest"] == rid, shown
+    code, resumed = run_cli("graph", "resume", "history", "--project", reopen_project, "--run", rid)
+    assert code == 0 and resumed["run_dir"] == str(historical.path)
+    reopened.runs_dir.mkdir(exist_ok=True)
+    (reopened.runs_dir / (rid[:-2] + "02")).mkdir()
+    rerun = G.rerun(reopened, pim_binding, source_run=rid, revision="source", backend=backend)
+    assert rerun["run_id"].endswith("-03")
+    assert rerun["store"]["dsn"] == f"{backend}:run/{rerun['run_id']}/store{suffix}"
+    assert rerun["rerun_of"]["store_uuid"] == resumed["store"]["store_uuid"]
+    assert Path(rerun["run_dir"]).parent == reopened.runs_dir
+    assert (historical.path / G.RUN_FILE).read_bytes() == before
+    assert G.show(reopened)["latest"] == rerun["run_id"]
+    with G.open_run_store(pim_binding, historical) as store:
+        pl = P.Planner(historical, pim_binding, store)
+        R.Recorder(pl, None).publish(terminal="exception", reason="Historical archive fixture")
+    code, archive = run_cli("graph", "inspect", "history", "--project", reopen_project, "--run", rid)
+    assert code == 0 and archive["run_dir"] == str(historical.path) and archive["problems"] == []
+    detached = tmp_path / "standalone archive"
+    shutil.copytree(historical.path, detached, ignore=shutil.ignore_patterns("store"))
+    code, archived = run_cli("graph", "verify", detached, "--project", reopen_project)
+    assert code == 0 and archived["problems"] == []
+    assert (historical.path / G.RUN_FILE).read_bytes() == before
+    (reopened.runs_dir / rid).mkdir()
+    for check in (reopened.runs, lambda: reopened.run(rid)):
+        with pytest.raises(MomoError) as exc:
+            check()
+        assert exc.value.code == "run-ambiguous"
+
+
+@pytest.mark.parametrize("run_id", ["", ".", "..", "../escape", "absolute/path", "\\\\escape", "a:b", "a\n"])
+def test_run_selection_rejects_unsafe_id(project, run_id):
+    pd = G.create_plan(project, "unsafe")
+    with pytest.raises(MomoError) as exc:
+        pd.run(run_id)
+    assert exc.value.code == "run-id-invalid"
+
+
+def test_run_storage_rejects_redirects(project, tmp_path):
+    cfg = C.resolve(project, ["plans_root=docs/plans"])
+    custom = G.create_plan(cfg, "safe")
+    default = G.create_plan(project, "safe")
+    target = tmp_path / "redirected"
+    target.mkdir()
+    (project / ".momotron/state").symlink_to(target, target_is_directory=True)
+    with pytest.raises(MomoError) as exc:
+        custom.runs()
+    assert exc.value.code == "state-path-invalid"
+    default.runs_dir.mkdir()
+    (default.runs_dir / "redirect").symlink_to(target, target_is_directory=True)
+    with pytest.raises(MomoError) as exc:
+        default.run("redirect")
+    assert exc.value.code == "state-path-invalid"
+    assert list(target.iterdir()) == []
+
+
 def test_discovery_orders_allocated_ids_and_keeps_noncanonical_runs(project, run_cli):
     pd = G.create_plan(project, "discovery")
     for rid in ("000-backup", "legacy"):
@@ -484,15 +729,19 @@ def test_observe_expected_run_without_ready_run(site, project, tmp_path, monkeyp
     }
 
 
-def test_guidance_snapshot_records_source_identity_revision_and_rationale(pim_binding, project, tmp_path):
+def test_guidance_snapshot_records_source_identity_revision_and_rationale(
+    pim_binding, project, tmp_path, monkeypatch
+):
     git = ["git", "-C", str(project), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
     subprocess.run(["git", "init", "-q", str(project)], check=True)
     (project / "AGENTS.md").write_text("Always record ADRs.\n")
     subprocess.run([*git, "add", "AGENTS.md"], check=True)
     subprocess.run([*git, "commit", "-qm", "guidance"], check=True)
     head = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    pd = G.create_plan(project, "guided")
-    out = G.start(pd, pim_binding, guidance=[(project / "AGENTS.md", "project rules for ADR hooks")])
+    pd = G.create_plan(C.resolve(project, ["plans_root=docs/product/v2/plans"]), "guided")
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "AGENTS.md").write_text("Different local guidance.\n")
+    out = G.start(pd, pim_binding, guidance=[(Path("AGENTS.md"), "project rules for ADR hooks")])
     g = _manifest(pd.runs_dir / out["run_id"])["guidance"]
     assert g == [
         {
@@ -505,6 +754,32 @@ def test_guidance_snapshot_records_source_identity_revision_and_rationale(pim_bi
         }
     ]
     assert (pd.runs_dir / out["run_id"] / "inputs" / g[0]["file"]).read_text() == "Always record ADRs.\n"
+
+
+def test_deep_plan_pins_the_selected_project_process(pim_binding, project, tmp_path, monkeypatch):
+    process = project / ".momotron/processes/research"
+    process.parent.mkdir(parents=True)
+    shutil.copytree(RESEARCH, process)
+    definition = process / "process.edn"
+    definition.write_text("; selected project override\n" + definition.read_text())
+    monkeypatch.chdir(tmp_path)
+    cfg = C.resolve(project, ["plans_root=docs/product/v2/plans"])
+    pd = G.create_plan(cfg, "pinned", template=PLAN_EDN)
+    run = pd.run(G.start(pd, pim_binding)["run_id"])
+    manifest = _manifest(run.path)
+    pinned = manifest["processes"]["research"]
+    assert pinned["source"] == "{{momotron:project}}/.momotron/processes/research"
+    assert pinned["files"]["process.edn"] == G.sha256_file(definition)
+    assert (run.inputs_dir / pinned["dir"] / "process.edn").read_bytes() == definition.read_bytes()
+    assert pd.cache_dir == project / ".momotron/cache"
+    other = G.create_plan(C.resolve(tmp_path, ["plans_root=manual/plans"]), "pinned")
+    assert other.cache_dir == tmp_path / ".momotron/cache" and other.cache_dir != pd.cache_dir
+    assert run.meta["inputs_manifest_sha256"] == G.sha256_file(run.inputs_dir / "manifest.json")
+    with G.open_run_store(pim_binding, run) as store:
+        assert store.store_identity()["store_id"] == run.meta["store"]["store_uuid"]
+        assert pinned["mount_sha256"] in next(
+            item["digests"] for item in store.graph_mounts()["mounts"] if item["name"] == "research"
+        )
 
 
 def test_manifest_records_user_and_skill_processes_without_absolute_paths(
@@ -634,15 +909,15 @@ def test_an_edn_run_keeps_its_store_in_one_file_and_starts_no_owner(pim_binding,
     code, out = cli(tmp_path, site, "graph", "start", "filed", "--project", project)
     assert code == 0, out
     rid, uuid = out["run_id"], out["store"]["store_uuid"]
-    assert out["store"]["dsn"] == f"edn:runs/{rid}/store/store.edn" and out["store"]["backend"] == "edn"
+    assert out["store"]["dsn"] == f"edn:run/{rid}/store/store.edn" and out["store"]["backend"] == "edn"
     store = Path(out["store"]["path"])
-    assert store == (project / ".momotron/plans/filed/runs" / rid / "store").resolve()
+    assert store == (project / ".momotron/plans/filed/run" / rid / "store").resolve()
     assert sorted(p.name for p in store.iterdir()) == ["store.edn", "store.edn.lock"]
     header = (store / "store.edn").read_text().splitlines()[0]
     assert ":format :pim/store " in header and f':id "{uuid}"' in header
     assert _owners(scope) == []  # nothing serves an EDN store
     meta = json.loads((store.parent / "run.json").read_text())
-    assert meta["store"] == {"dsn": f"edn:runs/{rid}/store/store.edn", "store_uuid": uuid}
+    assert meta["store"] == {"dsn": f"edn:run/{rid}/store/store.edn", "store_uuid": uuid}
 
     # every other verb takes the backend from run.json, whatever the config now says
     _project_config(project, store="ladybug")
@@ -655,7 +930,7 @@ def test_an_edn_run_keeps_its_store_in_one_file_and_starts_no_owner(pim_binding,
     # ... while start and rerun take it from config: the rerun is a Ladybug run beside the EDN one
     code, rr = cli(tmp_path, site, "graph", "rerun", "filed", "--project", project)
     assert code == 0, rr
-    assert rr["store"]["dsn"] == f"ladybug:runs/{rr['run_id']}/store" and rr["store"]["backend"] == "ladybug"
+    assert rr["store"]["dsn"] == f"ladybug:run/{rr['run_id']}/store" and rr["store"]["backend"] == "ladybug"
     assert rr["rerun_of"]["store_uuid"] == uuid
     assert Path(rr["store"]["path"], "native").is_dir()
 

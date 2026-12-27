@@ -34,7 +34,7 @@ $MOMO plan start <plan> --actor <operator>
 $MOMO graph plan-next <plan>
 ```
 
-Plans live at `.momotron/plans/<plan>/plan.edn`. Work on one assigned packet at a time. Keep reviewer and red-team packets independent. Classify review findings as BLOCKING, NONBLOCKING or DEFERRED. Tie a blocking finding to reproducible evidence and a minimum fix. Submit each result with `graph plan-submit <plan> --attempt <id> --result <file>`. For a revision request, edit `plan.edn` as directed, then use `graph plan-revise <plan> --dispositions <file>` with a disposition for each finding.
+Plans live under the selected project’s `plans_root`, which defaults to `.momotron/plans`. Configure a project-relative collection such as `docs/plans` and run `init` to prepare it and refresh the Git rules. Use `config show` for the resolved path. Bare names use the current collection. After a root change, pass the original plan directory with the original `--project` to reopen its state. Work on one assigned packet at a time. Keep reviewer and red-team packets independent. Classify review findings as BLOCKING, NONBLOCKING or DEFERRED. Tie a blocking finding to reproducible evidence and a minimum fix. Submit each result with `graph plan-submit <plan> --attempt <id> --result <file>`. For a revision request, edit `plan.edn` as directed, then use `graph plan-revise <plan> --dispositions <file>` with a disposition for each finding.
 
 Pass operator decisions through `graph answer <plan> --request <id> --generation <number> --choice <choice> --actor <operator>`. Use the request's exact choice and generation. Gate rejection blocks dependent work. Relay `blocked-human` results to the operator.
 
@@ -68,6 +68,8 @@ Use the foreground attempt and copy only the selection-bound context digests int
 
 Return to the original directories for `graph resume` and `controller-step`. Preserve any human edit outside the bundle before recovering a pending result. Keep the private cache, review artifacts, attempt data and hidden intent intact. For a conflict, show the operator the restore list. Reconciliation keeps later edits and revokes the interrupted installation. Start a new comparison after restoration. A lost acknowledgement for an accepted result permits replay only. Surface missing evidence and drift before `graph publish --refuse-drift`. To disable future updates, omit this process from the next plan and retain the pins for existing runs.
 
+If `plan_name_template` is configured, take the `plan`, `path`, and `plan_file` from the creation or `plan start` response. Use the returned identifier for subsequent commands. After a collection change, use the absolute `path` with the original `--project`. Use the reported `run_dir` for the separate local run record. The [generated plan example](examples/README.md) shows the configuration and commands.
+
 ## Execute and resume
 
 ```bash
@@ -84,7 +86,7 @@ Completion hooks come from `.momotron/policy.json` and the plan's `:hooks` selec
 
 After completion, `graph publish <plan> --workspace <checkout>` records the run. The PIM binding handles export and restore without a `pim` executable on PATH. `graph inspect <run-dir>` traces the record offline. Publishing an unfinished run with `--terminal exception` requires an operator decision. Publish reports declared files that changed in the workspace since acceptance as `drift`. Relay a non-empty list to the operator. The operator can use `--refuse-drift` to make publication fail if the list is non-empty.
 
-Stage and commit the published record from `.momotron/plans/<plan>/runs/<run-id>/`. The rules written by `momotron init` exclude the live store, controller lease, partial export, locks and temporary files. A `secret-in-record` refusal requires an operator decision to use `--allow-secrets` or start again with `graph rerun`. Keep a published archive with credential findings private. For a published EDN run, use `graph sanitize <plan> --dest DIR --values-file FILE` to prepare a separate copy for sharing. Verify the copy with `graph verify DIR --against SOURCE`.
+Use the reported `run_dir` from `graph start` or `graph resume` for `graph verify`. New runs use `run/` under the source’s state base. Historical runs under `runs/` retain their references. `init` ignores whole run directories and preserves existing tracked history. Keep new run files local. A verified published record can be copied to a new directory and checked by explicit path. Before removing a delivery worktree, retain and verify the copy in the surviving checkout. A `secret-in-record` refusal requires an operator decision to use `--allow-secrets` or start again with `graph rerun`. Keep a published archive with credential findings private. For a published EDN run, use `graph sanitize <plan> --dest DIR --values-file FILE` to prepare a separate copy for sharing. Verify the copy with `graph verify DIR --against SOURCE`.
 
 ## Render and review
 

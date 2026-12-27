@@ -102,6 +102,8 @@ def test_killed_waiter(setup, workspace, tmp_path, fake_acpx):
             str(ENTRY),
             "run",
             str(pl.run.plan.path),
+            "--project",
+            str(pl.run.plan.project_root),
             "--controller",
             "native",
             "--workspace",

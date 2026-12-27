@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -19,12 +20,12 @@ def engine_for(cfg: cfgmod.Config) -> dict:
 
 
 def discover(cfg: cfgmod.Config) -> dict:
-    root = str(G.plans_root(cfg.project_root))
+    root = str(cfg.plans_root)
     return {
         "default": engine_for(cfg),
         "plans_root": root,
         "graph_root": root,
-        "plans": [{**plan, "engine": "graph"} for plan in G.discover(cfg.project_root)],
+        "plans": [{**plan, "engine": "graph"} for plan in G.discover(cfg)],
     }
 
 
@@ -64,19 +65,25 @@ def _planner_view(pim: Any, run: G.Run, fn) -> Any:
         return fn(P.Planner(run, pim, store))
 
 
-def graph_new(cfg: cfgmod.Config, name: str, title: str | None, objective: str | None) -> dict:
-    pd = G.create_plan(cfg.project_root, name)
-    if title or objective:  # carried as a comment for the foreground's first draft
-        text = pd.plan_file.read_text(encoding="utf-8")
-        head = "".join(f"; {k}: {v}\n" for k, v in (("title", title), ("objective", objective)) if v)
-        pd.plan_file.write_text(head + text, encoding="utf-8")
+def _plan_source(pd: G.PlanDir) -> dict[str, str]:
+    return {"plan": pd.name, "path": str(pd.path), "plan_file": str(pd.plan_file)}
+
+
+def graph_new(
+    cfg: cfgmod.Config,
+    name: str,
+    title: str | None = None,
+    objective: str | None = None,
+    *,
+    template: Path | None = None,
+) -> dict:
+    pd = G.create_plan(cfg, name, template, title=title, objective=objective)
+    start = shlex.join(["momotron", "plan", "start", str(pd.path), "--project", str(pd.project_root)])
     return {
         "result": "ok",
         "engine": "graph",
-        "plan": pd.name,
-        "path": str(pd.path),
-        "plan_file": str(pd.plan_file),
-        "next": f"edit {pd.plan_file}, then `momotron plan start {pd.name} --actor <you>`",
+        **_plan_source(pd),
+        "next": f"edit {pd.plan_file}, then `{start} --actor <you>`",
     }
 
 
@@ -85,37 +92,46 @@ def graph_plan_start(cfg: cfgmod.Config, name: str, title: str | None, objective
     run (validated revision, store, pinned inputs) if needed, then hand out the next planning
     packet (``plan-next``)."""
     try:
-        pd = G.locate(cfg.project_root, name)
+        pd = G.locate(cfg, name)
     except MomoError as e:
-        if e.code != "plan-not-found":
+        if e.code != "plan-not-found" or not G.is_plan_identifier(name):
             raise
-        pd = G.PlanDir(Path(graph_new(cfg, name, title, objective)["path"]))
+        pd = G.create_plan(cfg, name, title=title, objective=objective)
     pim = _pim(cfg)
     started = None
     if pd.latest_run_id() is None:
         started = G.start(pd, pim, cfg=cfg)["run_id"]
     run = pd.run()
     out = _planner_view(pim, run, lambda pl: pl.next())
-    out = {**out, "engine": "graph", "plan": pd.name, "run_id": run.run_id, "started": started}
+    out = {**out, "engine": "graph", **_plan_source(pd), "run_id": run.run_id, "started": started}
+    if out["result"] == "work-ready":
+        submit = shlex.join(
+            [
+                "momotron",
+                "graph",
+                "plan-submit",
+                str(pd.path),
+                "--project",
+                str(pd.project_root),
+                "--run",
+                run.run_id,
+                "--attempt",
+                out["attempt"],
+            ]
+        )
+        out["next"] = f"write the packet result, then `{submit}`"
     return with_gitignore_warning(cfg, out, run.path)
 
 
 def with_gitignore_warning(cfg: cfgmod.Config, out: dict, run_dir: str | Path | None = None) -> dict:
-    """Add warnings to the result of a verb that created a run: the project is in a Git work tree
-    and lacks the current ignore rules, or a project rule excludes the run directory itself.
-    Nothing is changed: ``momotron init`` writes the rules, the project owns its own."""
-    root = Path(cfg.project_root)
-    found = [cfgmod.gitignore_warning(root)]
-    if run_dir is not None:
-        found.append(cfgmod.run_ignored_warning(root, run_dir))
-    warnings = [*(out.get("warnings") or []), *(w for w in found if w)]
-    return {**out, "warnings": warnings} if warnings else out
+    """Report stale ignore rules or exposed local run state."""
+    warning = cfgmod.gitignore_warning(cfg, run_dir)
+    return {**out, "warnings": [*(out.get("warnings") or []), warning]} if warning else out
 
 
-def graph_status(cfg: cfgmod.Config, plan_dir: Path) -> dict:
+def graph_status(cfg: cfgmod.Config, pd: G.PlanDir) -> dict:
     from . import graph_execute as X
 
-    pd = G.PlanDir(plan_dir)
     out: dict[str, Any] = {"result": "ok", "engine": "graph", **G.show(pd)}
     if pd.latest_run_id() is None:
         out["next"] = f"momotron plan start {pd.name} --actor <you>"
@@ -130,8 +146,7 @@ def graph_status(cfg: cfgmod.Config, plan_dir: Path) -> dict:
     return out
 
 
-def graph_resume(cfg: cfgmod.Config, plan_dir: Path) -> dict:
-    pd = G.PlanDir(plan_dir)
+def graph_resume(cfg: cfgmod.Config, pd: G.PlanDir) -> dict:
     out = {"result": "ok", "engine": "graph", **G.resume(pd, _pim(cfg))}
     problem = controller_problem(pd.run(out["run_id"]))
     if problem:
@@ -141,7 +156,7 @@ def graph_resume(cfg: cfgmod.Config, plan_dir: Path) -> dict:
 
 def graph_run(
     cfg: cfgmod.Config,
-    plan_dir: Path,
+    pd: G.PlanDir,
     workspace: Path | None,
     timeout=None,
     controller_timeout=None,
@@ -151,7 +166,6 @@ def graph_run(
     """The normal execution entry: wait for the pinned controller to finish or pause."""
     from . import graph_execute as X
 
-    pd = G.PlanDir(plan_dir)
     run = pd.run()
     problem = controller_problem(run)
     if problem:
@@ -175,13 +189,12 @@ def graph_run(
     )
 
 
-def graph_render(cfg: cfgmod.Config, plan_dir: Path, out: Path | None) -> dict:
+def graph_render(cfg: cfgmod.Config, pd: G.PlanDir, out: Path | None) -> dict:
     """A self-contained review page of a graph plan's current revision."""
     import tempfile
 
     from . import render as review
 
-    pd = G.PlanDir(plan_dir)
     pim = _pim(cfg)
     v = pd.validate()
     with tempfile.TemporaryDirectory() as td:
@@ -227,5 +240,5 @@ def graph_render(cfg: cfgmod.Config, plan_dir: Path, out: Path | None) -> dict:
 {review.review_scripts({"nodes": details})}
 </body></html>
 """
-    published = review.publish_page(out or pd.path / "plan.html", doc)
+    published = review.publish_page(out or pd.review_dir / "plan.html", doc)
     return {"result": "ok", "engine": "graph", **published, "digest": v.digest, "nodes": len(nodes)}

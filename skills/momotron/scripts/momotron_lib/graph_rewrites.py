@@ -8,6 +8,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from . import graph_layout as G
 from . import graph_paths as paths
 from . import ledger as L
 
@@ -21,6 +22,10 @@ def _read(path: Path) -> dict:
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def json_digest(value) -> str:
+    return digest(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode())
 
 
 class RewriteStage:
@@ -58,6 +63,11 @@ class RewriteStage:
             "controller",
         }:
             entry["live"] = prior["live"] if prior.get("sha256") == digest(original) else original.decode()
+            if path.name == "result.json":
+                try:
+                    entry["original_json_sha256"] = json_digest(json.loads(entry["live"]))
+                except (ValueError, UnicodeError):
+                    pass  # A malformed reply can be archived but cannot be replayed as JSON.
         self.doc["pending"] = [key, entry]
         self.save()
         L.atomic_write(path, rewritten)
@@ -71,6 +81,11 @@ class RewriteStage:
                 "kind": kind,
                 "count": count,
                 "original_sha256": entry["original_sha256"],
+                **(
+                    {"original_json_sha256": entry["original_json_sha256"]}
+                    if "original_json_sha256" in entry
+                    else {}
+                ),
                 **({"tokens": entry["tokens"]} if kind == "path" else {}),
             }
             for key, entry in sorted(self.files.items())
@@ -90,8 +105,8 @@ def live_json(run: Path, path: Path) -> dict | None:
     return json.loads(data)
 
 
-def live_packet(run: Path, path: Path) -> dict | None:
-    packet = live_json(run, path)
+def live_packet(run: G.Run, path: Path) -> dict | None:
+    packet = live_json(run.path, path)
     if packet is None:
         return None
     # Protocol preimages above retain the original workspace and interpreter for each
@@ -102,7 +117,7 @@ def live_packet(run: Path, path: Path) -> dict | None:
         nonlocal bases
         if isinstance(value, str) and "{{momotron:" in value:
             if bases is None:
-                bases = paths.run_bases(run.parents[1], run)
+                bases = run.plan.run_bases(run.path)
             return paths.expand_paths(value, bases)
         if isinstance(value, list):
             return [expand(item) for item in value]

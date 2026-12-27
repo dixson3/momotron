@@ -23,7 +23,7 @@ The skill copy and wheel ship the same runtime, EDN process definitions, roles, 
 
 Requirements: REQ-MOMO-003, REQ-MOMO-004
 
-Plans live under `.momotron/plans/<plan>/`. Validation snapshots the EDN definition by semantic digest. A run pins its revision, invoked and bundled processes, selected guidance and tool digests in an inputs manifest. PIM mounts each pinned definition in the run store. Revised validated definitions receive distinct mount names. Resume opens the recorded store. An explicit rerun creates another store.
+Plan sources live in the selected project’s `plans_root`, which defaults to `.momotron/plans`. The state base is derived from the canonical source directory. Default sources keep state alongside `plan.edn`, and custom sources keep it under `.momotron/state/`. Validation snapshots the EDN definition by semantic digest. A run pins its revision, invoked and bundled processes, selected guidance and tool digests in an inputs manifest. PIM mounts each pinned definition in the run store. Revised validated definitions receive distinct mount names. Resume opens the recorded store. An explicit rerun creates another store.
 
 ## ADR-004 · Let graph dependencies determine readiness
 
@@ -81,7 +81,7 @@ The graph runtime checks the binding's published contract compatibility and ever
 
 Requirements: REQ-MOMO-019
 
-A new run keeps its store in one EDN file, `runs/<id>/store/store.edn`, with an inline log and no owner process. `start` and `rerun` take the backend from config `pim.store`, which is `edn` unless it names `ladybug`. Every other verb takes the backend from the store DSN in `run.json`, so a run keeps the backend it was created on and Ladybug runs keep working. Runs are not converted between backends.
+A new run keeps its EDN store at `store/store.edn` under its reported `run_dir`, with an inline log and no owner process. New runs use `run/` and historical runs retain `runs/` under the state base. `start` and `rerun` take the backend from config `pim.store`, which is `edn` unless it names `ladybug`. Every other verb takes the backend from the store DSN in `run.json`, so a run keeps the backend it was created on and Ladybug runs keep working. Runs are not converted between backends.
 
 An EDN store needs no owner process. Momotron reuses a PIM read session for queries within a verb, opening a fresh view after a write or an external wait. Ladybug keeps its owner and per-call reads. The graph capability gate checks the required Python binding features as well as the manifest before opening a run store. See [step cost by store backend](graph-runtime.md#step-cost-by-store-backend).
 
@@ -89,7 +89,7 @@ Momotron never compresses a run store. Compression keeps the resulting graph and
 
 Momotron takes store identity, journal export, restore and lock timeouts from the PIM binding. It reports a lock timeout, a defective file and an unknown write outcome as `store-busy`, `store-defective` and `store-write-unknown`. It retries a lock timeout within the configured budget. PIM's structured contract codes determine whether settlement records a final refusal or fails the attempt so the task can retry.
 
-**Amendment for version control.** The [published run directory](graph-runtime.md#layout) is the versioned record. The export, index and evidence travel together so a clone can verify and restore the run. The store, live lease, partial export, locks, temporaries and caches are machine-local. `momotron init` maintains the rules in `.momotron/.gitignore`, and the artifact index uses the same machine-local patterns. Staging and committing are operator actions.
+**Local run records.** The [published run directory](graph-runtime.md#layout) stays local. Its export, index and pinned evidence support offline verification and restore. The live store, lease, partial export and transient files are outside the portable index. `momotron init` manages Git exclusions for new run data, and existing tracked history stays in the index. Retain verified records separately before removing worktrees.
 
 ## ADR-013 · Format declared artifacts when a result is accepted
 

@@ -31,18 +31,191 @@ def test_config_precedence_and_edn_discovery(tmp_path, monkeypatch):
     assert resolved.to_json()["values"]["acpx"] == {"value": {"agent": "cli"}, "source": "cli"}
     assert resolved.to_json()["values"]["pim"] == {"value": {"site": "project"}, "source": "project"}
     assert resolved.plans_root == project / ".momotron/plans"
+    assert resolved.to_json()["values"]["plans_root"] == {"value": ".momotron/plans", "source": "builtin"}
     assert resolved.processes["native"].ref == native.parent
     assert resolved.processes["plan-task"].tier == "builtin"
     assert "archived" not in resolved.processes
 
 
+def test_absent_naming_settings_preserve_requested_identifier(tmp_path, run_cli):
+    resolved = cfg.resolve(tmp_path)
+    assert resolved.plan_naming is None
+    values = resolved.to_json()["values"]
+    assert "plan_name_template" not in values
+    assert values["plan_sequence_width"] == {"value": 3, "source": "builtin"}
+
+    code, out = run_cli("new", "plain-7.name", "--project", tmp_path)
+    assert code == 0 and out["plan"] == "plain-7.name"
+    assert (tmp_path / ".momotron/plans/plain-7.name/plan.edn").is_file()
+
+
+def test_plan_naming_settings_merge_across_layers(tmp_path, monkeypatch):
+    user = tmp_path / "xdg/momotron/config.json"
+    project = tmp_path / "project"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(user.parent.parent))
+    write_config(user, {"plan_name_template": "mplan-{seq}-{hash}-{name}", "plan_sequence_width": 2})
+    write_config(project / ".momotron/config.json", {"plan_sequence_width": 4})
+
+    resolved = cfg.resolve(project, ['plan_name_template="{name}-{seq}-{hash}"'])
+    values = resolved.to_json()["values"]
+    assert values["plan_name_template"] == {"value": "{name}-{seq}-{hash}", "source": "cli"}
+    assert values["plan_sequence_width"] == {"value": 4, "source": "project"}
+    naming = resolved.plan_naming
+    assert naming is not None
+    assert naming.format(19, "30abc", "work") == "work-0019-30abc"
+
+
 @pytest.mark.parametrize(
-    "option", ["engine=yaml", "backend=yaml", "plans_root=History", 'processes={"a":{}}']
+    ("setting", "value"),
+    [
+        ("plan_name_template", None),
+        ("plan_name_template", 10),
+        ("plan_name_template", True),
+        ("plan_name_template", ["{name}"]),
+        ("plan_name_template", "a-{seq}-{missing}-{name}"),
+        ("plan_sequence_width", 0),
+        ("plan_sequence_width", -1),
+        ("plan_sequence_width", 64),
+        ("plan_sequence_width", 2.5),
+        ("plan_sequence_width", True),
+        ("plan_sequence_width", "3"),
+    ],
 )
+def test_invalid_plan_naming_config_fails_before_creation(tmp_path, run_cli, setting, value):
+    override = f"{setting}={json.dumps(value)}"
+    code, out = run_cli("new", "sample", "--project", tmp_path, "--set", override)
+    assert code == 2 and out["error"]["code"] == "schema-invalid"
+    assert out["error"]["detail"]["path"] == setting
+    assert not (tmp_path / ".momotron").exists()
+
+
+def test_combined_plan_naming_config_must_fit_alias_length(tmp_path, run_cli):
+    code, out = run_cli(
+        "init",
+        "--project",
+        tmp_path,
+        "--set",
+        'plan_name_template="mplan-{seq}-{hash}-{name}"',
+        "--set",
+        "plan_sequence_width=63",
+    )
+    assert code == 2 and out["error"]["code"] == "schema-invalid"
+    assert out["error"]["detail"]["path"] == "plan_name_template"
+    assert not (tmp_path / ".momotron").exists()
+
+
+@pytest.mark.parametrize("option", ["engine=yaml", "backend=yaml", 'processes={"a":{}}'])
 def test_yaml_configuration_is_rejected(tmp_path, run_cli, option):
     code, out = run_cli("init", "--project", tmp_path, "--set", option)
     assert code == 2 and out["error"]["code"] == "schema-invalid"
     assert not (tmp_path / ".momotron").exists()
+
+
+def test_plans_root_uses_project_for_every_layer(tmp_path, monkeypatch):
+    user = tmp_path / "xdg/momotron/config.json"
+    project = tmp_path / "project"
+    pcfg = project / ".momotron/config.json"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(user.parent.parent))
+    monkeypatch.chdir(tmp_path)
+    write_config(user, {"plans_root": "docs/plans"})
+    write_config(pcfg, {"plans_root": "docs/product/v2/plans"})
+
+    for overrides, value, source in (
+        (None, "docs/product/v2/plans", "project"),
+        (["plans_root=plans team"], "plans team", "cli"),
+    ):
+        resolved = cfg.resolve(project, overrides)
+        assert resolved.plans_root == project / value
+        assert resolved.to_json()["values"]["plans_root"] == {"value": value, "source": source}
+    pcfg.unlink()
+    resolved = cfg.resolve(project)
+    assert resolved.plans_root == project / "docs/plans"
+    assert resolved.to_json()["values"]["plans_root"]["source"] == "user"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        True,
+        7,
+        [],
+        {},
+        "",
+        "   ",
+        ".",
+        "./",
+        "a/./plans",
+        "..",
+        "a/../plans",
+        "/var/tmp/plans",
+        "//host/share",
+        "C:/plans",
+        "D:plans",
+        "a\\plans",
+        "a/\x00",
+        "a/\n",
+        "a/\x85",
+    ],
+)
+def test_plans_root_rejects_invalid_values_before_init(tmp_path, run_cli, value):
+    code, out = run_cli("init", "--project", tmp_path, "--set", f"plans_root={json.dumps(value)}")
+    assert code == 2 and out["error"]["code"] == "schema-invalid"
+    assert out["error"]["detail"]["path"] == "plans_root"
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "file/plans",
+        "redirect",
+        "redirect/missing",
+        "loop/plans",
+        "project-link",
+        ".git",
+        ".GIT/objects",
+        "nested/.git/plans",
+        ".momotron",
+        ".momotron/state/custom",
+        ".momotron/allocations/plans",
+        ".momotron/CACHE/plans",
+        ".momotron/processes",
+        ".momotron/plans/existing/runs",
+    ],
+)
+def test_plans_root_rejects_unsafe_locations_before_writes(tmp_path, run_cli, setting):
+    project = tmp_path / "project"
+    project.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (project / "file").touch()
+    (project / "redirect").symlink_to(outside, target_is_directory=True)
+    (project / "loop").symlink_to("loop")
+    (project / "project-link").symlink_to(project, target_is_directory=True)
+    for command in (("init",), ("new", "demo"), ("graph", "new", "demo")):
+        code, out = run_cli(*command, "--project", project, "--set", f"plans_root={setting}")
+        assert code == 2 and out["error"]["code"] == "plans-root-invalid"
+        assert out["error"]["detail"]["plans_root"] == setting
+    assert {item.name for item in project.iterdir()} == {"file", "redirect", "loop", "project-link"}
+    assert list(outside.iterdir()) == []
+
+
+def test_plans_root_rejects_redirected_support_and_git_metadata(tmp_path, run_cli):
+    project = tmp_path / "project"
+    project.mkdir()
+    subprocess.run(
+        ["git", "init", "--quiet", "--separate-git-dir", str(project / "metadata"), str(project)], check=True
+    )
+    support = project / ".momotron"
+    support.mkdir()
+    (support / "state").symlink_to(project / "local-state", target_is_directory=True)
+    for setting in ("metadata", "metadata/plans", "local-state", "local-state/plans"):
+        code, out = run_cli("graph", "new", "demo", "--project", project, "--set", f"plans_root={setting}")
+        assert code == 2 and out["error"]["code"] == "plans-root-invalid"
+    assert not (project / "local-state").exists()
+    assert not (project / "metadata/plans").exists()
+    assert not (support / "plans").exists()
 
 
 def test_config_rejects_duplicate_keys(tmp_path, monkeypatch):
@@ -84,23 +257,10 @@ def test_init_writes_and_maintains_the_managed_ignore_block(tmp_path, run_cli, m
     assert code == 0 and ".momotron/.gitignore" in out["created"] and out["updated"] == []
     assert gi.read_text() == _block()
     lines = cfg.gitignore_block()
-    assert lines[1:-1] == [
-        "/cache/",
-        "!plans/*/runs/*/**",
-        "plans/*/runs/*/store/",
-        "plans/*/runs/*/controller.json",
-        "plans/*/runs/*/graph.partial.edn",
-        "plans/**/*.edn.lock",
-        "plans/**/.*.lock",
-        "plans/**/.*.tmp",
-        "plans/**/.*.tmp-*",
-        "plans/**/.*.fmt-tmp-*",
-        "plans/**/.clj-kondo/",
-        "plans/**/.lsp/",
-        "plans/**/__pycache__/",
-        "plans/**/*.pyc",
-        "plans/**/.DS_Store",
-    ]
+    assert lines[1:6] == ["/cache/", "/allocations/", "/plans/*/run/", "/plans/*/runs/", "/state/*/run/"]
+    assert set(lines[6:-1]) == {
+        f"/plans/*/**/{name}" + ("/" if is_dir else "") for name, is_dir in cfg.MACHINE_LOCAL
+    }
     # a second run reports nothing and leaves the bytes alone
     before = gi.read_bytes()
     code, out = run_cli("init")
@@ -212,75 +372,171 @@ def git_repo(tmp_path, monkeypatch):
 
 def _ignored(project, *paths) -> set[str]:
     proc = subprocess.run(
-        ["git", "-C", str(project), "check-ignore", "--", *paths], capture_output=True, text=True
+        ["git", "-C", str(project), "check-ignore", "-z", "--stdin", "--no-index"],
+        input="\0".join(paths) + "\0",
+        capture_output=True,
+        text=True,
     )
     assert proc.returncode in (0, 1), proc.stderr
-    return set(proc.stdout.split())
+    return set(proc.stdout.rstrip("\0").split("\0")) if proc.stdout else set()
 
 
-def test_the_block_ignores_machine_local_files_and_keeps_run_records_tracked(git_repo, run_cli, monkeypatch):
+def _git(project, *args) -> bytes:
+    return subprocess.run(["git", "-C", str(project), *args], check=True, capture_output=True).stdout
+
+
+def test_the_block_keeps_run_state_local_and_preserves_tracked_history(git_repo, run_cli):
     project = git_repo
-    monkeypatch.chdir(project)
-    (project / ".gitignore").write_text("dist/\n__pycache__/\n*.log\n")
-    warning = cfg.gitignore_warning(project)
-    assert warning is not None and "momotron init" in warning
-    assert run_cli("init")[0] == 0
-    assert cfg.gitignore_warning(project) is None
-    run = ".momotron/plans/p/runs/20260101-01"
-    local = [
+    project_arg = ("--project", project)
+    mo = project / ".momotron"
+    old_run = ".momotron/plans/p/runs/20260101-01"
+    tracked = f"{old_run}/run.json"
+    files = project / tracked
+    files.parent.mkdir(parents=True)
+    files.write_text("old history\n")
+    _git(project, "add", "--", tracked)
+    index_before = _git(project, "ls-files", "--stage", "--", tracked)
+    authored = "\n# Project-specific rules\n/plans/*/run/\n/state/*/run/\n!plans/p/plan.md\n"
+    (mo / ".gitignore").write_text(
+        f"{cfg.GITIGNORE_BEGIN}\n!plans/*/runs/*/**\n{cfg.GITIGNORE_END}\n" + authored
+    )
+    assert cfg.gitignore_warning(cfg.resolve(project))
+    code, out = run_cli("init", *project_arg)
+    assert code == 0 and out["plans_root"] == str(mo / "plans")
+    assert (mo / ".gitignore").read_text() == _block() + authored
+    assert cfg.gitignore_warning(cfg.resolve(project)) is None
+
+    run_members = (
+        "run.json",
+        "archive.json",
+        "graph.edn",
+        "result.edn",
+        "controller.json",
+        "graph.partial.edn",
+        "store/store.edn",
+        "attempts/a/worker.log",
+        "evidence/nested/proof.json",
+        "revisions/accepted.notes.json",
+        "inputs/.plan.edn.fmt-tmp-123-test",
+    )
+    roots = (
+        old_run,
+        ".momotron/plans/p/run/new",
+        ".momotron/state/key/run/new",
+        ".momotron/state/key/run/.plan",
+    )
+    local = [f"{base}/{name}" for base in roots for name in run_members]
+    local += [
         ".momotron/cache/tool.bin",
-        f"{run}/store/store.edn",
-        f"{run}/store/store.edn.lock",
-        f"{run}/controller.json",
-        f"{run}/graph.partial.edn",
-        f"{run}/.intervention-answer.lock",
-        f"{run}/attempts/a1/.result.json.k3j2h1.tmp",
-        f"{run}/.graph.partial.edn.tmp-4711-ab12",
-        f"{run}/inputs/.plan.edn.fmt-tmp-4711-ab12",
-        f"{run}/inputs/plan.edn.lock",
-        f"{run}/attempts/a1/__pycache__/sentinel.txt",
-        f"{run}/attempts/a1/m.cpython-314.pyc",
-        f"{run}/artifacts/.DS_Store",
-        f"{run}/inputs/.lsp/.cache/db.transit.json",
-        f"{run}/inputs/revisions/.clj-kondo/.cache/v1/lock",
+        ".momotron/allocations/counter.seq",
+        ".momotron/allocations/counter.lock",
         ".momotron/plans/p/.plan.html.lock",
         ".momotron/plans/p/plan.edn.lock",
     ]
-    record = [
-        f"{run}/run.json",
-        f"{run}/graph.edn",
-        f"{run}/result.edn",
-        f"{run}/archive.json",
-        f"{run}/inputs/manifest.json",
-        f"{run}/attempts/a1/worker.log",  # the project ignores *.log
-        f"{run}/artifacts/workspace/dist/app.js",  # ... and dist/
-        f"{run}/artifacts/workspace/src/cache/lru.py",  # a directory named cache is not the cache
-        f"{run}/artifacts/index.json",
+    trackable = [
         ".momotron/plans/p/plan.edn",
-        ".momotron/config.json",
+        ".momotron/plans/p/revisions/revision.edn",
+        ".momotron/plans/p/plan.md",
     ]
-    for rel in (*local, *record):
-        path = project / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.touch()
-    assert _ignored(project, *local, *record) == set(local)
-    # outside a run directory the project's own rules still apply
-    (project / "dist").mkdir()
-    (project / "dist" / "app.js").write_text("x")
-    assert _ignored(project, "dist/app.js") == {"dist/app.js"}
-    # Existing rules for run paths take precedence when placed after the managed block.
-    gi = project / ".momotron" / ".gitignore"
-    worker_log = "plans/*/runs/*/attempts/*/worker.log\n"
-    gi.write_text(worker_log + _block())
-    assert _ignored(project, f"{run}/attempts/a1/worker.log") == set()
-    gi.write_text(worker_log + _block().replace("/cache/", "obsolete/", 1) + worker_log)
-    assert run_cli("init")[1]["updated"] == [".momotron/.gitignore"]
-    assert gi.read_text() == worker_log + _block() + worker_log
-    assert _ignored(project, f"{run}/attempts/a1/worker.log") == {f"{run}/attempts/a1/worker.log"}
-    # a file state that predates the block warns again
-    gi.write_text(cfg.LEGACY_GITIGNORE)
-    assert cfg.gitignore_warning(project)
+    for name in (*local, *trackable):
+        file = project / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.touch()
+    assert _ignored(project, *local, *trackable) == set(local)
+    _git(project, "add", "-A")
+    assert _git(project, "ls-files", "--stage", "--", tracked) == index_before
+    assert set(_git(project, "ls-files", "-z").decode().rstrip("\0").split("\0")) & set(
+        local + trackable
+    ) == {tracked, *trackable}
+
+
+def test_custom_collection_ignore_rules_escape_paths_and_follow_root_changes(git_repo, run_cli):
+    project = git_repo
+    gi = project / ".gitignore"
+    authored = b"# authored\r\n*.scratch\r\n!keep.scratch\r\n"
+    gi.write_bytes(authored)
+    root = "docs/[team]* ?/plans"
+    options = ("--project", project, "--set", f"plans_root={root}")
+    code, out = run_cli("init", *options)
+    assert code == 0 and out["plans_root"] == str(project / root)
+    assert not list((project / root).iterdir())
+    after = gi.read_bytes()
+    assert after.startswith(authored) and b"\n" not in after.replace(b"\r\n", b"")
+    assert run_cli("init", *options)[1]["updated"] == []
+    assert gi.read_bytes() == after
+    assert run_cli("graph", "new", "run", *options)[0] == 0
+    paths = [f"{root}/run/{f}" for f in ("plan.edn.lock", ".plan.html.tmp", "plan.edn", "plan.md")]
+    paths.extend(("docs/tElse Q/plans/run/plan.edn.lock", f"{root}/run/__pycache__/notes.md"))
+    for name in paths:
+        file = project / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.touch()
+    assert _ignored(project, *paths) == set(paths[:2])
+    other = "docs/other/plans"
+    assert run_cli("init", "--project", project, "--set", f"plans_root={other}")[1]["plans_root"] == str(
+        project / other
+    )
+    assert _ignored(project, *paths) == set()
+    assert run_cli("init", "--project", project)[0] == 0
+    assert gi.read_bytes() == authored
+
+
+@pytest.mark.parametrize("problem", ["markers", "redirect"])
+def test_init_preflights_root_ignore_before_writing_support(git_repo, run_cli, problem):
+    project = git_repo
+    root_ignore = project / ".gitignore"
+    support = project / ".momotron/.gitignore"
+    support.parent.mkdir()
+    support.write_bytes(cfg.LEGACY_GITIGNORE.encode())
+    if problem == "markers":
+        root_ignore.write_text(cfg.COLLECTION_IGNORE_BEGIN + "\n")
+    else:
+        root_ignore.symlink_to(support)
+    code, out = run_cli("init", "--project", project, "--set", "plans_root=docs/plans")
+    assert code == 2 and out["error"]["detail"]["file"] == str(root_ignore)
+    assert support.read_bytes() == cfg.LEGACY_GITIGNORE.encode()
+    assert list(support.parent.iterdir()) == [support] and not (project / "docs").exists()
+
+
+@pytest.mark.parametrize("upgraded", [False, True])
+def test_conflicting_rules_refuse_definitions_and_report_targeted_exceptions(git_repo, run_cli, upgraded):
+    project = git_repo
+    args = ("--project", project)
+    if upgraded:
+        gi = project / ".momotron/.gitignore"
+        gi.parent.mkdir()
+        gi.write_text(f"{cfg.GITIGNORE_BEGIN}\n!plans/*/runs/*/**\n{cfg.GITIGNORE_END}\n/plans/*/runs/\n")
+    assert run_cli("init", *args)[0] == 0
+    root_ignore = project / ".gitignore"
+    authored = "**/run/\n**/runs/\n"
+    root_ignore.write_text(authored)
+    exceptions = []
+    for line, name in enumerate(("run", "runs"), 1):
+        command = ("new",) if name == "run" else ("graph", "new")
+        code, out = run_cli(*command, name, *args)
+        assert code == 2 and out["error"]["code"] == "plan-ignored", out
+        details = out["error"]["detail"]
+        assert (details["file"], details["line"], details["pattern"]) == (
+            str(root_ignore),
+            line,
+            f"**/{name}/",
+        )
+        assert details["exception_file"] == str(root_ignore)
+        assert not (project / ".momotron/plans" / name).exists()
+        assert root_ignore.read_text() == authored
+        exceptions.extend(details["exceptions"])
+    root_ignore.write_text(authored + "\n".join(dict.fromkeys(exceptions)) + "\n")
+    for name in ("run", "runs"):
+        assert run_cli("graph", "new", name, *args)[0] == 0
+        base = f".momotron/plans/{name}"
+        assert not _ignored(project, f"{base}/plan.edn", f"{base}/revisions/example.edn")
+        local = f"{base}/run/new/result.edn"
+        assert _ignored(project, local) == {local}
+    _git(project, "add", "-A")
+    assert {".momotron/plans/run/plan.edn", ".momotron/plans/runs/plan.edn"} <= set(
+        _git(project, "ls-files").decode().splitlines()
+    )
 
 
 def test_no_warning_outside_a_git_work_tree(tmp_path):
-    assert cfg.gitignore_warning(tmp_path.resolve()) is None
+    assert cfg.gitignore_warning(cfg.resolve(tmp_path.resolve())) is None

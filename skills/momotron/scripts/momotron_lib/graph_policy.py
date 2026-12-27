@@ -122,7 +122,7 @@ class Policy:
 
     @property
     def source_bases(self) -> dict[str, Path]:
-        return {"project": self.run.plan.path.parents[2], "home": Path.home().resolve()}
+        return {"project": self.run.plan.project_root, "home": Path.home().resolve()}
 
     # -- guidance snapshot -------------------------------------------------------------
 
@@ -170,7 +170,9 @@ class Policy:
         if not doc.get("rules"):
             return {"mount": None, "rules": []}
         name = f"guidance-{source['sha256'][:12]}"
-        f = self.run.path / "artifacts" / "policy" / f"{source['sha256'][:16]}.guidance.edn"
+        f = G.state_path(
+            self.run.path, Path("artifacts/policy") / f"{source['sha256'][:16]}.guidance.edn", file=True
+        )
         lines = [
             f'(pim {{:format :pim/document :version 1 :role :definition :id "{name}"}}',
             f"  (namespace {GUIDANCE_NS} {{:app guidance}}",
@@ -196,8 +198,8 @@ class Policy:
             L.atomic_write(f, ("\n".join(lines) + "\n").encode())
         store = self.pl.store
         mounts = {m["name"] for m in store.graph_mounts()["mounts"]}
-        rel = f.relative_to(self.run.plan.path).as_posix()
-        m = self.pl._call("graph-mount", store.graph_mount, {"file": f"file:{rel}", "as": name})
+        reference = self.run.plan.reference(f)
+        m = self.pl._call("graph-mount", store.graph_mount, {"file": reference, "as": name})
         if name not in mounts:  # label once, at the first mount
             gh = self.pl._h(GUIDANCE_NS)
             for n, r in zip(
@@ -482,8 +484,8 @@ class Policy:
         cur = self.exec_mount()
         if cur["digest"] == rev["digest"]:
             return {"result": "ok", "mount": cur, "existing": True}
-        src = self.run.plan.revisions_dir / f"{rev['digest']}.edn"
-        dest = self.run.inputs_dir / "revisions" / f"{rev['digest']}.edn"
+        src = self.run.plan.revision(rev["digest"]).revision
+        dest = G.state_path(self.run.inputs_dir, Path("revisions") / f"{rev['digest']}.edn", file=True)
         if not dest.exists():
             L.atomic_write(dest, src.read_bytes())
         missing = sorted(
@@ -496,8 +498,8 @@ class Policy:
         if missing:
             raise MomoError("process-not-pinned", f"revision {rev['n']} invokes unpinned processes {missing}")
         name = f"{G.PLAN_MOUNT}-r{rev['n']}"
-        rel = dest.relative_to(self.run.plan.path).as_posix()
-        m = self.pl._call("graph-mount", self.pl.store.graph_mount, {"file": f"file:{rel}", "as": name})
+        reference = self.run.plan.reference(dest)
+        m = self.pl._call("graph-mount", self.pl.store.graph_mount, {"file": reference, "as": name})
         if m["namespace"] != self.plan_ns:
             raise MomoError("plan-namespace-changed", f"revision {rev['n']} uses namespace {m['namespace']}")
         props = {
@@ -506,7 +508,7 @@ class Policy:
             "name": name,
             "digest": rev["digest"],
             "revision_n": rev["n"],
-            "file": f"file:{rel}",
+            "file": reference,
             "mount_sha256": m["sha256"],
             "previous": cur["name"],
         }
@@ -778,7 +780,7 @@ class Policy:
         if not f.exists():
             L.atomic_write(f, (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode())
         digest = rewrites.evidence_digest(self.run.path, f)
-        target = f"file:{f.relative_to(self.run.plan.path).as_posix()}#sha256={digest}"
+        target = f"{self.run.plan.reference(f)}#sha256={digest}"
         wh = self.pl._h(self.plan_ns)
         have = {
             r.get("target")
