@@ -1020,6 +1020,9 @@ def test_interrupted_prompt_keeps_original_deadline(setup, workspace, tmp_path, 
     assert code == 1, out
     first = next(p for p in _db(fake_acpx)["prompts"] if p["role"] == "worker")
     evidence = pl.run.path / "attempts" / first["attempt"] / "worker-deadline.json"
+    from test_native_controller import until
+
+    until(evidence, lambda pin: pin.get("retry_released"))
     original = json.loads(evidence.read_text())
     clock.write_text(f"import time\ntime.monotonic = lambda: {original['start'] + elapsed!r}\n")
     if elapsed == budget:
@@ -1036,9 +1039,7 @@ def test_interrupted_prompt_keeps_original_deadline(setup, workspace, tmp_path, 
             late,
             env={"PYTHONPATH": str(tmp_path)},
         )
-        assert code == 0, out
-        pending = json.loads(evidence.with_name("pending.json").read_text())
-        assert "worker-timeout" in json.dumps(pending)
+        assert code and not evidence.with_name("pending.json").exists(), out
     elif elapsed > budget:
         evidence.with_name("result.json").write_text(
             json.dumps({"status": "succeeded", "summary": "late", "outputs": {}})
@@ -1046,6 +1047,10 @@ def test_interrupted_prompt_keeps_original_deadline(setup, workspace, tmp_path, 
     code, out = _agent(
         tmp_path, pl, fake_acpx, "execute", *ws, "--timeout", "3600", env={"PYTHONPATH": str(tmp_path)}
     )
+    if elapsed > budget:
+        assert code and not evidence.with_name("pending.json").exists(), out
+        assert json.loads(evidence.read_text()) == original
+        return
     assert code == 0, out
     resumed = json.loads(evidence.read_text())
     assert resumed["deadline"] == original["deadline"] and resumed["seconds"] == budget
@@ -1069,14 +1074,15 @@ def test_manual_delivery_of_timely_result_after_deadline(setup, workspace, tmp_p
         "--workspace",
         workspace,
         "--wait",
-        env={"FAKE_INTERRUPT_DISPATCH": "yes"},
+        env={"FAKE_INTERRUPT_DISPATCH": "yes", "FAKE_TIMELY_REPLY": "1"},
     )
     assert code == 1, out
     worker = next(p for p in _db(fake_acpx)["prompts"] if p["role"] == "worker")
     attempt = worker["attempt"]
     directory = pl.run.path / "attempts" / attempt
-    saved = {"status": "succeeded", "summary": "on time", "outputs": {"summary": "on time"}}
-    (directory / "result.json").write_text(json.dumps(saved))
+    from test_native_controller import until
+
+    until(directory / "worker-deadline.json", lambda pin: pin.get("released"))
     # The worker finished before expiry. Only the observer is late.
     (tmp_path / "sitecustomize.py").write_text(
         "import time\nmono,wall = time.monotonic,time.time\n"
@@ -1120,25 +1126,52 @@ def test_controller_timeout_requires_explicit_evidence(tmp_path):
     assert X._controller_expired(log)
 
 
-def test_detached_writer_prevents_redispatch(setup, workspace, tmp_path, fake_acpx):
+@pytest.mark.parametrize("release_mode", ["valid", "wrong", "missing", "late"])
+def test_detached_writer_prevents_redispatch(setup, workspace, tmp_path, fake_acpx, release_mode):
     pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
     gate = tmp_path / "writer.fifo"
     os.mkfifo(gate)
     ws = ("--workspace", workspace, "--wait")
     with gate.open("r+b", buffering=0) as release:
-        code, out = _agent(tmp_path, pl, fake_acpx, "execute", *ws, env={"FAKE_DETACHED_WRITER": str(gate)})
+        code, out = _agent(
+            tmp_path,
+            pl,
+            fake_acpx,
+            "execute",
+            *ws,
+            "--timeout",
+            "6",
+            env={"FAKE_DETACHED_WRITER": str(gate), "FAKE_RELEASE": release_mode},
+        )
         assert code == 12, out
         first = next(p for p in _db(fake_acpx)["prompts"] if p["role"] == "worker")
         code, out = _agent(tmp_path, pl, fake_acpx, "execute", *ws)
         assert code == 12, out
         assert len([p for p in _db(fake_acpx)["prompts"] if p["role"] == "worker"]) == 1
+        directory = pl.run.path / "attempts" / first["attempt"]
+        pin = json.loads((directory / "worker-deadline.json").read_bytes())
+        assert pin["exit"] == 0 and pin["waiting_for_writer"]
+        assert (directory / "result.json").exists()
+        assert (workspace / "t1.txt").read_text() == "initial"
+        if release_mode == "late":
+            time.sleep(max(0, pin["deadline"] - time.monotonic()) + 0.05)
         release.write(b"1")
-    path = pl.run.path / "attempts" / first["attempt"] / "result.json"
-    for _ in range(100):
-        if path.exists() and path.stat().st_size:
+    for _ in range(200):
+        if Path(str(gate) + ".finished").exists():
             break
-        time.sleep(0.01)
-    assert path.exists()
+        time.sleep(0.025)
+    assert Path(str(gate) + ".finished").exists()
+    assert (workspace / "t1.txt").read_text() == "initial final"
+    if release_mode != "valid":
+        from test_surviving_dispatch import assert_refused
+
+        assert_refused(tmp_path, pl, fake_acpx, directory, workspace)
+        assert not (directory / "worker-completion.json").exists()
+        return
+    path = pl.run.path / "attempts" / first["attempt"] / "result.json"
+    from test_native_controller import until
+
+    until(path.with_name("worker-deadline.json"), lambda pin: pin.get("released"))
     code, out = _agent(tmp_path, pl, fake_acpx, "execute", *ws)
     assert code == 0, out
     assert len([p for p in _db(fake_acpx)["prompts"] if p.get("attempt") == first["attempt"]]) == 1

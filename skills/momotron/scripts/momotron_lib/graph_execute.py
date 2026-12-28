@@ -315,7 +315,8 @@ class AcpxWorker:
         pf = adir / "packet.json"
         packet = rewrites.live_packet(self.sessions.run, pf) or packet
         Q.reject_dispatch(packet)
-        self.sessions.ensure(WORKER)
+        receipt = self.sessions.ensure(WORKER)
+        challenge = uuid.uuid4().hex
         if _read(pf) != packet:
             T._write_json(pf, packet)
         prompt = adir / "prompt.md"
@@ -323,10 +324,19 @@ class AcpxWorker:
             "You are the worker session of a Momotron graph run.\n"
             f"Read the context packet at: {adir / 'packet.json'}\n"
             "Follow its role or instructions, work only in its workspace, and when you are done "
-            f"write the result JSON to: {packet['result_path']}\n",
+            f"write the result JSON to: {packet['result_path']}\n"
+            f"Include these top-level fields outside outputs: worker_version=1 (integer), "
+            f"attempt={packet['attempt']}, challenge={challenge}. "
+            "For synchronous work set ownership=direct to attest you used no delegates, closed all "
+            "artifact writes and publish this reply as your final write. For delegated work set "
+            "ownership=delegated and have the last writer close all writes and write the exact "
+            f"token {challenge} without newline to {adir / 'worker-writer.done'} after the reply.",
             encoding="utf-8",
         )
         deadline = self.deadline
+        if deadline:
+            deadline.session = receipt
+            deadline.challenge = challenge
         p = self.sessions.prompt(
             WORKER, prompt, self.timeout, parent=f"dispatch:{packet['attempt']}", deadline=deadline
         )
@@ -698,9 +708,11 @@ def _submit_worker_reply(pl, attempt, reply):
 
         if (pl.run.path / archive.RESULT_FILE).is_file():
             return _published_worker_reply(pl, attempt, reply)
-        pin = _controller_doc(pl.run).get("worker_starts", {}).get(attempt) or {}
+        controller = _controller_doc(pl.run)
+        pin = controller.get("worker_starts", {}).get(attempt) or {}
         if (
-            independent(pin)
+            controller.get("mode") in ("agent", "native")
+            or independent(pin)
             or (directory / "native-worker").exists()
             or (directory / "agent-worker").exists()
         ):
@@ -775,8 +787,10 @@ def _verify_native_reply(pl, attempt, reply):
     timing = Deadline(
         pl.run, attempt, directory, lambda: _controller_lock(pl.run), _controller_doc, _write_controller_doc
     )
-    if timing.data and timing.data.get("agent_launch") and not timing.data.get("released"):
-        return  # Deadline verified the explicit writer token.
+    if timing.data and independent(timing.data):
+        timing.verify_native(timing.data)
+    else:
+        raise MomoError("controller-busy", "worker launch unproven", attempt=attempt)
     if not timing.data or rewrites.live_json(pl.run.path, directory / "result.json") != reply:
         raise MomoError(
             "pim-result-conflict" if (directory / "ack.json").is_file() else "result-conflict",
@@ -1570,7 +1584,11 @@ class Controller:
                     "result-conflict", f"inspect attempt {attempt}: pending identity changed", attempt=attempt
                 )
             if (adir / "native-worker").exists() or (adir / "agent-worker").exists():
-                Deadline(self.run, attempt, adir, self._lease_guard, _controller_doc, _write_controller_doc)
+                timing = Deadline(
+                    self.run, attempt, adir, self._lease_guard, _controller_doc, _write_controller_doc
+                )
+                if not timing.data or not independent(timing.data):
+                    raise MomoError("controller-busy", "pending launch unconfirmed", attempt=attempt)
             with self._lease_guard():
                 return {"result": "ok", "settled": True, **_send(self.pl, pending, owner=packet.get("owner"))}
         deadline = None
@@ -1584,11 +1602,15 @@ class Controller:
             if deadline.data:
                 self.worker.timeout = max(0, math.ceil(deadline.remaining()))
         reply = rewrites.live_json(self.run.path, adir / "result.json")
-        if deadline and deadline.native and deadline.data and not independent(deadline.data):
+        if deadline and deadline.data and not independent(deadline.data):
             raise MomoError(
                 "controller-busy",
-                f"inspect attempt {attempt}: legacy launch lacks native proof",
+                f"inspect attempt {attempt}: legacy launch lacks turn proof",
                 attempt=attempt,
+            )
+        if deadline and reply is not None and not (deadline.data and deadline.data.get("released")):
+            raise MomoError(
+                "controller-busy", f"inspect attempt {attempt}: reply predates proof", attempt=attempt
             )
         if deadline and reply is not None:
             deadline.observe_result(adir / "result.json")
@@ -1603,10 +1625,6 @@ class Controller:
             )
         if deadline and deadline.expired():
             reply = deadline.failure()
-        if deadline and deadline.native and not deadline.data and reply is not None:
-            raise MomoError(
-                "controller-busy", f"inspect attempt {attempt}: unproven saved result", attempt=attempt
-            )
         if reply is None:
             alias = packet.get("owner")
             if not isinstance(alias, str):

@@ -205,6 +205,15 @@ if words[:1] == ["prompt"]:
     packet = json.load(open(packet_path))
     owner = packet["owner"]
     record_prompt(db, name, role="worker", attempt=packet["attempt"], owner=owner, hook=packet.get("hook"))
+    challenge = re.search(r"challenge=([a-f0-9]+)", text).group(1)
+    session = db["sessions"][f"{cwd}\0{name}"]["acp"]
+    fault = os.environ.get("FAKE_TURN_FAULT") if owner == "t2" else None
+    params = {
+        "sessionId": "other" if fault == "session" else session,
+        "prompt": [{"type": "text", "text": text}],
+    }
+    print(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "session/prompt", "params": params}), flush=True)
+    response = {"jsonrpc": "2.0", "id": 2 if fault == "request" else 1, "result": {"stopReason": "end_turn"}}
     if os.environ.get("FAKE_UNCERTAIN_TURN"):
         Path(result_path).write_text(
             json.dumps({"status": "succeeded", "summary": "unverified", "outputs": {"summary": "unverified"}})
@@ -213,19 +222,42 @@ if words[:1] == ["prompt"]:
         os.kill(os.getppid(), 9)  # Remove the waiter without writing a release.
         sys.exit(0)
     if gate := os.environ.get("FAKE_DETACHED_WRITER"):
+        artifact = Path(packet["workspace"]) / f"{owner}.txt"
+        artifact.write_text("initial")
+        Path(result_path).write_text(
+            json.dumps(
+                dict(
+                    status="succeeded",
+                    summary="writer finished",
+                    outputs={"summary": "writer finished", "artifacts": [artifact.name]},
+                    worker_version=1,
+                    attempt=packet["attempt"],
+                    challenge=challenge,
+                    ownership="delegated",
+                )
+            )
+        )
+        print(json.dumps(response), flush=True)
         subprocess.Popen(
             [
                 sys.executable,
                 "-c",
                 """import os, sys
 from pathlib import Path
-Path(sys.argv[1]).read_bytes()
-Path(sys.argv[2]).write_text(sys.argv[3])
-Path(os.environ["MOMOTRON_WRITER_DONE"]).write_text(os.environ["MOMOTRON_WRITER_ID"])
+with open(sys.argv[2], "a") as artifact:
+    Path(sys.argv[1] + ".ready").touch()
+    import select
+    with open(sys.argv[1], "rb", opener=lambda name, flags: os.open(name, flags | os.O_NONBLOCK)) as gate:
+        if not select.select([gate], [], [], 20)[0] or gate.read(1) != b"1":
+            sys.exit(1)
+    artifact.write(" final")
+mode = os.environ.get("FAKE_RELEASE", "valid")
+if mode not in ("missing",):
+    Path(os.environ["MOMOTRON_WRITER_DONE"]).write_text(os.environ["MOMOTRON_WRITER_ID"] if mode in ("valid", "late") else "wrong")
+Path(sys.argv[1] + ".finished").touch()
 """,
                 gate,
-                result_path,
-                json.dumps({"status": "succeeded", "summary": "writer finished", "outputs": {}}),
+                str(artifact),
             ],
             start_new_session=True,
             stdin=subprocess.DEVNULL,
@@ -244,7 +276,9 @@ Path(os.environ["MOMOTRON_WRITER_DONE"]).write_text(os.environ["MOMOTRON_WRITER_
             os.kill(target, 9)
         except (OSError, ValueError):
             sys.exit(71)
-        sys.exit(70)
+        if not os.environ.get("FAKE_TIMELY_REPLY"):
+            print(json.dumps(response), flush=True)
+            sys.exit(0)
     if barrier := os.environ.get("FAKE_BACKGROUND_DISPATCH"):
         Path(barrier + ".ready").write_text(str(os.getpid()))
     marker = os.environ.get("FAKE_WORKER_PAUSE")
@@ -276,7 +310,18 @@ Path(os.environ["MOMOTRON_WRITER_DONE"]).write_text(os.environ["MOMOTRON_WRITER_
             "summary": f"did {owner}",
             "outputs": {"summary": f"did {owner}", "artifacts": [f"{owner}.txt"]},
         }
-    json.dump(reply, open(result_path, "w"))
-    print(json.dumps({"type": "result", "stopReason": "end_turn"}))
+    reply.update(worker_version=1, attempt=packet["attempt"], challenge=challenge, ownership="direct")
+    if os.environ.get("FAKE_TIMELY_REPLY"):
+        reply["ownership"] = "delegated"
+    if fault == "copy":
+        first = next(p for p in db["prompts"] if p.get("owner") == "t1")
+        previous = Path(result_path).parent.parent / first["attempt"] / "result.json"
+        Path(result_path).write_bytes(previous.read_bytes())
+        os.kill(
+            json.loads(Path(result_path).with_name("worker-deadline.json").read_text())["dispatcher_pid"], 9
+        )
+    elif fault != "missing":
+        Path(result_path).write_text(json.dumps(reply))
+    print(json.dumps(response))
     sys.exit(0)
 sys.exit(2)

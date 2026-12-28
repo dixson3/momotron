@@ -14,6 +14,10 @@ You are the worker session of a Momotron graph run. The packet names one leaf pl
    with matching notes or existing issues for the overseer’s post-implementation review.
 3. Write the result JSON to `result_path`:
    `{"status": "succeeded"|"failed", "summary": "...", "outputs": {"summary": "...", "artifacts": ["relative/path", ...]}}`
+   Copy the current prompt's top-level `worker_version`, `attempt` and `challenge` fields into the reply.
+   Set `ownership` to `direct` only if you used no delegates and closed every artifact write before
+   publishing the reply as your final write. For `delegated` work have the final writer close all writes
+   and publish the exact release token at the location in this turn's prompt after the reply.
    List every file you created or changed as a workspace-relative path under `artifacts`;
    the controller verifies each one exists and records its sha256.
 4. The controller owns graph edits, issue closure and intervention decisions.

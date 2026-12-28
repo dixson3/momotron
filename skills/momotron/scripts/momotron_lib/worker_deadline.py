@@ -91,15 +91,95 @@ def independent(data):
     return bool(data.get("native_launch") or data.get("agent_launch"))
 
 
+class Turn:
+    """Consume JSON lines without retaining message history or adapter output."""
+
+    def __init__(self, pin):
+        self.pin = pin
+        self.buffer = bytearray()
+        self.request = None
+        self.complete = False
+        self.invalid = False
+
+    def feed(self, chunk):
+        if self.invalid:
+            return
+        self.buffer.extend(chunk)
+        while (end := self.buffer.find(b"\n")) >= 0:
+            line = self.buffer[:end]
+            del self.buffer[: end + 1]
+            try:
+                event = json.loads(line)
+            except (ValueError, RecursionError):
+                self.invalid = True
+                return
+            if not isinstance(event, dict) or event.get("jsonrpc") != "2.0":
+                self.invalid = True
+                return
+            key = event.get("id")
+            if event.get("method") == "session/prompt":
+                params = event.get("params")
+                if (
+                    self.request is not None
+                    or type(key) not in (str, int)
+                    or len(str(key)) > 256
+                    or not isinstance(params, dict)
+                    or params.get("sessionId") != self.pin["acp_session_id"]
+                ):
+                    self.invalid = True
+                    return
+                blocks = params.get("prompt")
+                if (
+                    not isinstance(blocks, list)
+                    or len(blocks) != 1
+                    or not isinstance(blocks[0], dict)
+                    or blocks[0].get("type") != "text"
+                    or not isinstance(blocks[0].get("text"), str)
+                    or hashlib.sha256(blocks[0]["text"].encode()).hexdigest() != self.pin["prompt_sha256"]
+                ):
+                    self.invalid = True
+                    return
+                self.request = key
+            elif self.request is not None and key == self.request and "method" not in event:
+                result = event.get("result")
+                if (
+                    self.complete
+                    or type(key) is not type(self.request)
+                    or "error" in event
+                    or not isinstance(result, dict)
+                    or result.get("stopReason") != "end_turn"
+                ):
+                    self.invalid = True
+                    return
+                self.complete = True
+        if len(self.buffer) > 1024 * 1024:
+            self.invalid = True
+            self.buffer.clear()
+
+    def matches(self):
+        return self.complete and not self.invalid and not self.buffer.strip()
+
+
 def explicit_release(directory, data):
-    """A detached writer can relinquish its own launch using the existing adapter contract."""
     token = directory / "worker-writer.done"
-    return bool(
-        data.get("agent_launch")
-        and not data.get("released")
+    return (
+        data.get("ownership") == "delegated"
         and token.exists()
         and read_record(token, 128) == data["writer_id"].encode()
     )
+
+
+def ownership(path, data):
+    reply = json.loads(read_record(path, 16 * 1024 * 1024))
+    if (
+        not isinstance(reply, dict)
+        or type(reply.get("worker_version")) is not int
+        or reply["worker_version"] != 1
+        or reply.get("attempt") != data["attempt"]
+        or reply.get("challenge") != data["writer_id"]
+    ):
+        return None
+    return reply.get("ownership")
 
 
 def now():
@@ -183,7 +263,7 @@ def terminal_result(path: Path) -> tuple[str, os.stat_result] | None:
 
 
 @contextmanager
-def prompt_output():
+def prompt_output(turn=None):
     """Keep only a bounded suffix in memory. A queue may hold stdout open after exit."""
     tail = bytearray()
     done = threading.Event()
@@ -202,10 +282,11 @@ def prompt_output():
                 return
             if not chunk:
                 return
-            tail.extend(chunk)
-            del tail[:-65536]
-            if done.is_set():
-                return
+            if turn is not None:
+                turn.feed(chunk)
+            else:
+                tail.extend(chunk)
+                del tail[:-65536]
 
     with reader, writer:
         thread = threading.Thread(target=drain)
@@ -371,12 +452,22 @@ class Deadline(PromptClock):
 
     def _check_writer(self, data: dict, *, legacy=False) -> None:
         if data.get("agent_launch") and not data.get("released"):
-            if self.foreground and (
-                data.get("end_turn")
-                or (data.get("expiry") == "worker-timeout" and data.get("writer_stopped_at"))
+            if (
+                self.foreground
+                and not os.path.lexists(self.result)
+                and (
+                    data.get("retry_released")
+                    or (data.get("expiry") == "worker-timeout" and data.get("writer_stopped_at"))
+                )
             ):
                 return
-            if explicit_release(self.path.parent, data):
+            if (
+                data.get("retry_released") is True
+                and data.get("end_turn") is True
+                and data.get("exit") == 0
+                and not os.path.lexists(self.result)
+                and explicit_release(self.path.parent, data)
+            ):
                 return
             blocked("agent completion unconfirmed")
         if independent(data):
@@ -411,7 +502,9 @@ class Deadline(PromptClock):
                 "controller-busy", f"inspect attempt {self.attempt}: {reason}", attempt=self.attempt
             )
 
-        if data.get("agent_launch") and (
+        if not data.get("released"):
+            park("writer live or completion unconfirmed")
+        if independent(data) and (
             not data.get("launch_token")
             or (
                 (sys.platform.startswith("linux") or sys.platform == "darwin")
@@ -422,10 +515,39 @@ class Deadline(PromptClock):
             )
         ):
             park("process identity unavailable")
+        if (
+            not all(data.get(k) for k in ("acpx_record_id", "acp_session_id", "session_name", "launch_token"))
+            or type(data.get("request_id")) not in (int, str)
+            or data.get("workspace_sha256")
+            != hashlib.sha256(
+                os.fsencode(
+                    Path(
+                        json.loads(read_record(self.path.with_name("packet.json"), 16 * 1024 * 1024))[
+                            "workspace"
+                        ]
+                    ).resolve()
+                )
+            ).hexdigest()
+        ):
+            park("worker identity missing or changed")
+        kind = ownership(self.result, data)
+        if (
+            kind != data.get("ownership")
+            or kind not in ("direct", "delegated")
+            or (kind == "direct" and os.path.lexists(self.done))
+            or (
+                kind == "delegated"
+                and (
+                    not explicit_release(self.path.parent, data)
+                    or hashlib.sha256(read_record(self.done, 128)).hexdigest() != data.get("release_sha256")
+                )
+            )
+        ):
+            park("writer release missing or changed")
         if data.get("store_uuid") != self.run.meta["store"]["store_uuid"]:
             park("store identity changed")
         if (
-            data.get("agent_launch")
+            independent(data)
             and (sys.platform.startswith("linux") or sys.platform == "darwin")
             and any(
                 process_state(data[key], data[tick]) == "unknown"
@@ -437,10 +559,6 @@ class Deadline(PromptClock):
             )
         ):
             park("process identity changed")
-        if not data.get("released") and data.get("expiry"):
-            park("original deadline expired; inspect worker effects")
-        if not data.get("released"):
-            park("writer live or completion unconfirmed")
         proof = self.path.with_name("worker-completion.json")
         if (
             proof.is_symlink()
@@ -541,13 +659,17 @@ class Deadline(PromptClock):
                         deadline_at=(utc + timedelta(seconds=seconds)).isoformat(),
                     )
                 data = self.data
-                writer = uuid.uuid4().hex
+                writer = self.challenge if self.native or self.agent else uuid.uuid4().hex
                 data.update(writer_id=writer)
                 supervised = self.native or self.agent
                 if supervised:
                     if os.path.lexists(self.result):
                         blocked(f"inspect attempt {self.attempt}: result predates dispatch")
                     packet = self.path.with_name("packet.json")
+                    if not all(
+                        self.session["native"].get(key) for key in ("acpx_record_id", "acp_session_id")
+                    ):
+                        blocked("worker session identity unavailable")
                     if self.native and (
                         doc.get("native", {}).get("phase") != "running" or doc["native"]["pid"] != os.getpid()
                     ):
@@ -559,6 +681,15 @@ class Deadline(PromptClock):
                         (self.path.parent / "agent-worker").touch(exist_ok=True)
                         data["agent_launch"] = (doc.get("prompt") or {}).get("prompt_id") or uuid.uuid4().hex
                     data.update(
+                        session_name=self.session["session_name"],
+                        acpx_record_id=self.session["native"]["acpx_record_id"],
+                        acp_session_id=self.session["native"]["acp_session_id"],
+                        workspace_sha256=hashlib.sha256(
+                            os.fsencode(
+                                Path(json.loads(read_record(packet, 16 * 1024 * 1024))["workspace"]).resolve()
+                            )
+                        ).hexdigest(),
+                        prompt_sha256=hashlib.sha256(read_record(Path(argv[-1]))).hexdigest(),
                         dispatcher_pid=os.getpid(),
                         dispatcher_tick=process_identity(os.getpid()),
                         launch_token=doc.get("token"),
@@ -576,6 +707,9 @@ class Deadline(PromptClock):
                     "writer_stopped_at",
                     "result_observed",
                     "observed_sha256",
+                    "retry_released",
+                    "ownership",
+                    "request_id",
                     "end_turn",
                     "terminal_sha256",
                 ):
@@ -589,10 +723,9 @@ class Deadline(PromptClock):
                         if supervised
                         else [sys.executable, "-c", gate, *argv],
                         cwd=cwd,
-                        env=env
-                        if self.native
-                        else {
+                        env={
                             **env,
+                            **({"MOMOTRON_WORKER_RPC": "1"} if supervised else {}),
                             "MOMOTRON_WRITER_ID": writer,
                             "MOMOTRON_WRITER_DONE": str(self.done.absolute()),
                         },
@@ -633,7 +766,13 @@ class Deadline(PromptClock):
             proc, authorized = self._launch(argv, cwd, env, seconds, output)
             data = self._evidence()
             if independent(data):
-                proc.wait(timeout=max(0, self.remaining()) + 2 * GRACE + 1)
+                while proc.poll() is None:
+                    try:
+                        proc.wait(timeout=min(0.15, max(0, self.remaining()) + 2 * GRACE + 1))
+                    except subprocess.TimeoutExpired:
+                        state = json.loads(read_record(self.path))
+                        if state.get("waiting_for_writer"):
+                            blocked("writer release pending")
                 try:
                     observed = json.loads(read_record(self.path))
                 except (OSError, ValueError) as exc:
@@ -714,7 +853,15 @@ def native_proof(data):
                 if "launch_token" in data
                 else ()
             ),
+            "session_name",
+            "acpx_record_id",
+            "acp_session_id",
+            "workspace_sha256",
+            "prompt_sha256",
+            "request_id",
+            "ownership",
             "packet_sha256",
+            *(("release_sha256",) if data["ownership"] == "delegated" else ()),
             "host",
             "boot",
             "writer_id",
@@ -753,7 +900,8 @@ def wait_native(filename, *argv):
     deadline = PromptClock(path, data)
     if deadline.remaining() <= 0:
         return
-    with prompt_output() as (output, tail):
+    turn = Turn(data)
+    with prompt_output(turn) as (output, _):
         proc = subprocess.Popen(
             argv,
             stdin=subprocess.DEVNULL,
@@ -773,8 +921,29 @@ def wait_native(filename, *argv):
     reply = terminal_result(path.with_name("result.json"))
     if data.get("agent_launch") and not reply and data.get("exit") == 0 and not data.get("expiry"):
         # A normal foreground end_turn with no reply is handled by the dispatcher.
-        data["end_turn"] = ended_turn(tail)
-    if rc == 0 and reply and not data.get("expiry"):
+        data["end_turn"] = turn.matches()
+        if turn.matches() and not os.path.lexists(path.with_name("result.json")):
+            data.update(ownership="delegated", request_id=turn.request)
+            data["retry_released"] = explicit_release(path.parent, data) and deadline.remaining() > 0
+    if rc == 0 and reply and turn.matches() and not data.get("expiry"):
+        result = path.with_name("result.json")
+        data.update(request_id=turn.request, ownership=ownership(result, data))
+        token = path.with_name("worker-writer.done")
+        if data["ownership"] == "delegated":
+            data["waiting_for_writer"] = True
+            deadline.save()
+            while not token.exists() and deadline.remaining() > 0:
+                time.sleep(max(0, min(0.05, deadline.remaining())))
+            if not explicit_release(path.parent, data):
+                return
+            data.pop("waiting_for_writer")
+            data["release_sha256"] = hashlib.sha256(read_record(token, 128)).hexdigest()
+        elif data["ownership"] != "direct" or os.path.lexists(token):
+            deadline.save()
+            return
+        if deadline.remaining() <= 0 or terminal_result(result) != reply:
+            deadline.save()
+            return
         if (
             hashlib.sha256(read_record(path.with_name("packet.json"), 16 * 1024 * 1024)).hexdigest()
             != data["packet_sha256"]
@@ -788,6 +957,9 @@ def wait_native(filename, *argv):
             released=True,
             artifacts_sha256=artifact_fingerprint(path.parent),
         )
+        data["finished"] = time.monotonic()
+        if deadline.remaining() <= 0 or terminal_result(result) != reply:
+            return
         atomic_write(
             path.with_name("worker-completion.json"), json.dumps(native_proof(data), sort_keys=True).encode()
         )
@@ -887,7 +1059,12 @@ def activity(run, doc, live):
             and data.get("native_launch")
         ):
             return info
-        if explicit_release(directory, data):
+        if (
+            data.get("retry_released") is True
+            and data.get("end_turn") is True
+            and explicit_release(directory, data)
+            and not os.path.lexists(directory / "result.json")
+        ):
             return {}
         dispatcher = process_state(pin["dispatcher_pid"], pin["dispatcher_tick"])
         waiter = process_state(pin["pgid"], pin["waiter_tick"])

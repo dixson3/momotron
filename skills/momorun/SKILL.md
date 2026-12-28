@@ -18,6 +18,11 @@ Use the installed `momotron` skill for the plan lifecycle, packet contracts, ope
 
 For example, if `"$MOMORUN_DIR/scripts/execute" demo "$PWD"` pauses and a newer Sol appears, rerun `"$MOMORUN_DIR/scripts/execute" demo "$PWD"` in the original worktree. The saved ID still applies to both sessions. For a new validated plan in its own delivery worktree, `"$MOMORUN_DIR/scripts/execute" next "$PWD"` selects the newer Sol.
 
+For worker prompts the transport passes JSON-RPC stdout privately to Momotron's waiter when
+`MOMOTRON_WORKER_RPC=1` and `MOMOTRON_PROMPT_ROLE=worker`. Preserve the exit status and suppress stderr.
+Controller prompts log status only. Use the current prompt's challenge and writer release instructions
+on every turn, including reused sessions.
+
 ## Report to the overseeing session
 
 The session that accepted the delivery owns progress reporting. When periodic monitoring is requested, use the requested cadence, defaulting to five minutes. In pi, schedule one read-only, one-shot agent from that session. Before a run exists, report a concrete planning or review checkpoint. During execution, have the agent call:
