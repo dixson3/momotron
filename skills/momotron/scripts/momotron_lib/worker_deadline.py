@@ -497,9 +497,9 @@ class Deadline(PromptClock):
         blocked("worker completion unconfirmed")
 
     def verify_native(self, data):
-        def park(reason) -> NoReturn:
+        def park(reason, **detail) -> NoReturn:
             raise MomoError(
-                "controller-busy", f"inspect attempt {self.attempt}: {reason}", attempt=self.attempt
+                "controller-busy", f"inspect attempt {self.attempt}: {reason}", attempt=self.attempt, **detail
             )
 
         if not data.get("released"):
@@ -581,7 +581,7 @@ class Deadline(PromptClock):
             not self.path.with_name("pending.json").exists()
             and artifact_fingerprint(self.path.parent) != data["artifacts_sha256"]
         ):
-            park("declared artifact changed")
+            park("declared artifact changed", evidence="released-artifact-mismatch")
         if (
             not data["start"] <= data["finished"] <= min(time.monotonic(), data["deadline"])
             or type(data["exit"]) is not int
@@ -1003,9 +1003,44 @@ def activity(run, doc, live):
         or any(c not in "0123456789abcdef" for c in attempt)
     ):
         return {}
-    if not doc.get("dispatch_attempt") and attempt not in (doc.get("worker_starts") or {}):
-        return {}
     directory = run.path / "attempts" / attempt
+    claim = doc.get("dispatch_claim")
+    if isinstance(claim, dict) and claim.get("tool") is True and claim.get("attempt") == attempt:
+        if (
+            directory.is_symlink()
+            or directory.parent.is_symlink()
+            or (
+                os.path.lexists(directory / "native-effect")
+                and not os.path.lexists(directory / "pending.json")
+            )
+        ):
+            return dict(
+                attempt=attempt,
+                owner=claim.get("owner"),
+                reason="uncertain-tool-effects",
+                next_action="inspect with operator",
+            )
+        return {}
+    if attempt not in (doc.get("worker_starts") or {}):
+        if not doc.get("dispatch_attempt"):
+            return {}
+        if (
+            not directory.is_symlink()
+            and not directory.parent.is_symlink()
+            and not any(
+                os.path.lexists(directory / name)
+                for name in (
+                    "result.json",
+                    "pending.json",
+                    "worker-deadline.json",
+                    "worker-completion.json",
+                    "agent-worker",
+                    "native-worker",
+                    "worker-started",
+                )
+            )
+        ):
+            return {}
     info = dict(
         attempt=attempt,
         owner=current.get("owner"),

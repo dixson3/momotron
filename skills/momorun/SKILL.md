@@ -33,6 +33,8 @@ The session that accepted the delivery owns progress reporting. When periodic mo
 
 The helper passes through `graph observe --compact --expect-run RUN_ID` JSON. Both normal progress and blocked-human observations exit successfully. Superseded runs exit 13 with expected and actual run IDs, and observation errors retain their CLI status.
 
+For a recovery hold, report `recovery.owner`, `attempt`, `reason`, `evidence` and `next_action` together. Pause launch automation and bring the worker and tool effects to the operator. Preserve edits and receipts. Wait for a live dispatch. After independently verified restoration use the [same-run recovery commands](../../docs/graph-runtime.md#prompt-timeouts-and-recovery) only on explicit operator instruction.
+
 Relay the current owner, closed-task count, controller health and pending decisions. Keep the run ID and timer ID with the delivery so a resumed session can find the existing timer. Rearm after each report while work continues. Stop at completion, cancellation or an operator gate. Discard late reports from superseded runs. If the host cannot schedule a session notification, tell the operator which updates it can deliver.
 
 ## Post-implementation review

@@ -981,7 +981,24 @@ In agent mode run each verb in the foreground, await its envelope and loop after
 
 Momotron checks PID reuse against Linux process start ticks or the macOS process start time from `proc_pidinfo`. If it cannot verify identity, inspect the attempt before taking further action.
 
-Both modes use an independent waiter for new synchronous prompts. `completion-awaiting-validation` records a timely release. Verify the store with `momotron resume PLAN`, then explicitly run `momotron graph execute PLAN --run ID --workspace DIR` there. Recovery checks the launch, writer, packet, reply, artifacts and submission. For a dead worker without a result, unknown identity, missing proof or uncertain effects, inspect the attempt and its receipts with the operator before retrying. A process exit, an idle adapter queue or an old end-turn event alone cannot authorize recovery.
+Both modes use an independent waiter for new synchronous prompts. `completion-awaiting-validation` identifies a timely writer release.
+
+Inspect a lost dispatch from the original project. Use the plan, run ID and absolute workspace from the launch. The read-only observer reports the same `recovery` decision in both views. A live writer means wait and observe (execution exit 12). A timely release still needs validation. A `hold` identifies the owner, attempt, launch when known, evidence, reason and next action. Execution returns `blocked-human` (11) before opening sessions or reserving another controller. The hold lives in `controller/worker-recovery.json` under that run. Resume verifies the pinned project and store. Observation and resume leave the hold intact.
+
+```bash
+momotron graph observe PLAN --compact --expect-run ID
+momotron graph observe PLAN --run ID
+momotron graph resume PLAN --run ID
+```
+
+Keep the run parked. Preserve edits and investigate possible worker or tool effects with the operator. Missing completion proof or uncertain ownership requires investigation. Keep receipts intact. A graph answer can resolve only an actual request. For a released or formatted artifact mismatch, first preserve current work. If the exact expected bytes are independently known and safe to restore, restore only those workspace bytes. With operator authorization, verify the same run and request an explicit recheck in its original checkout.
+
+```bash
+momotron graph resume PLAN --run ID
+momotron graph execute PLAN --run ID --workspace DIR --wait
+```
+
+Execution rechecks original evidence before either launch, including the first formatted submission if PIM still reports running. A matching PIM acceptance replays the stored digest. Check the run directory reported by resume after delivery with `momotron graph publish PLAN --run ID --workspace DIR --refuse-drift`, then `momotron graph verify RUN_DIR` and `momotron graph inspect RUN_DIR`. Both offline commands accept a relocated published directory without its live store or checkout. Keep historical `runs/` records at their existing paths.
 
 After interruption, check the existing run and workspace with `graph observe`, verify the same store with `resume`, then explicitly use `graph execute PLAN --run ID --workspace DIR`. For a live or uncertain writer, changed evidence or possible external tool effects, keep the workspace and attempt files intact. Inspect the named attempt, worker session and external effects with the operator. Process disappearance and the presence of a reply file alone do not prove safe completion. Only a new eligible attempt receives a fresh clock.
 

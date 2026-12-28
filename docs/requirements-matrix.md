@@ -15,7 +15,7 @@ The [architecture decisions](architecture.md) define these IDs. The coverage tes
 | REQ-MOMO-004 | `test_graph_layout.py` |
 | REQ-MOMO-005 | `test_graph_execute.py`, `test_native_recovery.py` |
 | REQ-MOMO-006 | `test_graph_execute.py`, `test_ledger.py` |
-| REQ-MOMO-007 | `test_graph_execute.py`, `test_graph_tools.py`, `test_native_recovery.py`, `test_pim_backend.py`, `test_pim_coordination.py`, `test_pim_replay_formats.py`, `test_pim_shared_workspace.py`, `test_pim_submit_contract.py` |
+| REQ-MOMO-007 | `test_graph_execute.py`, `test_graph_tools.py`, `test_native_recovery.py`, `test_surviving_dispatch.py`, `test_pim_backend.py`, `test_pim_coordination.py`, `test_pim_replay_formats.py`, `test_pim_shared_workspace.py`, `test_pim_submit_contract.py` |
 | REQ-MOMO-008 | `test_graph_execute.py`, `test_native_controller.py` |
 | REQ-MOMO-009 | `test_graph_feedback.py` |
 | REQ-MOMO-010 | `test_graph_feedback.py` |
@@ -25,9 +25,9 @@ The [architecture decisions](architecture.md) define these IDs. The coverage tes
 | REQ-MOMO-014 | `test_findings_check.py`, `test_graph_planning.py` |
 | REQ-MOMO-015 | `test_graph_execute.py`, `test_native_controller.py` |
 | REQ-MOMO-016 | `test_graph_lease.py`, `test_native_controller.py` |
-| REQ-MOMO-017 | `test_graph_execute.py`, `test_native_recovery.py` |
+| REQ-MOMO-017 | `test_graph_execute.py`, `test_native_recovery.py`, `test_surviving_dispatch.py` |
 | REQ-MOMO-018 | `test_graph_lease.py`, `test_native_controller.py` |
-| REQ-MOMO-019 | `test_graph_execute.py`, `test_graph_layout.py`, `test_graph_record.py`, `test_native_recovery.py` |
+| REQ-MOMO-019 | `test_graph_execute.py`, `test_graph_layout.py`, `test_graph_record.py`, `test_native_recovery.py`, `test_surviving_dispatch.py` |
 | REQ-MOMO-020 | `test_installation.py`, `test_okf_boundary.py`, `test_okf_env.py`, `test_okf_pins.py`, `test_okf_portability.py`, `test_okf_protocol.py`, `test_okf_provider.py`, `test_okf_sync_e2e.py` |
 
 For REQ-MOMO-020, `test_installation.py` checks the distribution inventories and exercises the packaged OKF sync example from an installed wheel and an independent skill copy. `test_okf_sync_e2e.py` drives isolated PIM stores through foreground evidence comparison, operator review, offline validation, graph settlement, recovery and publication. It covers concurrent stores, directory substitution, interrupted installation, reconciliation, receipt verification, acknowledgement replay and post-acceptance drift. See the [review and recovery commands](graph-runtime.md#review-and-apply-a-selected-okf-revision) and [authority boundaries](architecture.md#adr-017--require-independent-evidence-approval-and-installation-records-for-okf-updates).
