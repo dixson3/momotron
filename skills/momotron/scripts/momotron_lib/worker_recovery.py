@@ -148,7 +148,10 @@ def _validate(pl, doc, directory):
     ):
         if not os.path.lexists(directory / filename):
             return reason
-    data = json.loads(W.read_record(directory / "worker-deadline.json"))
+    try:
+        data = json.loads(W.read_record(directory / "worker-deadline.json"))
+    except (OSError, ValueError, RecursionError):
+        return "recovery-unverified"
     if not isinstance(data, dict) or not data.get("released"):
         return "release-unconfirmed"
     if (
@@ -174,8 +177,11 @@ def _validate(pl, doc, directory):
             return "released-artifact-mismatch"
         return "launch-mismatch"
     if os.path.lexists(pending):
-        record = json.loads(W.read_record(pending, 16 * 1024 * 1024))
-        if record.get("attempt") != attempt:
+        try:
+            record = json.loads(W.read_record(pending, 16 * 1024 * 1024))
+        except (OSError, ValueError, RecursionError):
+            return "recovery-unverified"
+        if not isinstance(record, dict) or record.get("attempt") != attempt:
             return "submission-mismatch"
         X.verify_submission(pl, record)
         if record["kind"] == "complete":

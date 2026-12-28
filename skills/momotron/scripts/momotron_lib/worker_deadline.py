@@ -371,6 +371,9 @@ class PromptClock:
 
 
 class Deadline(PromptClock):
+    session: dict
+    challenge: str
+
     def __init__(self, run, attempt, directory: Path, guard, read, write):
         self.run = run
         self.attempt = attempt

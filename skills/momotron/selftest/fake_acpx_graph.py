@@ -29,12 +29,22 @@ from typing import Any
 
 args = sys.argv[1:]
 LOG = os.environ["FAKE_ACPX_LOG"]
-with open(LOG, "a") as fh:
-    fh.write(json.dumps(args) + "\n")
+try:
+    with open(LOG, "a") as fh:
+        fh.write(json.dumps(args) + "\n")
+except OSError as exc:
+    sys.exit(f"cannot log fake acpx invocation: {exc}")
 if args == ["--version"]:
     print("0.22.0-fake-graph")
     sys.exit(0)
 DB = LOG + ".db.json"
+
+
+def read_object(path):
+    try:
+        return json.loads(Path(path).read_bytes())
+    except (OSError, ValueError, RecursionError) as exc:
+        sys.exit(f"invalid fake acpx input {path}: {exc}")
 
 
 def opt(name):
@@ -42,12 +52,12 @@ def opt(name):
 
 
 def load():
-    return json.load(open(DB)) if os.path.exists(DB) else {"sessions": {}, "prompts": []}
+    return read_object(DB) if os.path.exists(DB) else {"sessions": {}, "prompts": []}
 
 
 def save(db):
     tmp = f"{DB}.{os.getpid()}.tmp"
-    json.dump(db, open(tmp, "w"))
+    Path(tmp).write_text(json.dumps(db))
     os.replace(tmp, DB)
 
 
@@ -69,7 +79,7 @@ def record_prompt(db, name, **kw):
 
 
 def controller(name, packet_path):
-    packet = json.load(open(packet_path))
+    packet = read_object(packet_path)
     verbs = packet["verbs"]
     pause = os.environ.get("FAKE_CONTROLLER_PAUSE")
     crash = os.environ.get("FAKE_CONTROLLER_CRASH") or ""
@@ -190,10 +200,17 @@ if words[:1] == ["prompt"]:
     if f"{cwd}\0{name}" not in db["sessions"]:
         print("no such session", file=sys.stderr)
         sys.exit(4)
-    text = open(str(opt("-f"))).read()
-    if os.environ.get("FAKE_GRAPH_ECHO_PATHS"):
-        print(text, end="")
+    try:
+        text = Path(str(opt("-f"))).read_text()
+    except (OSError, UnicodeError) as exc:
+        sys.exit(f"invalid fake acpx prompt: {exc}")
     m = re.search(r"controller packet at: (.+)$", text, re.M)
+    if os.environ.get("FAKE_GRAPH_ECHO_PATHS"):
+        if m:
+            print(text, end="")
+        else:
+            event = {"jsonrpc": "2.0", "method": "notifications/message", "params": {"data": text}}
+            print(json.dumps(event, ensure_ascii=False))
     if m:
         record_prompt(db, name, role="controller", packet=m.group(1).strip())
         controller(name, m.group(1).strip())
@@ -202,10 +219,13 @@ if words[:1] == ["prompt"]:
     if pm is None or rm is None:
         sys.exit(5)  # malformed prompt: no result is written
     packet_path, result_path = pm.group(1).strip(), rm.group(1).strip()
-    packet = json.load(open(packet_path))
+    packet = read_object(packet_path)
     owner = packet["owner"]
     record_prompt(db, name, role="worker", attempt=packet["attempt"], owner=owner, hook=packet.get("hook"))
-    challenge = re.search(r"challenge=([a-f0-9]+)", text).group(1)
+    challenge_match = re.search(r"challenge=([a-f0-9]+)", text)
+    if challenge_match is None:
+        sys.exit(5)
+    challenge = challenge_match.group(1)
     session = db["sessions"][f"{cwd}\0{name}"]["acp"]
     fault = os.environ.get("FAKE_TURN_FAULT") if owner == "t2" else None
     params = {
@@ -269,7 +289,7 @@ Path(sys.argv[1] + ".finished").touch()
         # This prompt has no delegated work. Release this launch before killing its dispatcher.
         Path(os.environ["MOMOTRON_WRITER_DONE"]).write_text(os.environ["MOMOTRON_WRITER_ID"])
         try:
-            pin = json.loads(Path(packet["result_path"]).with_name("worker-deadline.json").read_text())
+            pin = read_object(Path(packet["result_path"]).with_name("worker-deadline.json"))
             target = pin.get("dispatcher_pid", os.getppid())
             if type(target) is not int or target <= 1:
                 sys.exit(71)
@@ -284,6 +304,7 @@ Path(sys.argv[1] + ".finished").touch()
     marker = os.environ.get("FAKE_WORKER_PAUSE")
     while marker and os.path.exists(marker):
         time.sleep(0.1)
+    reply: dict
     if f"{owner}:{packet.get('hook')}" in (os.environ.get("FAKE_GRAPH_HOOK_UPDATE") or "").split(","):
         reply = {
             "status": "succeeded",
@@ -303,8 +324,7 @@ Path(sys.argv[1] + ".finished").touch()
     elif owner in (os.environ.get("FAKE_GRAPH_FAIL") or "").split(","):
         reply = {"status": "failed", "summary": f"cannot do {owner}"}
     else:
-        with open(os.path.join(packet["workspace"], f"{owner}.txt"), "w") as out:
-            out.write(packet["issue"]["title"] + "\n")
+        (Path(packet["workspace"]) / f"{owner}.txt").write_text(packet["issue"]["title"] + "\n")
         reply = {
             "status": "succeeded",
             "summary": f"did {owner}",
@@ -317,9 +337,7 @@ Path(sys.argv[1] + ".finished").touch()
         first = next(p for p in db["prompts"] if p.get("owner") == "t1")
         previous = Path(result_path).parent.parent / first["attempt"] / "result.json"
         Path(result_path).write_bytes(previous.read_bytes())
-        os.kill(
-            json.loads(Path(result_path).with_name("worker-deadline.json").read_text())["dispatcher_pid"], 9
-        )
+        os.kill(read_object(Path(result_path).with_name("worker-deadline.json"))["dispatcher_pid"], 9)
     elif fault != "missing":
         Path(result_path).write_text(json.dumps(reply))
     print(json.dumps(response))

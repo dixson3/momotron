@@ -17,8 +17,11 @@ for line in sys.stdin:
         result = {"sessionId": "local-test"}
     elif method == "session/prompt":
         text = request["params"]["prompt"][0]["text"]
-        packet = json.loads(Path(re.search(r"context packet at: (.+)", text).group(1)).read_bytes())
-        challenge = re.search(r"challenge=([a-f0-9]+)", text).group(1)
+        context = re.search(r"context packet at: (.+)", text)
+        token = re.search(r"challenge=([a-f0-9]+)", text)
+        assert context and token
+        packet = json.loads(Path(context.group(1)).read_bytes())
+        challenge = token.group(1)
         owner = packet["owner"]
         if owner == "t2" and Path("mismatch").exists():
             challenge = "wrong"

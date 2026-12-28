@@ -770,10 +770,20 @@ def _published_worker_reply(pl, attempt: str, reply) -> dict:
     required = {name: f"file:{directory}/{name}.json" for name in ("pending", "result", "ack")}
     if not set(required.values()) <= indexed:
         raise MomoError("unknown-attempt", f"no sealed reply for attempt {attempt}", attempt=attempt)
-    records = {name: json.loads(archive._resolve(run, ref).read_text()) for name, ref in required.items()}
+
+    def sealed_record(ref):
+        try:
+            value = json.loads(archive._resolve(run, ref).read_text())
+        except (OSError, ValueError, RecursionError) as exc:
+            raise MomoError("archive-invalid", "cannot read sealed worker evidence") from exc
+        if not isinstance(value, dict):
+            raise MomoError("archive-invalid", "expected a sealed worker record")
+        return value
+
+    records = {name: sealed_record(ref) for name, ref in required.items()}
     submitted, _ = secrets.scan_value(reply)
     if submitted != records["result"]:
-        index = json.loads(archive._resolve(run, f"file:{archive.INDEX_REL}").read_text())
+        index = sealed_record(f"file:{archive.INDEX_REL}")
         original = rewrites.digest((json.dumps(submitted, indent=1, sort_keys=True) + "\n").encode())
         json_sha = rewrites.json_digest(submitted)
         if not any(
