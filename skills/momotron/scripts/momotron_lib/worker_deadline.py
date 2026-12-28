@@ -1,6 +1,7 @@
 """Attempt-local prompt deadlines. The caller owns the attempt lock throughout."""
 
 import ctypes
+import errno
 import hashlib
 import json
 import math
@@ -9,6 +10,7 @@ import platform
 import signal
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import threading
@@ -24,6 +26,80 @@ from .errors import MomoError
 from .ledger import atomic_write
 
 GRACE = 60
+
+
+def read_record(path, limit=1024 * 1024):
+    """Bound local evidence reads and refuse links, devices and pipes."""
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError("unsafe record")
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            raise ValueError("invalid record")
+        raw = stream.read(limit + 1)
+        if len(raw) != info.st_size:
+            raise ValueError("record changed")
+        return raw
+
+
+# Darwin sys/proc_info.h, struct proc_bsdinfo. Read only status, PID and
+# start timeval. Require the full ABI size before interpreting any field.
+_BSD_INFO = struct.Struct("=4xI4xI104xQQ")
+
+
+def _darwin_process(pid: int) -> tuple[int, bool]:
+    proc_pidinfo = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True).proc_pidinfo
+    proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+    proc_pidinfo.restype = ctypes.c_int
+    buf = ctypes.create_string_buffer(_BSD_INFO.size)
+    ctypes.set_errno(0)
+    count = proc_pidinfo(pid, 3, 0, buf, len(buf))  # PROC_PIDTBSDINFO
+    if count != len(buf):
+        if count <= 0 and ctypes.get_errno() == errno.ESRCH:
+            raise ProcessLookupError(pid)
+        raise ValueError("process identity unavailable")
+    status, actual, seconds, micros = _BSD_INFO.unpack(buf.raw)
+    if actual != pid or not seconds or micros >= 1_000_000:
+        raise ValueError("invalid process identity")
+    return seconds * 1_000_000 + micros, status == 5  # SZOMB
+
+
+def _process_start(pid: int) -> tuple[int, bool]:
+    if sys.platform == "darwin":
+        return _darwin_process(pid)
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_bytes().rsplit(b") ", 1)[1].split()
+    except FileNotFoundError:
+        if Path("/proc/self/stat").exists():
+            raise ProcessLookupError(pid) from None
+        raise
+    return int(fields[19]), fields[0] in (b"Z", b"X")
+
+
+def process_identity(pid):
+    if type(pid) is not int or not 0 < pid <= 2**31 - 1:
+        return None
+    try:
+        tick, dead = _process_start(pid)
+        return None if dead else tick
+    except (OSError, ValueError, IndexError, AttributeError):
+        return None
+
+
+def independent(data):
+    return bool(data.get("native_launch") or data.get("agent_launch"))
+
+
+def explicit_release(directory, data):
+    """A detached writer can relinquish its own launch using the existing adapter contract."""
+    token = directory / "worker-writer.done"
+    return bool(
+        data.get("agent_launch")
+        and not data.get("released")
+        and token.exists()
+        and read_record(token, 128) == data["writer_id"].encode()
+    )
 
 
 def now():
@@ -86,7 +162,7 @@ def terminal_result(path: Path) -> tuple[str, os.stat_result] | None:
         before = path.lstat()
         if not stat.S_ISREG(before.st_mode):
             blocked("worker result is not a regular file")
-        raw = path.read_bytes()
+        raw = read_record(path, 16 * 1024 * 1024)
         after = path.lstat()
         # Reading the file itself may advance atime.
         if (
@@ -224,6 +300,8 @@ class Deadline(PromptClock):
         self.read = read
         self.write = write
         self.native = False
+        self.agent = False
+        self.foreground = False
         self.data: dict[str, Any] | None = None
         # A previous observation cannot authorize a different manual submission after expiry.
         self._observed: str | None = None
@@ -234,6 +312,7 @@ class Deadline(PromptClock):
                 if attempt not in starts and not os.path.lexists(self.path):
                     for name in (
                         "native-worker",
+                        "agent-worker",
                         "worker-completion.json",
                         "worker-started",
                         "worker.log",
@@ -244,11 +323,13 @@ class Deadline(PromptClock):
                             blocked("worker start evidence unavailable")
                     return
                 pin = starts[attempt]
+                if (directory / "agent-worker").exists() and not pin.get("agent_launch"):
+                    blocked("agent proof missing")
                 if (directory / "native-worker").exists() and not pin.get("native_launch"):
                     blocked(f"inspect attempt {attempt}: native proof missing")
                 if not stat.S_ISREG(self.path.lstat().st_mode):
                     blocked("worker start evidence invalid")
-                data = json.loads(self.path.read_text(encoding="utf-8"))
+                data = json.loads(read_record(self.path))
                 required = {
                     "run",
                     "attempt",
@@ -289,7 +370,16 @@ class Deadline(PromptClock):
                 blocked("worker start evidence unreadable")
 
     def _check_writer(self, data: dict, *, legacy=False) -> None:
-        if data.get("native_launch"):
+        if data.get("agent_launch") and not data.get("released"):
+            if self.foreground and (
+                data.get("end_turn")
+                or (data.get("expiry") == "worker-timeout" and data.get("writer_stopped_at"))
+            ):
+                return
+            if explicit_release(self.path.parent, data):
+                return
+            blocked("agent completion unconfirmed")
+        if independent(data):
             self.verify_native(data)
             return
         # A synchronous acpx prompt has ended. Its idle queue can outlive the CLI.
@@ -299,7 +389,7 @@ class Deadline(PromptClock):
                 if not reply or reply[0] != digest:
                     blocked("worker terminal reply changed")
                 return
-            if data.get("end_turn") is True:
+            if data.get("end_turn") is True and not os.path.lexists(self.result):
                 return
         if alive(data["pgid"]) or writer_present(self.path.parent):
             blocked("worker process group still live or unknown")
@@ -321,14 +411,42 @@ class Deadline(PromptClock):
                 "controller-busy", f"inspect attempt {self.attempt}: {reason}", attempt=self.attempt
             )
 
+        if data.get("agent_launch") and (
+            not data.get("launch_token")
+            or (
+                (sys.platform.startswith("linux") or sys.platform == "darwin")
+                and any(
+                    type(data.get(k)) is not int or data[k] <= 0
+                    for k in ("dispatcher_tick", "adapter_tick", "waiter_tick")
+                )
+            )
+        ):
+            park("process identity unavailable")
         if data.get("store_uuid") != self.run.meta["store"]["store_uuid"]:
             park("store identity changed")
+        if (
+            data.get("agent_launch")
+            and (sys.platform.startswith("linux") or sys.platform == "darwin")
+            and any(
+                process_state(data[key], data[tick]) == "unknown"
+                for key, tick in (
+                    ("dispatcher_pid", "dispatcher_tick"),
+                    ("pgid", "waiter_tick"),
+                    ("adapter_pid", "adapter_tick"),
+                )
+            )
+        ):
+            park("process identity changed")
         if not data.get("released") and data.get("expiry"):
             park("original deadline expired; inspect worker effects")
         if not data.get("released"):
             park("writer live or completion unconfirmed")
         proof = self.path.with_name("worker-completion.json")
-        if proof.is_symlink() or not proof.is_file() or json.loads(proof.read_bytes()) != native_proof(data):
+        if (
+            proof.is_symlink()
+            or not proof.is_file()
+            or read_record(proof) != json.dumps(native_proof(data), sort_keys=True).encode()
+        ):
             park("completion evidence missing or changed")
         if data.get("expiry") or data.get("exit") != 0 or not data.get("terminal_sha256"):
             park("inspect possible worker effects or expired deadline")
@@ -336,14 +454,21 @@ class Deadline(PromptClock):
         if not found or found[0] != data["terminal_sha256"] or data["observed_sha256"] != found[0]:
             park("result missing or changed")
         packet = self.path.with_name("packet.json")
-        if packet.is_symlink() or hashlib.sha256(packet.read_bytes()).hexdigest() != data["packet_sha256"]:
+        if (
+            packet.is_symlink()
+            or hashlib.sha256(read_record(packet, 16 * 1024 * 1024)).hexdigest() != data["packet_sha256"]
+        ):
             park("packet changed")
         if (
             not self.path.with_name("pending.json").exists()
             and artifact_fingerprint(self.path.parent) != data["artifacts_sha256"]
         ):
             park("declared artifact changed")
-        if data["finished"] > data["deadline"] or data["finished"] < data["start"]:
+        if (
+            not data["start"] <= data["finished"] <= min(time.monotonic(), data["deadline"])
+            or type(data["exit"]) is not int
+            or data["released"] is not True
+        ):
             park("late completion")
         if (
             max(found[1].st_mtime, found[1].st_ctime)
@@ -398,7 +523,7 @@ class Deadline(PromptClock):
         try:
             with self.guard():
                 doc = self.read(self.run)
-                if self.data and self.data.get("native_launch"):
+                if self.data and (self.data.get("native_launch") or self.data.get("released")):
                     blocked(f"inspect attempt {self.attempt}: already launched")
                 if self.data is None:
                     start = time.monotonic()
@@ -418,20 +543,33 @@ class Deadline(PromptClock):
                 data = self.data
                 writer = uuid.uuid4().hex
                 data.update(writer_id=writer)
-                if self.native:
+                supervised = self.native or self.agent
+                if supervised:
                     if os.path.lexists(self.result):
                         blocked(f"inspect attempt {self.attempt}: result predates dispatch")
                     packet = self.path.with_name("packet.json")
-                    if doc.get("native", {}).get("phase") != "running" or doc["native"]["pid"] != os.getpid():
+                    if self.native and (
+                        doc.get("native", {}).get("phase") != "running" or doc["native"]["pid"] != os.getpid()
+                    ):
                         blocked("native reservation no longer current")
-                    (self.path.parent / "native-worker").touch(exist_ok=False)
+                    if self.native:
+                        (self.path.parent / "native-worker").touch(exist_ok=False)
+                        data["native_launch"] = doc["native"]["launch_id"]
+                    else:
+                        (self.path.parent / "agent-worker").touch(exist_ok=True)
+                        data["agent_launch"] = (doc.get("prompt") or {}).get("prompt_id") or uuid.uuid4().hex
                     data.update(
-                        native_launch=doc["native"]["launch_id"],
-                        packet_sha256=hashlib.sha256(packet.read_bytes()).hexdigest(),
+                        dispatcher_pid=os.getpid(),
+                        dispatcher_tick=process_identity(os.getpid()),
+                        launch_token=doc.get("token"),
+                        packet_sha256=hashlib.sha256(read_record(packet, 16 * 1024 * 1024)).hexdigest(),
                         store_uuid=self.run.meta["store"]["store_uuid"],
                     )
 
                 for key in (
+                    "adapter_pid",
+                    "adapter_tick",
+                    "finished",
                     "terminated_at",
                     "exit",
                     "writer_tick",
@@ -448,7 +586,7 @@ class Deadline(PromptClock):
                 try:
                     proc = subprocess.Popen(
                         child_argv("worker_deadline", "wait_native", str(self.path.absolute()), *argv)
-                        if self.native
+                        if supervised
                         else [sys.executable, "-c", gate, *argv],
                         cwd=cwd,
                         env=env
@@ -468,7 +606,13 @@ class Deadline(PromptClock):
                 if proc.stdin is None:
                     blocked("worker authorization channel unavailable")
                 try:
-                    data.update(pgid=proc.pid, launched_at=now().isoformat(), argv_seconds=argv_seconds)
+                    data.update(
+                        waiter_tick=process_identity(proc.pid),
+                        pgid=proc.pid,
+                        launched_at=now().isoformat(),
+                        argv_seconds=argv_seconds,
+                    )
+                    doc["dispatch_attempt"] = self.attempt
                     doc.setdefault("worker_starts", {})[self.attempt] = data.copy()
                     self.write(self.run, doc)
                     (self.path.parent / "worker-started").touch()
@@ -488,11 +632,17 @@ class Deadline(PromptClock):
         with prompt_output() as (output, tail):
             proc, authorized = self._launch(argv, cwd, env, seconds, output)
             data = self._evidence()
-            if self.native:
+            if independent(data):
                 proc.wait(timeout=max(0, self.remaining()) + 2 * GRACE + 1)
-                observed = json.loads(self.path.read_bytes())
+                try:
+                    observed = json.loads(read_record(self.path))
+                except (OSError, ValueError) as exc:
+                    raise MomoError(
+                        "controller-busy", "inspect worker completion evidence", attempt=self.attempt
+                    ) from exc
                 if not isinstance(observed, dict) or any(observed.get(k) != val for k, val in data.items()):
                     blocked(f"inspect attempt {self.attempt}: launch pin changed")
+                self.foreground = True
                 self._check_writer(observed)
                 self.data = observed
                 return observed["exit"]
@@ -514,8 +664,13 @@ class Deadline(PromptClock):
 
 def artifact_fingerprint(directory: Path) -> str:
     """Hash the declared file set without putting paths or worker output in receipts."""
-    packet = json.loads((directory / "packet.json").read_bytes())
-    reply = json.loads((directory / "result.json").read_bytes())
+    try:
+        packet = json.loads(read_record(directory / "packet.json", 16 * 1024 * 1024))
+        reply = json.loads(read_record(directory / "result.json", 16 * 1024 * 1024))
+    except (ValueError, OSError) as exc:
+        raise MomoError(
+            "controller-busy", "cannot verify worker artifact evidence", attempt=directory.name
+        ) from exc
     root = Path(packet["workspace"]).resolve(strict=True)
     names = (
         (reply.get("outputs") or {}).get("artifacts", []) if isinstance(reply.get("outputs"), dict) else []
@@ -542,7 +697,23 @@ def native_proof(data):
             "run",
             "store_uuid",
             "attempt",
-            "native_launch",
+            "native_launch" if data.get("native_launch") else "agent_launch",
+            *(
+                (
+                    "dispatcher_pid",
+                    "dispatcher_tick",
+                    "waiter_tick",
+                    "adapter_tick",
+                    "start",
+                    "seconds",
+                    "deadline_at",
+                    "observed_sha256",
+                    "argv_seconds",
+                    "launch_token",
+                )
+                if "launch_token" in data
+                else ()
+            ),
             "packet_sha256",
             "host",
             "boot",
@@ -566,9 +737,13 @@ def wait_native(filename, *argv):
     if os.read(0, 1) != b"1":
         return
     path = Path(filename)
-    data = json.loads(path.read_bytes())
+    try:
+        data = json.loads(read_record(path))
+    except (OSError, ValueError):
+        return  # No trustworthy launch record, so leave the adapter unstarted.
     if (
-        data["attempt"] != path.parent.name
+        not isinstance(data, dict)
+        or data.get("attempt") != path.parent.name
         or data["run"] != path.parents[2].name
         or data["pgid"] != os.getpid()
         or data["host"] != platform.node()
@@ -578,21 +753,34 @@ def wait_native(filename, *argv):
     deadline = PromptClock(path, data)
     if deadline.remaining() <= 0:
         return
-    with prompt_output() as (output, _):
+    with prompt_output() as (output, tail):
         proc = subprocess.Popen(
             argv,
             stdin=subprocess.DEVNULL,
             stdout=output.fileno(),
             stderr=subprocess.DEVNULL,
             start_new_session=True,
+            env=os.environ,
         )
-        data["adapter_pid"] = proc.pid
+        data.update(adapter_pid=proc.pid, adapter_tick=process_identity(proc.pid))
+        deadline.save()
         rc = deadline._wait(proc, data)
         data.update(exit=rc, terminated_at=now().isoformat(), finished=time.monotonic())
         if deadline.remaining() <= 0:
             data["expiry"] = "worker-timeout"
+    if data.get("expiry") and not alive(proc.pid):
+        data["writer_stopped_at"] = now().isoformat()
     reply = terminal_result(path.with_name("result.json"))
+    if data.get("agent_launch") and not reply and data.get("exit") == 0 and not data.get("expiry"):
+        # A normal foreground end_turn with no reply is handled by the dispatcher.
+        data["end_turn"] = ended_turn(tail)
     if rc == 0 and reply and not data.get("expiry"):
+        if (
+            hashlib.sha256(read_record(path.with_name("packet.json"), 16 * 1024 * 1024)).hexdigest()
+            != data["packet_sha256"]
+        ):
+            deadline.save()
+            return
         data.update(
             terminal_sha256=reply[0],
             observed_sha256=reply[0],
@@ -604,3 +792,148 @@ def wait_native(filename, *argv):
             path.with_name("worker-completion.json"), json.dumps(native_proof(data), sort_keys=True).encode()
         )
     deadline.save()
+
+
+def process_state(pid, tick):
+    if type(pid) is not int or pid <= 0 or pid > 2**31 - 1 or type(tick) is not int or tick <= 0:
+        return "unknown"
+    try:
+        start, dead = _process_start(pid)
+        if start != tick:
+            return "unknown"
+        return "dead" if dead else "live"
+    except ProcessLookupError:
+        return "dead"
+    except (OSError, ValueError, IndexError, AttributeError):
+        return "unknown"
+
+
+def timely_result(directory, data):
+    result = terminal_result(directory / "result.json")
+    if not result or result[0] != data["terminal_sha256"] or result[0] != data["observed_sha256"]:
+        return False
+    return (
+        max(result[1].st_mtime, result[1].st_ctime) < datetime.fromisoformat(data["deadline_at"]).timestamp()
+    )
+
+
+def activity(run, doc, live):
+    """Observe just the current attempt. Settlement alone reads workspace artifacts."""
+    current = doc.get("current") or {}
+    if not isinstance(current, dict):
+        return {}
+    attempt = doc.get("dispatch_attempt") or (
+        current.get("attempt") if doc.get("phase") == "dispatch" else None
+    )
+    if (
+        not isinstance(attempt, str)
+        or len(attempt) != 64
+        or any(c not in "0123456789abcdef" for c in attempt)
+    ):
+        return {}
+    if not doc.get("dispatch_attempt") and attempt not in (doc.get("worker_starts") or {}):
+        return {}
+    directory = run.path / "attempts" / attempt
+    info = dict(
+        attempt=attempt,
+        owner=current.get("owner"),
+        dispatcher="unknown",
+        worker="unknown",
+        waiter="unknown",
+        reason="unverified-worker",
+        next_action="inspect with operator",
+    )
+    try:
+        if directory.is_symlink() or directory.parent.is_symlink():
+            return info
+        if (directory / "ack.json").exists():
+            ack = json.loads(read_record(directory / "ack.json"))["ack"]
+            pending = json.loads(read_record(directory / "pending.json"))
+            if (
+                ack["attempt"] == pending["attempt"] == attempt
+                and ack["result_sha256"] == pending["result_sha256"]
+            ):
+                return {}
+            return info
+        pin = doc["worker_starts"][attempt]
+        data = json.loads(read_record(directory / "worker-deadline.json"))
+        if (
+            not isinstance(data, dict)
+            or not isinstance(pin, dict)
+            or any(type(data[k]) is not type(v) or data[k] != v for k, v in pin.items())
+            or data["host"] != platform.node()
+            or data["boot"] != boot()
+            or not data["boot"]
+            or data["run"] != run.run_id
+            or data["attempt"] != attempt
+            or not 0 <= data["start"] <= time.monotonic()
+            or data["deadline"] != data["start"] + data["seconds"]
+        ):
+            return info
+        if (
+            not independent(pin)
+            or type(pin.get("seconds")) is not int
+            or pin["seconds"] <= 0
+            or type(data["start"]) not in (int, float)
+            or not data.get("writer_id")
+            or not pin.get("launch_token")
+        ):
+            return info
+        if (
+            data["store_uuid"] != run.meta["store"]["store_uuid"]
+            or not data.get("packet_sha256")
+            or not data.get("deadline_at")
+            or data.get("agent_launch")
+            and data.get("native_launch")
+        ):
+            return info
+        if explicit_release(directory, data):
+            return {}
+        dispatcher = process_state(pin["dispatcher_pid"], pin["dispatcher_tick"])
+        waiter = process_state(pin["pgid"], pin["waiter_tick"])
+        worker = process_state(data.get("adapter_pid"), data.get("adapter_tick"))
+        info.update(dispatcher=dispatcher, waiter=waiter, worker=worker)
+        if "unknown" in (dispatcher, worker, waiter):
+            return info
+        if "live" in (dispatcher, waiter, worker):
+            reason = (
+                "dispatch-running"
+                if live
+                else "surviving-dispatch"
+                if dispatcher == "live"
+                else "orphan-worker"
+            )
+            info.update(reason=reason, next_action="wait and observe")
+        elif (
+            data.get("released") is True
+            and type(data["exit"]) is int
+            and data["exit"] == 0
+            and not data.get("expiry")
+            and data["start"] <= data["finished"] <= min(time.monotonic(), data["deadline"])
+            and read_record(directory / "worker-completion.json")
+            == json.dumps(native_proof(data), sort_keys=True).encode()
+            and hashlib.sha256(read_record(directory / "packet.json")).hexdigest() == data["packet_sha256"]
+            and timely_result(directory, data)
+        ):
+            info.update(
+                worker="released",
+                reason="completion-awaiting-validation",
+                next_action="verify with resume, then graph execute PLAN --run ID --workspace DIR in the same project",
+            )
+        elif not os.path.lexists(directory / "result.json"):
+            info.update(reason="worker-dead-without-result")
+        else:
+            info.update(reason="uncertain-worker-effects")
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        IndexError,
+        AttributeError,
+        OverflowError,
+        RecursionError,
+        MomoError,
+    ):
+        pass
+    return info

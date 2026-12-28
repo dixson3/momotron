@@ -81,6 +81,21 @@ def controller(name, packet_path):
         env.pop("MOMOTRON_PROMPT_PARENT", None)
         if crash.split("=", 1)[0] == verb:
             env["MOMOTRON_EXEC_CRASH"] = crash.split("=", 1)[1]
+        if verb == "dispatch" and (barrier := os.environ.get("FAKE_BACKGROUND_DISPATCH")):
+            child = subprocess.Popen(
+                argv,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL,
+                env=env,
+                start_new_session=True,
+            )
+            Path(barrier).write_text(str(child.pid))
+            for _ in range(300):
+                if Path(barrier + ".ready").exists():
+                    sys.exit(0)
+                time.sleep(0.05)
+            sys.exit(71)
         p = subprocess.run(argv, capture_output=True, text=True, env=env, timeout=600)
         db = load()
         try:
@@ -190,6 +205,13 @@ if words[:1] == ["prompt"]:
     packet = json.load(open(packet_path))
     owner = packet["owner"]
     record_prompt(db, name, role="worker", attempt=packet["attempt"], owner=owner, hook=packet.get("hook"))
+    if os.environ.get("FAKE_UNCERTAIN_TURN"):
+        Path(result_path).write_text(
+            json.dumps({"status": "succeeded", "summary": "unverified", "outputs": {"summary": "unverified"}})
+        )
+        print(json.dumps({"type": "result", "stopReason": "end_turn"}), flush=True)
+        os.kill(os.getppid(), 9)  # Remove the waiter without writing a release.
+        sys.exit(0)
     if gate := os.environ.get("FAKE_DETACHED_WRITER"):
         subprocess.Popen(
             [
@@ -214,8 +236,17 @@ Path(os.environ["MOMOTRON_WRITER_DONE"]).write_text(os.environ["MOMOTRON_WRITER_
     if os.environ.get("FAKE_INTERRUPT_DISPATCH"):
         # This prompt has no delegated work. Release this launch before killing its dispatcher.
         Path(os.environ["MOMOTRON_WRITER_DONE"]).write_text(os.environ["MOMOTRON_WRITER_ID"])
-        os.kill(os.getppid(), 9)
+        try:
+            pin = json.loads(Path(packet["result_path"]).with_name("worker-deadline.json").read_text())
+            target = pin.get("dispatcher_pid", os.getppid())
+            if type(target) is not int or target <= 1:
+                sys.exit(71)
+            os.kill(target, 9)
+        except (OSError, ValueError):
+            sys.exit(71)
         sys.exit(70)
+    if barrier := os.environ.get("FAKE_BACKGROUND_DISPATCH"):
+        Path(barrier + ".ready").write_text(str(os.getpid()))
     marker = os.environ.get("FAKE_WORKER_PAUSE")
     while marker and os.path.exists(marker):
         time.sleep(0.1)

@@ -53,7 +53,7 @@ def test_mac_boot_session(monkeypatch, reopen):
         return 0
 
     monkeypatch.setattr(WD.sys, "platform", "darwin")
-    monkeypatch.setattr(WD.ctypes, "CDLL", lambda _: SimpleNamespace(sysctlbyname=sysctl))
+    monkeypatch.setattr(WD.ctypes, "CDLL", lambda _, **kwargs: SimpleNamespace(sysctlbyname=sysctl))
     assert WD.boot() == uid.decode().lower()
     deadline = reopen()
     assert prompt(deadline, RELEASE) == 0

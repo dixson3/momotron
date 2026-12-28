@@ -53,6 +53,7 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -73,7 +74,15 @@ from . import okf_review as R
 from . import pim_backend as PB
 from . import sessions as S
 from .errors import MomoError
-from .worker_deadline import Deadline
+from .worker_deadline import (
+    Deadline,
+    activity,
+    boot,
+    independent,
+    process_identity,
+    process_state,
+    read_record,
+)
 
 WORK_HOOK = "work"
 FORMAT_OUTPUT_LINES = 5  # lines of a failing formatter's output quoted in the failure reason
@@ -506,9 +515,11 @@ class Driver:
         if pr.pid == Q.PID:
             raise Deferred(Q.pause(ad, step, attempt, self.owner))
         packet_path = ad.attempt_dir(attempt) / "packet.json"
-        if packet_path.with_name("native-worker").exists() or (
-            _controller_doc(self.pl.run).get("worker_starts", {}).get(attempt) or {}
-        ).get("native_launch"):
+        if (
+            packet_path.with_name("agent-worker").exists()
+            or packet_path.with_name("native-worker").exists()
+            or (_controller_doc(self.pl.run).get("worker_starts", {}).get(attempt) or {}).get("native_launch")
+        ):
             if not packet_path.is_file():
                 raise MomoError(
                     "controller-busy", f"inspect attempt {attempt}: missing packet", attempt=attempt
@@ -665,7 +676,10 @@ def _outcome(
 @PB.read_scope()
 def submit_worker_reply(pl, attempt, reply):
     with launch_guard(pl.run):
-        reject_native(_controller_doc(pl.run))
+        doc = _controller_doc(pl.run)
+        reject_native(doc)
+        if doc.get("dispatch_attempt") and doc["dispatch_attempt"] != attempt:
+            guard_dispatch(pl.run, doc)
         return _submit_worker_reply(pl, attempt, reply)
 
 
@@ -684,9 +698,12 @@ def _submit_worker_reply(pl, attempt, reply):
 
         if (pl.run.path / archive.RESULT_FILE).is_file():
             return _published_worker_reply(pl, attempt, reply)
-        if (_controller_doc(pl.run).get("worker_starts", {}).get(attempt) or {}).get("native_launch") or (
-            directory / "native-worker"
-        ).exists():
+        pin = _controller_doc(pl.run).get("worker_starts", {}).get(attempt) or {}
+        if (
+            independent(pin)
+            or (directory / "native-worker").exists()
+            or (directory / "agent-worker").exists()
+        ):
             _verify_native_reply(pl, attempt, reply)
         if not rewrites.live_json(pl.run.path, directory / "pending.json"):
             deadline = Deadline(
@@ -758,9 +775,13 @@ def _verify_native_reply(pl, attempt, reply):
     timing = Deadline(
         pl.run, attempt, directory, lambda: _controller_lock(pl.run), _controller_doc, _write_controller_doc
     )
+    if timing.data and timing.data.get("agent_launch") and not timing.data.get("released"):
+        return  # Deadline verified the explicit writer token.
     if not timing.data or rewrites.live_json(pl.run.path, directory / "result.json") != reply:
         raise MomoError(
-            "result-conflict", f"inspect attempt {attempt}: conflicting worker reply", attempt=attempt
+            "pim-result-conflict" if (directory / "ack.json").is_file() else "result-conflict",
+            f"inspect attempt {attempt}: conflicting worker reply",
+            attempt=attempt,
         )
 
 
@@ -874,7 +895,7 @@ def submit(
         # that declared a path"; timestamps have one-second resolution and ids are hashes)
         pending["accepted_seq"] = sum(1 for _ in (pl.run.path / "attempts").glob("*/pending.json")) + 1
         pin = _controller_doc(pl.run).get("worker_starts", {}).get(attempt, {})
-        if pin.get("native_launch"):
+        if independent(pin):
             pending["native_writer"] = pin["writer_id"]
             T._write_json(
                 adir / "native-submission.json", {"sha256": hashlib.sha256(T.canonical(pending)).hexdigest()}
@@ -890,13 +911,14 @@ def verify_submission(pl, pending):
     if (
         not pending.get("native_writer")
         and not (adir / "native-worker").exists()
+        and not (adir / "agent-worker").exists()
         and not (adir / "native-submission.json").exists()
     ):
         return
     pin = _controller_doc(pl.run).get("worker_starts", {}).get(attempt, {})
     proof = _read(adir / "native-submission.json") or {}
     if (
-        not pin.get("native_launch")
+        not independent(pin)
         or pending.get("native_writer") != pin["writer_id"]
         or proof.get("sha256") != hashlib.sha256(T.canonical(pending)).hexdigest()
     ):
@@ -1043,6 +1065,8 @@ class Controller:
             cur = _controller_doc(self.run)
             if self.native_id is None:
                 reject_native(cur)
+                if self.token is None:
+                    guard_dispatch(self.run, cur)
             elif self.token is None and (
                 cur["native"]["phase"] != "starting"
                 or cur["native"]["deadline"] <= time.time()
@@ -1081,6 +1105,7 @@ class Controller:
                         "owner": self.owner,
                         "token": token,
                         "pid": self.lease_pid,
+                        "tick": process_identity(self.lease_pid),
                         "host": platform.node(),
                         "acquired": now,
                         "expires": now + self.ttl,
@@ -1102,6 +1127,7 @@ class Controller:
             and cur.get("token") == lease.get("token") == self.token
             and lease.get("owner") == self.owner
             and lease.get("pid") == self.lease_pid
+            and (lease.get("tick") is None or process_identity(self.lease_pid) == lease["tick"])
             and lease.get("host") == platform.node()
         )
 
@@ -1155,7 +1181,7 @@ class Controller:
         with _controller_lock(self.run):
             cur = _controller_doc(self.run)
             now = time.time()
-            if self._owns_lease(cur) and cur["lease"]["expires"] > now:
+            if self._owns_lease(cur) and cur["lease"]["expires"] > now and _alive(self.lease_pid):
                 cur.update(lease=None, phase=phase, heartbeat=now, heartbeat_at=_now())
                 _write_controller_doc(self.run, cur)
                 self.token = None
@@ -1336,7 +1362,9 @@ class Controller:
         out = []
         for pf in sorted((self.run.path / "attempts").glob("*/pending.json")):
             with contextlib.ExitStack() as fence:
-                if (pf.parent / "native-worker").exists() and not (pf.parent / "ack.json").exists():
+                if ((pf.parent / "native-worker").exists() or (pf.parent / "agent-worker").exists()) and not (
+                    pf.parent / "ack.json"
+                ).exists():
                     try:
                         fence.enter_context(_exclusive_lock(pf.parent, blocking=False))
                     except BlockingIOError as exc:
@@ -1541,7 +1569,7 @@ class Controller:
                 raise MomoError(
                     "result-conflict", f"inspect attempt {attempt}: pending identity changed", attempt=attempt
                 )
-            if (adir / "native-worker").exists():
+            if (adir / "native-worker").exists() or (adir / "agent-worker").exists():
                 Deadline(self.run, attempt, adir, self._lease_guard, _controller_doc, _write_controller_doc)
             with self._lease_guard():
                 return {"result": "ok", "settled": True, **_send(self.pl, pending, owner=packet.get("owner"))}
@@ -1551,11 +1579,12 @@ class Controller:
                 self.run, attempt, adir, self._lease_guard, _controller_doc, _write_controller_doc
             )
             deadline.native = self.native_id is not None
+            deadline.agent = self.native_id is None
             self.worker.deadline = deadline
             if deadline.data:
                 self.worker.timeout = max(0, math.ceil(deadline.remaining()))
         reply = rewrites.live_json(self.run.path, adir / "result.json")
-        if deadline and deadline.native and deadline.data and not deadline.data.get("native_launch"):
+        if deadline and deadline.native and deadline.data and not independent(deadline.data):
             raise MomoError(
                 "controller-busy",
                 f"inspect attempt {attempt}: legacy launch lacks native proof",
@@ -1566,7 +1595,7 @@ class Controller:
         if (
             deadline
             and deadline.data
-            and deadline.data.get("native_launch")
+            and (deadline.data.get("native_launch") or deadline.data.get("released"))
             and (reply is None or deadline.expired())
         ):
             raise MomoError(
@@ -1588,7 +1617,7 @@ class Controller:
             if self.native_id:
                 _crash("after-result", packet["element"], alias)
         with self._lease_guard():
-            if deadline and deadline.data and deadline.data.get("native_launch"):
+            if deadline and deadline.data and deadline.data.get("released"):
                 if reply != rewrites.live_json(self.run.path, adir / "result.json"):
                     raise MomoError(
                         "controller-busy", f"inspect attempt {attempt}: conflicting reply", attempt=attempt
@@ -1923,11 +1952,16 @@ def _process_key(pl: P.Planner, pid: str) -> str:
 
 
 def _alive(pid: int | None) -> bool:
-    if not pid:
+    if type(pid) is not int or pid <= 0:
         return False
     try:
-        os.kill(int(pid), 0)
-    except (OSError, ValueError):
+        os.kill(pid, 0)
+        if sys.platform.startswith("linux"):
+            try:
+                return Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1].split()[0] not in ("Z", "X")
+            except (OSError, IndexError):
+                pass
+    except (OSError, ValueError, OverflowError):
         return False
     return True
 
@@ -1980,11 +2014,11 @@ def active_prompt(run: G.Run) -> dict | None:
 
 def _active_prompt(doc: dict) -> dict | None:
     p = doc.get("prompt")
-    return (
-        p
-        if p and p.get("exit") is None and _alive(p.get("pid")) and p.get("host") == platform.node()
-        else None
-    )
+    if not p or p.get("exit") is not None or p.get("host") != platform.node() or not _alive(p.get("pid")):
+        return None
+    if p.get("tick") is not None and (p.get("boot") != boot() or process_identity(p.get("pid")) != p["tick"]):
+        return None
+    return p
 
 
 def state_digest(pl: P.Planner) -> str:
@@ -2256,7 +2290,11 @@ def launch_controller(
     controller_timeout = 1800 if controller_timeout is None else controller_timeout
     with launch_guard(run), _controller_lock(run):
         select_controller(run, _controller_doc(run), controller)
-        reject_native(_controller_doc(run))
+        doc = _controller_doc(run)
+        reject_native(doc)
+        progress = activity(run, doc, bool(_active_prompt(doc)))
+        if progress and progress["reason"] != "completion-awaiting-validation" and not _active_prompt(doc):
+            return {"result": "in-progress", "reason": progress["reason"], "dispatch": progress}
         proc, receipt, pdir = _launch_prompt(
             pl, sessions, workspace, timeout, controller_timeout, wait_timeout, wait
         )
@@ -2275,7 +2313,12 @@ def launch_controller(
                 _write_controller_doc(run, doc)
                 waiting = current
             T._write_json(pdir / "receipt.json", waiting)
-        return {"result": "in-progress", "reason": "caller-wait-timeout", "receipt": waiting}
+        return {
+            "result": "in-progress",
+            "reason": "caller-wait-timeout",
+            "receipt": waiting,
+            **wait_progress(pl),
+        }
     receipt.update(exit=rc, ended_at=_now())
     if rc and _controller_expired(pdir / "acpx.log"):
         receipt["controller_expiry"] = "controller-timeout"
@@ -2302,6 +2345,7 @@ def launch_controller(
         "receipt": receipt,
         **({"expiry": receipt["controller_expiry"]} if "controller_expiry" in receipt else {}),
         "observe": view,
+        **({"dispatch": view["dispatch"]} if "dispatch" in view else {}),
         "redactions": view.get("redactions", []),
         **({"redaction_warning": view["redaction_warning"]} if "redaction_warning" in view else {}),
         **(
@@ -2310,6 +2354,13 @@ def launch_controller(
             else {}
         ),
     }
+
+
+def guard_dispatch(run, doc):
+    info = activity(run, doc, bool(_active_prompt(doc)))
+    if not info or info["reason"] == "completion-awaiting-validation":
+        return
+    raise MomoError("controller-busy", "inspect interrupted dispatch", dispatch=info)
 
 
 def _launch_prompt(
@@ -2371,6 +2422,8 @@ def _launch_prompt(
         **budgets,
         "prompt_id": prompt_id,
         "pid": proc.pid,
+        "tick": process_identity(proc.pid),
+        "boot": boot(),
         "host": platform.node(),
         "started_at": _now(),
         "packet": str(pdir / "packet.json"),
@@ -2415,13 +2468,37 @@ def finish_prompt(run: G.Run) -> None:
 # ------------------------------------------------------------------------- observer
 
 
+def wait_progress(pl):
+    doc = _controller_doc(pl.run)
+    native = doc.get("native") or {}
+    live = bool(_active_prompt(doc)) or (
+        native.get("phase") == "running"
+        and native.get("host") == platform.node()
+        and process_state(native.get("pid"), native.get("tick")) == "live"
+    )
+    progress = activity(pl.run, doc, live)
+    return {"dispatch": progress, "controller_state": "running" if live else "lost"} if progress else {}
+
+
 @PB.read_scope()
 def observe(pl: P.Planner, now: float | None = None, *, compact: bool = False) -> dict:
     """The foreground observer's view (read-only): controller heartbeat and health, graph state,
     outstanding intervention requests and the recorded sessions."""
     run = pl.run
     now = time.time() if now is None else now
-    ctl = _read(run.path / CONTROLLER_FILE) or {}
+    try:
+        ctl = json.loads(read_record(run.path / CONTROLLER_FILE, 16 * 1024 * 1024))
+        if not isinstance(ctl, dict):
+            ctl = {}
+    except (OSError, ValueError, RecursionError):
+        ctl = {}
+    for key in ("current", "lease", "prompt", "native", "worker_starts"):
+        if ctl.get(key) is not None and not isinstance(ctl[key], dict):
+            ctl[key] = {}
+    if type(ctl.get("heartbeat")) not in (float, int):
+        ctl["heartbeat"] = None
+    if ctl.get("lease") and type(ctl["lease"].get("expires")) not in (float, int):
+        ctl["lease"] = None
     beat = ctl.get("heartbeat")
     lease = ctl.get("lease")
     prompt = ctl.get("prompt") or {}
@@ -2446,6 +2523,25 @@ def observe(pl: P.Planner, now: float | None = None, *, compact: bool = False) -
         health = "stalled"
     # state: a controller prompt is running, or nothing drives the run (stopped / lost)
     state = "running" if live else ("lost" if health == "lost" else "stopped")
+    launch = native if native.get("phase") in ("starting", "running") else prompt
+    if launch and "tick" in launch and launch.get("exit") is None:
+        identity = (
+            process_state(launch.get("pid"), launch.get("tick"))
+            if launch.get("host") == platform.node() and launch.get("boot") == boot()
+            else "unknown"
+        )
+        if identity != "live":
+            live = False
+            if identity == "unknown":
+                state = health = "unknown"
+            elif lease:
+                state = health = "lost"
+    progress = activity(run, ctl, live)
+    if progress and not live and health != "unknown":
+        state = health = "lost"
+    if progress and not live and progress["reason"] == "surviving-dispatch":
+        state = "surviving-dispatch"
+        health = "lost"
     c = Controller(pl, run.path, lambda p: None)
     st = c.state()
     sessions = {r: _read(run.path / "sessions" / f"{r}.json") for r in ROLES}
@@ -2456,6 +2552,8 @@ def observe(pl: P.Planner, now: float | None = None, *, compact: bool = False) -
         "interventions": ivs,
     }
     result.update(Q.notice(c))
+    if progress:
+        result["dispatch"] = progress
 
     if compact:
         tasks = [o for o in st.values() if o["kind"] == "task"]

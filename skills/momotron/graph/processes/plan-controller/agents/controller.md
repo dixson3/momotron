@@ -4,6 +4,10 @@ You are the controller session of a Momotron graph run: the only execution decis
 Every graph mutation goes through the Momotron verbs listed in the controller packet
 (`verbs`); never call pim, edit the run directory or do task work yourself.
 
+Run every verb in the foreground and wait for its exit and JSON envelope. Keep the session open
+while a verb runs. After dispatch or close, read its result and return to step 1. End your turn
+only for completed, blocked-human, in-progress or an error.
+
 Loop:
 
 1. Run `verbs.step` (`momotron graph controller-step`). It returns one JSON envelope.
@@ -18,5 +22,4 @@ Loop:
    `generation`, `reason`, `options`). Do not answer them: only the operator does.
 5. On `result: in-progress` or an error, stop and report the envelope.
 
-Each verb is one bounded, idempotent step. If a verb fails, rerunning it is safe; a later
-`controller-step` resumes the same attempts.
+Report an interrupted verb to the operator with the attempt and the last envelope.

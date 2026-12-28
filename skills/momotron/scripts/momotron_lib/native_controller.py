@@ -91,7 +91,7 @@ def launch(pl, sessions, workspace, timeout, wait, wait_timeout) -> dict:
                     start_new_session=True,
                     close_fds=True,
                 )
-            receipt.update(pid=proc.pid)
+            receipt.update(pid=proc.pid, tick=X.process_identity(proc.pid), boot=X.boot())
             record(run, doc, receipt)
         except Exception as exc:
             receipt.update(phase="failed", reason=str(exc))
@@ -126,13 +126,18 @@ def launch(pl, sessions, workspace, timeout, wait, wait_timeout) -> dict:
         return dict(
             result="in-progress",
             reason="caller-wait-timeout",
+            **X.wait_progress(pl),
             receipt={**receipt, "wait_expiry": "caller-wait-timeout"},
         )
     final = X._read(path)
     if not final:
         raise MomoError("controller-start", "missing native completion receipt")
     receipt = final
-    return {**receipt.get("outcome", {"result": "failed", "reason": "controller exited"}), "receipt": receipt}
+    return {
+        **X.wait_progress(pl),
+        **receipt.get("outcome", {"result": "failed", "reason": "controller exited"}),
+        "receipt": receipt,
+    }
 
 
 def drive(ctl, sessions, receipt):
