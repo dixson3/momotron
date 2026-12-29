@@ -22,7 +22,11 @@ pytestmark = [pytest.mark.req("REQ-MOMO-016"), pytest.mark.req("REQ-MOMO-018")]
 @pytest.fixture
 def planner(tmp_path) -> Any:
     run = SimpleNamespace(path=tmp_path, run_id="run-1", meta={"plan": {"namespace": "plan"}})
-    return SimpleNamespace(pim=None, run=run)
+    run.plan = SimpleNamespace(project_root=tmp_path, path=tmp_path, state_base=tmp_path)
+    run.store_dir = tmp_path / "store"
+    run.meta["store"] = {"dsn": "edn:store/store.edn", "store_uuid": "lease-test"}
+    store = SimpleNamespace(store_identity=lambda: {"store_id": "lease-test"})
+    return SimpleNamespace(pim=None, run=run, store=store)
 
 
 def controller(planner, owner="owner", **kwargs):
@@ -181,7 +185,12 @@ def test_old_waiter_does_not_overwrite_new_prompt(planner, monkeypatch):
     alive = {pid}
     monkeypatch.setattr(X, "_alive", lambda p: p in alive)
     monkeypatch.setattr(X, "controller_packet", lambda *args: {"sessions": {}})
-    monkeypatch.setattr(X, "observe", lambda pl: {"result": "ok", "graph": {}})
+
+    def final_observation(pl, pinned, directory):
+        assert pinned.uuid == "lease-test" and directory.name == "prompt-001"
+        return {"result": "ok", "graph": {"task": {"closed": True}}}
+
+    monkeypatch.setattr(X, "_final_observation", final_observation)
     run = planner.run
     workspace = run.path
 

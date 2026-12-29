@@ -51,8 +51,9 @@ def until(path, predicate):
 
 
 @pytest.mark.parametrize("wait", [(), ("--wait", "--wait-timeout", "1")])
-def test_detached_execution(setup, workspace, tmp_path, fake_acpx, wait):
-    pl = setup()
+@pytest.mark.parametrize("backend", ["edn", "ladybug"])
+def test_detached_execution(setup, workspace, tmp_path, fake_acpx, wait, backend):
+    pl = setup(backend=backend)
     gate = tmp_path / "gate"
     gate.touch()
 
@@ -69,7 +70,8 @@ def test_detached_execution(setup, workspace, tmp_path, fake_acpx, wait):
         )
 
     try:
-        _, out = invoke("execute", "--controller", "native", *wait)
+        code, out = invoke("execute", "--controller", "native", *wait)
+        assert code == (12 if wait else 0), out
         assert out["result"] == ("in-progress" if wait else "ok"), out
         receipt = out["receipt"]
         path = pl.run.path / "controller" / receipt["launch_id"] / "receipt.json"

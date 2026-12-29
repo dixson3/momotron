@@ -857,6 +857,105 @@ def test_stale_waiter_cannot_replace_new_launch(setup, workspace, tmp_path, fake
     assert json.loads((directory / "receipt.json").read_text())["worker_timeout"] == 5400
 
 
+def trace_final_turn(tmp_path):
+    (tmp_path / "sitecustomize.py").write_text(f"""
+import sys
+from pathlib import Path
+
+def trace(frame, event, arg):
+    if event == "call" and frame.f_code.co_name == "close_owner":
+        with Path({str(tmp_path / "closes")!r}).open("a") as log:
+            log.write(frame.f_locals["alias"] + "\\n")
+    if event == "call" and frame.f_code.co_name == "_final_observation":
+        with Path({str(tmp_path / "reads")!r}).open("a") as log:
+            log.write("read\\n")
+
+sys.setprofile(trace)
+""")
+    return {"PYTHONPATH": str(tmp_path)}
+
+
+def assert_single_completion(pl, workspace, fake_acpx, view, log_dir):
+    assert (log_dir / "reads").read_text().splitlines() == ["read"]
+    assert sorted((log_dir / "closes").read_text().splitlines()) == sorted(view["graph"])
+    assert view["graph"] and all(node["closed"] for node in view["graph"].values())
+    with G.open_run_store(pl.pim, pl.run) as live:
+        current = X.P.Planner(pl.run, pl.pim, live)
+        attempts = one_result_per_attempt(X.Controller(current, workspace, Worker()))
+        assert len({(a["owner"], a["hook"], a["element"]) for a in attempts}) == len(attempts) == 15
+    roles = [p["role"] for p in _db(fake_acpx)["prompts"]]
+    assert roles.count("controller") == 1 and roles.count("worker") == 7
+
+
+def test_final_observation_replacement(setup, workspace, tmp_path, fake_acpx):
+    pl = setup(backend="ladybug", pol=policy(EPIC_ADR, DOCS_MAY))
+    store = pl.run.store_dir
+    uuid = pl.run.meta["store"]["store_uuid"]
+    G.owner_stop(pl.pim, store)
+    assert G.owner_status(pl.pim, store)["state"] == "stopped"
+    ready = tmp_path / "ready"
+    release = tmp_path / "release"
+    executable = fake_acpx["bin"] / "acpx"
+    original = executable.rename(executable.with_name("acpx.real"))
+    executable.write_text(f"""#!/bin/sh
+"{original}" "$@" || exit $?
+if [ "$MOMOTRON_PROMPT_ROLE" = controller ]; then
+    touch "{ready}"
+    timeout 90 sh -c 'until test -f "$1"; do sleep 0.02; done' sh "{release}" || exit 1
+fi
+""")
+    executable.chmod(0o755)
+
+    def check_owner():
+        status = G.owner_status(pl.pim, store)
+        assert status["state"] == "running" and status["store_uuid"] == uuid
+
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(
+            _agent,
+            tmp_path,
+            pl,
+            fake_acpx,
+            "execute",
+            "--wait",
+            "--workspace",
+            workspace,
+            env=trace_final_turn(tmp_path),
+        )
+        replacement = None
+        try:
+            deadline = time.monotonic() + 90
+            while not ready.exists() and not future.done() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert ready.exists()
+            check_owner()
+            G.owner_stop(pl.pim, store)
+            assert G.owner_status(pl.pim, store)["state"] == "stopped"
+            replacement = G.serve_owner(pl.pim, store)
+            assert replacement is not None and replacement.poll() is None
+            check_owner()
+            release.touch()
+            code, out = future.result(timeout=90)
+            assert replacement.poll() is None
+            check_owner()
+            assert code == 0 and out["result"] == "completed" and out["receipt"]["exit"] == 0, out
+            observed, view = _agent(tmp_path, pl, fake_acpx, "observe")
+            assert replacement.poll() is None
+            check_owner()
+            assert observed == 0 and view["graph"] == out["observe"]["graph"]
+            assert_single_completion(pl, workspace, fake_acpx, view, tmp_path)
+        finally:
+            release.touch()
+            try:
+                future.result(timeout=90)
+            finally:
+                ready.unlink(missing_ok=True)
+                release.unlink(missing_ok=True)
+                if replacement is not None and replacement.poll() is None:
+                    G.owner_stop(pl.pim, store)
+                    replacement.wait(timeout=15)
+
+
 @pytest.mark.parametrize("verb", ["run", "execute"])
 @pytest.mark.parametrize("gate", [False, True, "persistent"])
 def test_final_observation_owner_loss(setup, workspace, tmp_path, fake_acpx, verb, gate):
@@ -891,13 +990,15 @@ fi
     args = ["--workspace", workspace]
     if verb == "execute":
         args.append("--wait")
-    env = {}
+    env = trace_final_turn(tmp_path)
     if gate == "persistent":
-        (tmp_path / "sitecustomize.py").write_text(f"""
+        with (tmp_path / "sitecustomize.py").open("a") as script:
+            script.write(f"""
 import sys
 from pathlib import Path
 
 def stop_before_read(frame, event, arg):
+    trace(frame, event, arg)
     if event == "return" and frame.f_code.co_name == "_h" and Path({str(marker)!r}).exists():
         from momotron_lib import graph_layout as layout
         fresh = frame.f_locals["self"]
@@ -917,7 +1018,7 @@ sys.setprofile(stop_before_read)
         assert out["error"]["code"] == "pim-internal-error"
         observed, view = _agent(tmp_path, pl, fake_acpx, "observe")
         assert observed == 0 and view["graph"] and all(n["closed"] for n in view["graph"].values())
-        assert len(_db(fake_acpx)["prompts"]) == 8
+        assert_single_completion(pl, workspace, fake_acpx, view, tmp_path)
         return
     assert code == (11 if gate else 0) and out["result"] == ("blocked-human" if gate else "completed"), out
     assert out["receipt"]["exit"] == 0
@@ -1012,6 +1113,7 @@ sys.setprofile(trace)
                 (store / "store.edn").write_bytes((other.store_dir / "store.edn").read_bytes())
             marker.unlink()
             if fault == "release":
+                assert lock is not None
                 time.sleep(0.3)
                 lock.close()
             code, out = future.result(timeout=30)
@@ -1040,11 +1142,43 @@ sys.setprofile(trace)
         assert "graph observe" in error["message"] and "nothing was written" not in error["message"]
     observed, view = _agent(tmp_path, pl, fake_acpx, "observe")
     assert observed == 0 and view["graph"] and all(node["closed"] for node in view["graph"].values())
-    attempts = one_result_per_attempt(X.Controller(pl, workspace, Worker()))
-    assert len({(a["owner"], a["hook"], a["element"]) for a in attempts}) == len(attempts) == 15
-    roles = [p["role"] for p in _db(fake_acpx)["prompts"]]
-    assert roles.count("controller") == 1 and roles.count("worker") == 7
-    assert sorted((tmp_path / "closes").read_text().splitlines()) == sorted(view["graph"])
+    assert_single_completion(pl, workspace, fake_acpx, view, tmp_path)
+
+
+@pytest.mark.parametrize("backend", ["edn", "ladybug"])
+@pytest.mark.parametrize("verb", ["run", "execute"])
+@pytest.mark.parametrize("exit_code, expected", [(70, (1, "failed")), (0, (12, "in-progress"))])
+def test_final_observation_unfinished(
+    setup, workspace, tmp_path, fake_acpx, backend, verb, exit_code, expected
+):
+    """A controller stopping after claim cannot turn an unfinished graph into success."""
+    pl = setup(backend=backend)
+    exe = fake_acpx["bin"] / "acpx"
+    real = exe.rename(exe.with_name("acpx.real"))
+    exe.write_text(f'''#!/bin/sh
+"{real}" "$@"
+rc=$?
+if [ "$MOMOTRON_PROMPT_ROLE" = controller ] && [ "$rc" = 70 ]; then exit {exit_code}; fi
+exit "$rc"
+''')
+    exe.chmod(0o755)
+    code, result = _agent(
+        tmp_path,
+        pl,
+        fake_acpx,
+        verb,
+        "--workspace",
+        workspace,
+        *(["--wait"] if verb == "execute" else []),
+        historical=verb == "execute",
+        env={"FAKE_CONTROLLER_CRASH": "step=after-claim:do:t1"},
+    )
+    assert (code, result["result"]) == expected, result
+    assert result["receipt"]["exit"] == exit_code
+    observed, view = _agent(tmp_path, pl, fake_acpx, "observe")
+    assert observed == 0 and view["graph"] == result["observe"]["graph"]
+    assert any(not node["closed"] for node in view["graph"].values())
+    assert len(json.loads(fake_acpx["db"].read_bytes())["prompts"]) == 1
 
 
 def test_run_waits_with_independent_budgets(setup, workspace, tmp_path, fake_acpx):
