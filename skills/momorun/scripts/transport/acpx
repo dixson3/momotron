@@ -5,6 +5,9 @@ set -euo pipefail
 for argument in "$@"; do
     if [[ $argument == prompt ]]; then
         status=0
+        if [[ ${MOMOTRON_WORKER_RPC:-} == 1 && ${MOMOTRON_PROMPT_ROLE:-} == worker ]]; then
+            exec "$MOMORUN_ACPX" "$@" 2>/dev/null
+        fi
         "$MOMORUN_ACPX" "$@" >/dev/null 2>&1 || status=$?
         echo "acpx prompt exit $status"
         exit "$status"

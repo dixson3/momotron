@@ -29,12 +29,22 @@ from typing import Any
 
 args = sys.argv[1:]
 LOG = os.environ["FAKE_ACPX_LOG"]
-with open(LOG, "a") as fh:
-    fh.write(json.dumps(args) + "\n")
+try:
+    with open(LOG, "a") as fh:
+        fh.write(json.dumps(args) + "\n")
+except OSError as exc:
+    sys.exit(f"cannot log fake acpx invocation: {exc}")
 if args == ["--version"]:
     print("0.22.0-fake-graph")
     sys.exit(0)
 DB = LOG + ".db.json"
+
+
+def read_object(path):
+    try:
+        return json.loads(Path(path).read_bytes())
+    except (OSError, ValueError, RecursionError) as exc:
+        sys.exit(f"invalid fake acpx input {path}: {exc}")
 
 
 def opt(name):
@@ -42,12 +52,12 @@ def opt(name):
 
 
 def load():
-    return json.load(open(DB)) if os.path.exists(DB) else {"sessions": {}, "prompts": []}
+    return read_object(DB) if os.path.exists(DB) else {"sessions": {}, "prompts": []}
 
 
 def save(db):
     tmp = f"{DB}.{os.getpid()}.tmp"
-    json.dump(db, open(tmp, "w"))
+    Path(tmp).write_text(json.dumps(db))
     os.replace(tmp, DB)
 
 
@@ -69,7 +79,7 @@ def record_prompt(db, name, **kw):
 
 
 def controller(name, packet_path):
-    packet = json.load(open(packet_path))
+    packet = read_object(packet_path)
     verbs = packet["verbs"]
     pause = os.environ.get("FAKE_CONTROLLER_PAUSE")
     crash = os.environ.get("FAKE_CONTROLLER_CRASH") or ""
@@ -190,10 +200,17 @@ if words[:1] == ["prompt"]:
     if f"{cwd}\0{name}" not in db["sessions"]:
         print("no such session", file=sys.stderr)
         sys.exit(4)
-    text = open(str(opt("-f"))).read()
-    if os.environ.get("FAKE_GRAPH_ECHO_PATHS"):
-        print(text, end="")
+    try:
+        text = Path(str(opt("-f"))).read_text()
+    except (OSError, UnicodeError) as exc:
+        sys.exit(f"invalid fake acpx prompt: {exc}")
     m = re.search(r"controller packet at: (.+)$", text, re.M)
+    if os.environ.get("FAKE_GRAPH_ECHO_PATHS"):
+        if m:
+            print(text, end="")
+        else:
+            event = {"jsonrpc": "2.0", "method": "notifications/message", "params": {"data": text}}
+            print(json.dumps(event, ensure_ascii=False))
     if m:
         record_prompt(db, name, role="controller", packet=m.group(1).strip())
         controller(name, m.group(1).strip())
@@ -202,9 +219,21 @@ if words[:1] == ["prompt"]:
     if pm is None or rm is None:
         sys.exit(5)  # malformed prompt: no result is written
     packet_path, result_path = pm.group(1).strip(), rm.group(1).strip()
-    packet = json.load(open(packet_path))
+    packet = read_object(packet_path)
     owner = packet["owner"]
     record_prompt(db, name, role="worker", attempt=packet["attempt"], owner=owner, hook=packet.get("hook"))
+    challenge_match = re.search(r"challenge=([a-f0-9]+)", text)
+    if challenge_match is None:
+        sys.exit(5)
+    challenge = challenge_match.group(1)
+    session = db["sessions"][f"{cwd}\0{name}"]["acp"]
+    fault = os.environ.get("FAKE_TURN_FAULT") if owner == "t2" else None
+    params = {
+        "sessionId": "other" if fault == "session" else session,
+        "prompt": [{"type": "text", "text": text}],
+    }
+    print(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "session/prompt", "params": params}), flush=True)
+    response = {"jsonrpc": "2.0", "id": 2 if fault == "request" else 1, "result": {"stopReason": "end_turn"}}
     if os.environ.get("FAKE_UNCERTAIN_TURN"):
         Path(result_path).write_text(
             json.dumps({"status": "succeeded", "summary": "unverified", "outputs": {"summary": "unverified"}})
@@ -213,19 +242,42 @@ if words[:1] == ["prompt"]:
         os.kill(os.getppid(), 9)  # Remove the waiter without writing a release.
         sys.exit(0)
     if gate := os.environ.get("FAKE_DETACHED_WRITER"):
+        artifact = Path(packet["workspace"]) / f"{owner}.txt"
+        artifact.write_text("initial")
+        Path(result_path).write_text(
+            json.dumps(
+                dict(
+                    status="succeeded",
+                    summary="writer finished",
+                    outputs={"summary": "writer finished", "artifacts": [artifact.name]},
+                    worker_version=1,
+                    attempt=packet["attempt"],
+                    challenge=challenge,
+                    ownership="delegated",
+                )
+            )
+        )
+        print(json.dumps(response), flush=True)
         subprocess.Popen(
             [
                 sys.executable,
                 "-c",
                 """import os, sys
 from pathlib import Path
-Path(sys.argv[1]).read_bytes()
-Path(sys.argv[2]).write_text(sys.argv[3])
-Path(os.environ["MOMOTRON_WRITER_DONE"]).write_text(os.environ["MOMOTRON_WRITER_ID"])
+with open(sys.argv[2], "a") as artifact:
+    Path(sys.argv[1] + ".ready").touch()
+    import select
+    with open(sys.argv[1], "rb", opener=lambda name, flags: os.open(name, flags | os.O_NONBLOCK)) as gate:
+        if not select.select([gate], [], [], 20)[0] or gate.read(1) != b"1":
+            sys.exit(1)
+    artifact.write(" final")
+mode = os.environ.get("FAKE_RELEASE", "valid")
+if mode not in ("missing",):
+    Path(os.environ["MOMOTRON_WRITER_DONE"]).write_text(os.environ["MOMOTRON_WRITER_ID"] if mode in ("valid", "late") else "wrong")
+Path(sys.argv[1] + ".finished").touch()
 """,
                 gate,
-                result_path,
-                json.dumps({"status": "succeeded", "summary": "writer finished", "outputs": {}}),
+                str(artifact),
             ],
             start_new_session=True,
             stdin=subprocess.DEVNULL,
@@ -237,19 +289,22 @@ Path(os.environ["MOMOTRON_WRITER_DONE"]).write_text(os.environ["MOMOTRON_WRITER_
         # This prompt has no delegated work. Release this launch before killing its dispatcher.
         Path(os.environ["MOMOTRON_WRITER_DONE"]).write_text(os.environ["MOMOTRON_WRITER_ID"])
         try:
-            pin = json.loads(Path(packet["result_path"]).with_name("worker-deadline.json").read_text())
+            pin = read_object(Path(packet["result_path"]).with_name("worker-deadline.json"))
             target = pin.get("dispatcher_pid", os.getppid())
             if type(target) is not int or target <= 1:
                 sys.exit(71)
             os.kill(target, 9)
         except (OSError, ValueError):
             sys.exit(71)
-        sys.exit(70)
+        if not os.environ.get("FAKE_TIMELY_REPLY"):
+            print(json.dumps(response), flush=True)
+            sys.exit(0)
     if barrier := os.environ.get("FAKE_BACKGROUND_DISPATCH"):
         Path(barrier + ".ready").write_text(str(os.getpid()))
     marker = os.environ.get("FAKE_WORKER_PAUSE")
     while marker and os.path.exists(marker):
         time.sleep(0.1)
+    reply: dict
     if f"{owner}:{packet.get('hook')}" in (os.environ.get("FAKE_GRAPH_HOOK_UPDATE") or "").split(","):
         reply = {
             "status": "succeeded",
@@ -269,14 +324,22 @@ Path(os.environ["MOMOTRON_WRITER_DONE"]).write_text(os.environ["MOMOTRON_WRITER_
     elif owner in (os.environ.get("FAKE_GRAPH_FAIL") or "").split(","):
         reply = {"status": "failed", "summary": f"cannot do {owner}"}
     else:
-        with open(os.path.join(packet["workspace"], f"{owner}.txt"), "w") as out:
-            out.write(packet["issue"]["title"] + "\n")
+        (Path(packet["workspace"]) / f"{owner}.txt").write_text(packet["issue"]["title"] + "\n")
         reply = {
             "status": "succeeded",
             "summary": f"did {owner}",
             "outputs": {"summary": f"did {owner}", "artifacts": [f"{owner}.txt"]},
         }
-    json.dump(reply, open(result_path, "w"))
-    print(json.dumps({"type": "result", "stopReason": "end_turn"}))
+    reply.update(worker_version=1, attempt=packet["attempt"], challenge=challenge, ownership="direct")
+    if os.environ.get("FAKE_TIMELY_REPLY"):
+        reply["ownership"] = "delegated"
+    if fault == "copy":
+        first = next(p for p in db["prompts"] if p.get("owner") == "t1")
+        previous = Path(result_path).parent.parent / first["attempt"] / "result.json"
+        Path(result_path).write_bytes(previous.read_bytes())
+        os.kill(read_object(Path(result_path).with_name("worker-deadline.json"))["dispatcher_pid"], 9)
+    elif fault != "missing":
+        Path(result_path).write_text(json.dumps(reply))
+    print(json.dumps(response))
     sys.exit(0)
 sys.exit(2)

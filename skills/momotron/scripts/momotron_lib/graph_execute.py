@@ -73,6 +73,7 @@ from . import okf_proposal as Q
 from . import okf_review as R
 from . import pim_backend as PB
 from . import sessions as S
+from . import worker_recovery as recovery
 from .errors import MomoError
 from .worker_deadline import (
     Deadline,
@@ -315,7 +316,8 @@ class AcpxWorker:
         pf = adir / "packet.json"
         packet = rewrites.live_packet(self.sessions.run, pf) or packet
         Q.reject_dispatch(packet)
-        self.sessions.ensure(WORKER)
+        receipt = self.sessions.ensure(WORKER)
+        challenge = uuid.uuid4().hex
         if _read(pf) != packet:
             T._write_json(pf, packet)
         prompt = adir / "prompt.md"
@@ -323,10 +325,19 @@ class AcpxWorker:
             "You are the worker session of a Momotron graph run.\n"
             f"Read the context packet at: {adir / 'packet.json'}\n"
             "Follow its role or instructions, work only in its workspace, and when you are done "
-            f"write the result JSON to: {packet['result_path']}\n",
+            f"write the result JSON to: {packet['result_path']}\n"
+            f"Include these top-level fields outside outputs: worker_version=1 (integer), "
+            f"attempt={packet['attempt']}, challenge={challenge}. "
+            "For synchronous work set ownership=direct to attest you used no delegates, closed all "
+            "artifact writes and publish this reply as your final write. For delegated work set "
+            "ownership=delegated and have the last writer close all writes and write the exact "
+            f"token {challenge} without newline to {adir / 'worker-writer.done'} after the reply.",
             encoding="utf-8",
         )
         deadline = self.deadline
+        if deadline:
+            deadline.session = receipt
+            deadline.challenge = challenge
         p = self.sessions.prompt(
             WORKER, prompt, self.timeout, parent=f"dispatch:{packet['attempt']}", deadline=deadline
         )
@@ -391,11 +402,15 @@ class Driver:
                     self.pl.run.path, self.pl.run.path / "attempts" / attempt / "pending.json"
                 )
                 if pending is not None:
+                    if pending.get("attempt") != attempt:
+                        raise MomoError("result-conflict", "pending attempt changed", attempt=attempt)
                     if o["element"] == "okf-sync#sync/finish":
                         with self.controller._keepalive(), self.controller._lease_guard():
                             _send(self.pl, pending, owner=self.owner, workspace=self.raw_workspace)
                     else:
-                        _send(self.pl, pending, owner=self.owner)
+                        directory = self.pl.run.path / "attempts" / attempt
+                        with _recovery_lock(directory), self.controller._lease_guard():
+                            _send(self.pl, pending, owner=self.owner)
                 else:
                     row = {**d.row(pr, o["occurrence"]), "kind": o.get("kind")}
                     self._step(pr, row, attempt, p, extra, agent_actor)
@@ -485,6 +500,7 @@ class Driver:
                 ):
                     directory = self.pl.run.path / "attempts" / attempt
                     directory.mkdir(exist_ok=True, parents=True)
+                    self.controller.pin_claim(attempt, self.owner, tool=True)
                     with self.controller._lease_guard():
                         (directory / "native-effect").touch(exist_ok=False)
                 dispatch = d.execute
@@ -511,6 +527,8 @@ class Driver:
         ad = self.pl._disp(agent_actor, self.workspace, params)
         if attempt is None:
             attempt = str(ad.claim(pr, step.occurrence)["attempt"])
+            if pr.pid != Q.PID and getattr(self, "controller", None):
+                self.controller.pin_claim(attempt, self.owner)
             _crash("after-claim", step.element, self.owner)
         if pr.pid == Q.PID:
             raise Deferred(Q.pause(ad, step, attempt, self.owner))
@@ -678,7 +696,7 @@ def submit_worker_reply(pl, attempt, reply):
     with launch_guard(pl.run):
         doc = _controller_doc(pl.run)
         reject_native(doc)
-        if doc.get("dispatch_attempt") and doc["dispatch_attempt"] != attempt:
+        if doc.get("dispatch_attempt") and (doc["dispatch_attempt"] != attempt or recovery.held(pl.run, doc)):
             guard_dispatch(pl.run, doc)
         return _submit_worker_reply(pl, attempt, reply)
 
@@ -698,9 +716,15 @@ def _submit_worker_reply(pl, attempt, reply):
 
         if (pl.run.path / archive.RESULT_FILE).is_file():
             return _published_worker_reply(pl, attempt, reply)
-        pin = _controller_doc(pl.run).get("worker_starts", {}).get(attempt) or {}
+        # Foreground proposals are authenticated by their guarded comparison verb.
+        # These attempts have no adapter prompt or supervised writer launch.
+        if Q.protected(rewrites.live_packet(pl.run, directory / "packet.json")):
+            return accept_reply(pl, attempt, reply)
+        controller = _controller_doc(pl.run)
+        pin = controller.get("worker_starts", {}).get(attempt) or {}
         if (
-            independent(pin)
+            controller.get("mode") in ("agent", "native")
+            or independent(pin)
             or (directory / "native-worker").exists()
             or (directory / "agent-worker").exists()
         ):
@@ -722,6 +746,17 @@ def _submit_worker_reply(pl, attempt, reply):
         return accept_reply(pl, attempt, reply)
 
 
+def _accepted_digest(pl, accepted):
+    status = accepted.get("status")
+    if status == "succeeded":
+        digest = pl.pim.result_digest("complete", accepted.get("outputs") or {}, accepted.get("result"))
+    elif status == "failed":
+        digest = pl.pim.result_digest("fail", reason=accepted.get("reason"))
+    else:
+        digest = None
+    return digest
+
+
 def _published_worker_reply(pl, attempt: str, reply) -> dict:
     """Replay a sealed acknowledgement from the archive and the accepted PIM attempt."""
     from . import graph_record as archive
@@ -735,10 +770,20 @@ def _published_worker_reply(pl, attempt: str, reply) -> dict:
     required = {name: f"file:{directory}/{name}.json" for name in ("pending", "result", "ack")}
     if not set(required.values()) <= indexed:
         raise MomoError("unknown-attempt", f"no sealed reply for attempt {attempt}", attempt=attempt)
-    records = {name: json.loads(archive._resolve(run, ref).read_text()) for name, ref in required.items()}
+
+    def sealed_record(ref):
+        try:
+            value = json.loads(archive._resolve(run, ref).read_text())
+        except (OSError, ValueError, RecursionError) as exc:
+            raise MomoError("archive-invalid", "cannot read sealed worker evidence") from exc
+        if not isinstance(value, dict):
+            raise MomoError("archive-invalid", "expected a sealed worker record")
+        return value
+
+    records = {name: sealed_record(ref) for name, ref in required.items()}
     submitted, _ = secrets.scan_value(reply)
     if submitted != records["result"]:
-        index = json.loads(archive._resolve(run, f"file:{archive.INDEX_REL}").read_text())
+        index = sealed_record(f"file:{archive.INDEX_REL}")
         original = rewrites.digest((json.dumps(submitted, indent=1, sort_keys=True) + "\n").encode())
         json_sha = rewrites.json_digest(submitted)
         if not any(
@@ -751,13 +796,7 @@ def _published_worker_reply(pl, attempt: str, reply) -> dict:
     pr = T.ProcRun(pending["pid"], pending["process_run"], pending["namespace"])
     occ = pl._disp(pending["claimant"]).occurrence(pr, pending["occurrence"])
     accepted = next((a for a in occ["attempts"] if a["attempt"] == attempt), {})
-    status = accepted.get("status")
-    if status == "succeeded":
-        digest = pl.pim.result_digest("complete", accepted.get("outputs") or {}, accepted.get("result"))
-    elif status == "failed":
-        digest = pl.pim.result_digest("fail", reason=accepted.get("reason"))
-    else:
-        digest = None
+    digest = _accepted_digest(pl, accepted)
     if pending["attempt"] != attempt or digest is None or digest != pending["result_sha256"]:
         raise MomoError("pim-result-conflict", f"published reply differs from accepted attempt {attempt}")
     return {
@@ -775,8 +814,10 @@ def _verify_native_reply(pl, attempt, reply):
     timing = Deadline(
         pl.run, attempt, directory, lambda: _controller_lock(pl.run), _controller_doc, _write_controller_doc
     )
-    if timing.data and timing.data.get("agent_launch") and not timing.data.get("released"):
-        return  # Deadline verified the explicit writer token.
+    if timing.data and independent(timing.data):
+        timing.verify_native(timing.data)
+    else:
+        raise MomoError("controller-busy", "worker launch unproven", attempt=attempt)
     if not timing.data or rewrites.live_json(pl.run.path, directory / "result.json") != reply:
         raise MomoError(
             "pim-result-conflict" if (directory / "ack.json").is_file() else "result-conflict",
@@ -805,32 +846,31 @@ def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | No
     if attempt not in ids:
         raise MomoError("unknown-attempt", f"{occ['element']} has no attempt {attempt}", attempt=attempt)
     pending = rewrites.live_json(pl.run.path, adir / "pending.json")
-    artifacts = ((pending or {}).get("result") or {}).get("artifacts") or {}
-    # Older pending results included the original name in their digest.
-    legacy = any(Path(name).is_absolute() or ".." in Path(name).parts for name in artifacts)
-    # Formatters run only on the first reply to the current attempt.
-    oc = _outcome(pl, packet, reply, formatting=not pending and ids[-1] == attempt, legacy_artifacts=legacy)
-    if pending and pending["result_sha256"] != oc.digest:
-        accepted = _read(adir / "attempt.json") or {}
-        if accepted.get("redactions") and accepted.get("submitted") == oc.evidence["submitted"]:
-            # Redacting a key or artifact name may change validation on re-reading result.json.
+    if pending:
+        if pending.get("attempt") != attempt:
+            raise MomoError("result-conflict", "pending attempt changed", attempt=attempt)
+        # Re-reading the workspace would turn a genuine replay into a different submission.
+        submitted, _ = secrets.scan_value(reply)
+        evidence = rewrites.live_json(pl.run.path, adir / "attempt.json") or {}
+        if submitted == evidence.get("submitted") == rewrites.live_json(pl.run.path, adir / "result.json"):
             return _send(pl, pending, owner=owner)
-        if pending.get("kind") == "fail" and any(r.get("exit") for r in accepted.get("format") or []):
-            # The same reply replays its recorded formatter failure.
-            if rewrites.live_json(pl.run.path, adir / "result.json") == oc.evidence["submitted"]:
-                oc = T.Outcome("fail", reason=pending["reason"])
-                oc.evidence = accepted
-    if pending and pending["result_sha256"] != oc.digest:
-        # never overwrite the persisted result: let pim refuse (or replay) the different one
-        return _send(pl, {**_pending(packet, attempt, oc, d.claimant), "probe": True}, persist_ack=False)
-    if ids[-1] != attempt and not pending:
+        # Older pending results included the original name in their digest.
+        artifacts = (pending.get("result") or {}).get("artifacts") or {}
+        legacy = any(Path(name).is_absolute() or ".." in Path(name).parts for name in artifacts)
+        oc = _outcome(pl, packet, reply, legacy_artifacts=legacy)
+        if pending["result_sha256"] != oc.digest:
+            raise MomoError(
+                "pim-result-conflict", f"different reply for journaled attempt {attempt}", attempt=attempt
+            )
+        return _send(pl, pending, owner=owner)
+    if ids[-1] != attempt:
         raise MomoError(
             "stale-attempt",
             f"attempt {attempt} of {occ['element']} was superseded by {ids[-1]}",
             attempt=attempt,
         )
-    if not pending:
-        T.persist_agent(adir, oc)
+    oc = _outcome(pl, packet, reply, formatting=True)
+    T.persist_agent(adir, oc)
     return submit(pl, pr, packet["occurrence"], attempt, oc, d.claimant, owner, packet["element"])
 
 
@@ -908,14 +948,18 @@ def submit(
 def verify_submission(pl, pending):
     attempt = _require_attempt(pending["attempt"])
     adir = pl.run.path / "attempts" / attempt
+    pin = _controller_doc(pl.run).get("worker_starts", {}).get(attempt, {})
     if (
-        not pending.get("native_writer")
+        not independent(pin)
+        and not pending.get("native_writer")
         and not (adir / "native-worker").exists()
         and not (adir / "agent-worker").exists()
         and not (adir / "native-submission.json").exists()
     ):
         return
-    pin = _controller_doc(pl.run).get("worker_starts", {}).get(attempt, {})
+    # Check the original packet and release on pending-only recovery paths too.
+    if pending.get("kind") == "complete":
+        Deadline(pl.run, attempt, adir, contextlib.nullcontext, _controller_doc, _write_controller_doc)
     proof = _read(adir / "native-submission.json") or {}
     if (
         not independent(pin)
@@ -952,12 +996,85 @@ def _send(
     return _send_verified(pl, pending, owner=owner, persist_ack=persist_ack)
 
 
+def _check_worker_acceptance(pl, pending):
+    """Only a first worker completion consumes the current workspace bytes."""
+    attempt = _require_attempt(pending["attempt"])
+    directory = pl.run.path / "attempts" / attempt
+    packet = rewrites.live_packet(pl.run, directory / "packet.json")
+    if not packet or packet.get("kind") != "agent":
+        if pending.get("native_writer") or pending.get("claimant") in (WORKER, "hook-agent"):
+            raise MomoError("result-conflict", "worker packet unavailable", attempt=attempt)
+        return
+    actor = packet.get("actor") or WORKER
+    if (
+        packet.get("attempt") != attempt
+        or pending.get("claimant") != actor
+        or any(
+            packet.get(key) != pending[key]
+            for key in ("pid", "namespace", "process_run", "occurrence", "element")
+        )
+    ):
+        raise MomoError("result-conflict", "worker journal identity changed", attempt=attempt)
+    pr = T.ProcRun(packet["pid"], packet["process_run"], packet["namespace"])
+    PB.discard_read_view()
+    row = pl._disp(actor).require_current(pr, packet["occurrence"], attempt)
+    current = row["attempts"][-1]
+    if current.get("actor") != actor or row.get("element") != packet["element"]:
+        raise MomoError("result-conflict", "worker claim changed", attempt=attempt)
+    outcome = T.Outcome(pending["kind"], pending["outputs"], pending["result"], pending["reason"])
+    if current.get("status") == "succeeded":
+        if _accepted_digest(pl, current) != outcome.digest:
+            raise MomoError("pim-result-conflict", "accepted worker digest differs", attempt=attempt)
+        # For a manual journal with a bad supplied digest but identical accepted
+        # content, preserve PIM's digest-mismatch refusal. Supervised journals have
+        # already passed verify_submission, which checks both digests.
+        return
+    if current.get("status") != "running" or row.get("status") != "running":
+        raise MomoError("pim-result-conflict", "worker attempt is not running", attempt=attempt)
+    # A journal records intent. Only the PIM read above establishes acceptance.
+    if outcome.digest != pending["result_sha256"]:
+        raise MomoError("result-conflict", "pending digest changed", attempt=attempt)
+    _check_formatted_artifacts(packet, outcome, attempt)
+
+
+def _check_formatted_artifacts(packet, outcome, attempt):
+    """Verify the complete declaration against the post-format digest map, without writing."""
+    try:
+        names = (outcome.outputs or {}).get("artifacts", [])
+        digests = (outcome.result or {}).get("artifacts", {})
+        if (
+            not isinstance(names, list)
+            or not all(isinstance(name, str) for name in names)
+            or not isinstance(digests, dict)
+            or set(names) != set(digests)
+        ):
+            raise ValueError
+        if not names:
+            return
+        root = Path(packet["workspace"])
+        if not root.is_absolute() or root.resolve(strict=True) != root or not root.is_dir():
+            raise ValueError
+        for name, digest in digests.items():
+            path = (root / name).resolve(strict=True)
+            if not path.is_relative_to(root) or not path.is_file() or T.sha256_file(path) != digest:
+                raise ValueError
+    except (AttributeError, KeyError, ValueError, TypeError, OSError, RuntimeError) as exc:
+        raise MomoError(
+            "result-conflict",
+            f"inspect attempt {attempt}: formatted artifacts changed or unsafe",
+            attempt=attempt,
+            evidence="formatted-artifact-mismatch",
+        ) from exc
+
+
 def _send_verified(pl, pending, *, owner, persist_ack):
     h = pl._h(pending["namespace"])
     if pending.get("element") == Q.COMPARE or (
         pending.get("claimant") == WORKER and Q.is_attempt(pl, pending["attempt"])
     ):
         Q.verify_pending(pl, pending)
+    elif pending["kind"] == "complete":
+        _check_worker_acceptance(pl, pending)
     if pending["kind"] == "complete":
         ack = pl._call(
             "run-complete",
@@ -1014,6 +1131,16 @@ def _exclusive_lock(path: Path, *, blocking: bool = True):
         yield
     finally:
         os.close(fd)
+
+
+@contextlib.contextmanager
+def _recovery_lock(directory: Path):
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(_exclusive_lock(directory, blocking=False))
+        except BlockingIOError as exc:
+            raise MomoError("controller-busy", f"inspect attempt {directory.name}: dispatch active") from exc
+        yield
 
 
 def _controller_lock(run: G.Run):
@@ -1135,6 +1262,20 @@ class Controller:
         if not self._owns_lease(cur) or cur["lease"]["expires"] <= now or not _alive(self.lease_pid):
             raise MomoError("controller-fenced", f"lease token {self.token} is no longer current")
         return cur["lease"]
+
+    def pin_claim(self, attempt, owner, *, tool=False):
+        """Retain supervised identity across the gap before packet and worker creation."""
+        with _controller_lock(self.run):
+            doc = _controller_doc(self.run)
+            if doc.get("mode") not in ("agent", "native"):
+                return
+            self._require_lease(doc, time.time())
+            launch = (doc.get("native") or {}).get("launch_id") or (doc.get("prompt") or {}).get("prompt_id")
+            doc.update(
+                dispatch_attempt=attempt,
+                dispatch_claim=dict(attempt=attempt, owner=owner, launch=launch, token=self.token, tool=tool),
+            )
+            _write_controller_doc(self.run, doc)
 
     def beat(self, phase: str | None = None, **info: Any) -> None:
         with _controller_lock(self.run):
@@ -1362,23 +1503,8 @@ class Controller:
         out = []
         for pf in sorted((self.run.path / "attempts").glob("*/pending.json")):
             with contextlib.ExitStack() as fence:
-                if ((pf.parent / "native-worker").exists() or (pf.parent / "agent-worker").exists()) and not (
-                    pf.parent / "ack.json"
-                ).exists():
-                    try:
-                        fence.enter_context(_exclusive_lock(pf.parent, blocking=False))
-                    except BlockingIOError as exc:
-                        raise MomoError(
-                            "controller-busy", f"inspect attempt {pf.parent.name}: dispatch active"
-                        ) from exc
-                    Deadline(
-                        self.run,
-                        pf.parent.name,
-                        pf.parent,
-                        self._lease_guard,
-                        _controller_doc,
-                        _write_controller_doc,
-                    )
+                if not (pf.parent / "ack.json").exists():
+                    fence.enter_context(_recovery_lock(pf.parent))
                 fence.enter_context(self._lease_guard())
                 ack = pf.parent / "ack.json"
                 if ack.is_file() and Q.PID not in getattr(self.pl, "manifest", {}).get("processes", {}):
@@ -1570,7 +1696,11 @@ class Controller:
                     "result-conflict", f"inspect attempt {attempt}: pending identity changed", attempt=attempt
                 )
             if (adir / "native-worker").exists() or (adir / "agent-worker").exists():
-                Deadline(self.run, attempt, adir, self._lease_guard, _controller_doc, _write_controller_doc)
+                timing = Deadline(
+                    self.run, attempt, adir, self._lease_guard, _controller_doc, _write_controller_doc
+                )
+                if not timing.data or not independent(timing.data):
+                    raise MomoError("controller-busy", "pending launch unconfirmed", attempt=attempt)
             with self._lease_guard():
                 return {"result": "ok", "settled": True, **_send(self.pl, pending, owner=packet.get("owner"))}
         deadline = None
@@ -1584,11 +1714,15 @@ class Controller:
             if deadline.data:
                 self.worker.timeout = max(0, math.ceil(deadline.remaining()))
         reply = rewrites.live_json(self.run.path, adir / "result.json")
-        if deadline and deadline.native and deadline.data and not independent(deadline.data):
+        if deadline and deadline.data and not independent(deadline.data):
             raise MomoError(
                 "controller-busy",
-                f"inspect attempt {attempt}: legacy launch lacks native proof",
+                f"inspect attempt {attempt}: legacy launch lacks turn proof",
                 attempt=attempt,
+            )
+        if deadline and reply is not None and not (deadline.data and deadline.data.get("released")):
+            raise MomoError(
+                "controller-busy", f"inspect attempt {attempt}: reply predates proof", attempt=attempt
             )
         if deadline and reply is not None:
             deadline.observe_result(adir / "result.json")
@@ -1603,10 +1737,6 @@ class Controller:
             )
         if deadline and deadline.expired():
             reply = deadline.failure()
-        if deadline and deadline.native and not deadline.data and reply is not None:
-            raise MomoError(
-                "controller-busy", f"inspect attempt {attempt}: unproven saved result", attempt=attempt
-            )
         if reply is None:
             alias = packet.get("owner")
             if not isinstance(alias, str):
@@ -2292,9 +2422,8 @@ def launch_controller(
         select_controller(run, _controller_doc(run), controller)
         doc = _controller_doc(run)
         reject_native(doc)
-        progress = activity(run, doc, bool(_active_prompt(doc)))
-        if progress and progress["reason"] != "completion-awaiting-validation" and not _active_prompt(doc):
-            return {"result": "in-progress", "reason": progress["reason"], "dispatch": progress}
+        if refusal := recovery_gate(pl, doc):
+            return refusal
         proc, receipt, pdir = _launch_prompt(
             pl, sessions, workspace, timeout, controller_timeout, wait_timeout, wait
         )
@@ -2346,6 +2475,7 @@ def launch_controller(
         **({"expiry": receipt["controller_expiry"]} if "controller_expiry" in receipt else {}),
         "observe": view,
         **({"dispatch": view["dispatch"]} if "dispatch" in view else {}),
+        **({"recovery": view["recovery"]} if "recovery" in view else {}),
         "redactions": view.get("redactions", []),
         **({"redaction_warning": view["redaction_warning"]} if "redaction_warning" in view else {}),
         **(
@@ -2356,8 +2486,17 @@ def launch_controller(
     }
 
 
+def recovery_gate(pl, doc):
+    """Check interrupted effects under launch and controller exclusion before reserving work."""
+    if _active_prompt(doc):
+        return None
+    return recovery.preflight(pl, doc)
+
+
 def guard_dispatch(run, doc):
     info = activity(run, doc, bool(_active_prompt(doc)))
+    if hold := recovery.held(run, doc):
+        raise MomoError("controller-busy", "worker recovery on hold", recovery=hold)
     if not info or info["reason"] == "completion-awaiting-validation":
         return
     raise MomoError("controller-busy", "inspect interrupted dispatch", dispatch=info)
@@ -2544,7 +2683,7 @@ def observe(pl: P.Planner, now: float | None = None, *, compact: bool = False) -
         health = "lost"
     c = Controller(pl, run.path, lambda p: None)
     st = c.state()
-    sessions = {r: _read(run.path / "sessions" / f"{r}.json") for r in ROLES}
+    sessions = {r: recovery.session(run, r) for r in ROLES} if not compact else {}
     ivs, refusals = c._decision_state(st)
     result = {
         "result": "blocked-human" if ivs or refusals else "ok",
@@ -2553,6 +2692,13 @@ def observe(pl: P.Planner, now: float | None = None, *, compact: bool = False) -
     }
     result.update(Q.notice(c))
     if progress:
+        decision = recovery.view(run, ctl, progress)
+        if decision:
+            result["recovery"] = decision
+            if decision["decision"] == "hold":
+                progress["next_action"] = decision["next_action"]
+                if recovery.held(run, ctl):
+                    progress["reason"] = decision["reason"]
         result["dispatch"] = progress
 
     if compact:

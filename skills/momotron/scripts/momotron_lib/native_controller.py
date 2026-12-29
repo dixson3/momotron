@@ -41,6 +41,8 @@ def launch(pl, sessions, workspace, timeout, wait, wait_timeout) -> dict:
             and (lease["host"] != platform.node() or X._alive(lease["pid"]))
         ):
             raise MomoError("controller-busy", "controller already active")
+        if decision := X.recovery_gate(pl, doc):
+            return decision
         directory.mkdir()
         receipt: dict = dict(
             mode="native",

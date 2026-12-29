@@ -969,13 +969,36 @@ All budgets use positive whole seconds. `momotron run PLAN --timeout 5400 --wait
 
 In agent mode, `--controller-timeout` bounds one controller prompt (default 1800 seconds). Default caller wait adds 120 seconds to that budget. An explicit caller limit has zero grace. Momorun sets both worker and controller budgets to 3600 seconds. A historical prompt lifetime gives no evidence of the worker budget.
 
-The worker's first prompt records the monotonic deadline in `worker-deadline.json`. The native waiter owns adapter cleanup and records the writer, host, boot, result and artifact digests in the attempt evidence. Agent adapters can acknowledge release with `MOMOTRON_WRITER_ID` and `MOMOTRON_WRITER_DONE`. A verified timely result can be recovered even after the original deadline. Pending submissions replay using the original claimant, attempt and digest.
+The worker's first prompt records the original monotonic deadline in `worker-deadline.json`. Under the attempt lock and controller lease the dispatcher pins the store, run, workspace, attempt, packet digest, launch, host, boot, processes, session name, acpx record ID, ACP session ID and a fresh challenge. Recovery uses this launch record even when another prompt replaces the session receipt.
+
+The adapter must expose the synchronous acpx 0.27.4 JSON stream to the independent waiter. The waiter matches the outbound `session/prompt` text and session ID, the JSON-RPC request ID, a single `end_turn` response and exit zero. It keeps only bounded parser state and records identifiers and digests. The Momorun wrapper routes worker stdout privately to that waiter. Controller logs contain only status.
+
+For tasks and hooks, copy the launch prompt's integer `worker_version` (1), `attempt` and `challenge` to the top level of the reply, outside `outputs`. Set `ownership` to `direct` only when the worker used no delegates, closed every artifact write and published the result as its final write. For `delegated` work, publish the reply and have the last writer close all writes and publish the exact challenge bytes without newline at the prompt's `worker-writer.done` path. The adapter receives the same token and path as `MOMOTRON_WRITER_ID` and `MOMOTRON_WRITER_DONE`. The worker should use the prompt values on a reused session. Missing ownership, a conflicting token or a release after the original deadline parks the attempt.
+
+The waiter records result and declared artifact digests, release and completion time in `worker-completion.json`. Recovery and manual replay require that evidence for supervised results. A timely completion remains verifiable after the deadline. A clean claim can still start its first prompt. A result that predates launch requires inspection.
 
 In agent mode run each verb in the foreground, await its envelope and loop after dispatch or close. The prompt holds the lease. If it exits during dispatch, `graph observe PLAN` and `--compact` show controller health separately from `dispatch`. Check the attempt, owner, dispatcher, waiter, worker, reason and next action. A caller timeout can leave the controller running. For `surviving-dispatch` or `orphan-worker`, wait and observe even after lease expiry. Keep the same project, run, store and workspace.
 
 Momotron checks PID reuse against Linux process start ticks or the macOS process start time from `proc_pidinfo`. If it cannot verify identity, inspect the attempt before taking further action.
 
-Both modes use an independent waiter for new synchronous prompts. `completion-awaiting-validation` records a timely release. Verify the store with `momotron resume PLAN`, then explicitly run `momotron graph execute PLAN --run ID --workspace DIR` there. Recovery checks the launch, writer, packet, reply, artifacts and submission. For a dead worker without a result, unknown identity, missing proof or uncertain effects, inspect the attempt and its receipts with the operator before retrying. A process exit, an idle adapter queue or an old end-turn event alone cannot authorize recovery.
+Both modes use an independent waiter for new synchronous prompts. `completion-awaiting-validation` identifies a timely writer release.
+
+Inspect a lost dispatch from the original project. Use the plan, run ID and absolute workspace from the launch. The read-only observer reports the same `recovery` decision in both views. A live writer means wait and observe (execution exit 12). A timely release still needs validation. A `hold` identifies the owner, attempt, launch when known, evidence, reason and next action. Execution returns `blocked-human` (11) before opening sessions or reserving another controller. The hold lives in `controller/worker-recovery.json` under that run. Resume verifies the pinned project and store. Observation and resume leave the hold intact.
+
+```bash
+momotron graph observe PLAN --compact --expect-run ID
+momotron graph observe PLAN --run ID
+momotron graph resume PLAN --run ID
+```
+
+Keep the run parked. Preserve edits and investigate possible worker or tool effects with the operator. Missing completion proof or uncertain ownership requires investigation. Keep receipts intact. A graph answer can resolve only an actual request. For a released or formatted artifact mismatch, first preserve current work. If the exact expected bytes are independently known and safe to restore, restore only those workspace bytes. With operator authorization, verify the same run and request an explicit recheck in its original checkout.
+
+```bash
+momotron graph resume PLAN --run ID
+momotron graph execute PLAN --run ID --workspace DIR --wait
+```
+
+Execution rechecks original evidence before either launch, including the first formatted submission if PIM still reports running. A matching PIM acceptance replays the stored digest. Check the run directory reported by resume after delivery with `momotron graph publish PLAN --run ID --workspace DIR --refuse-drift`, then `momotron graph verify RUN_DIR` and `momotron graph inspect RUN_DIR`. Both offline commands accept a relocated published directory without its live store or checkout. Keep historical `runs/` records at their existing paths.
 
 After interruption, check the existing run and workspace with `graph observe`, verify the same store with `resume`, then explicitly use `graph execute PLAN --run ID --workspace DIR`. For a live or uncertain writer, changed evidence or possible external tool effects, keep the workspace and attempt files intact. Inspect the named attempt, worker session and external effects with the operator. Process disappearance and the presence of a reply file alone do not prove safe completion. Only a new eligible attempt receives a fresh clock.
 

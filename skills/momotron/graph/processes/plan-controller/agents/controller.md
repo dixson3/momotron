@@ -8,6 +8,8 @@ Run every verb in the foreground and wait for its exit and JSON envelope. Keep t
 while a verb runs. After dispatch or close, read its result and return to step 1. End your turn
 only for completed, blocked-human, in-progress or an error.
 
+If a verb reports a recovery hold, stop and report the attempt, owner, evidence and next action. Preserve the workspace and receipts for operator inspection. A wait decision means the existing writer still needs observation. Leave recovery to the overseeing session.
+
 Loop:
 
 1. Run `verbs.step` (`momotron graph controller-step`). It returns one JSON envelope.
