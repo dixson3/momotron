@@ -21,7 +21,7 @@ pytestmark = [
 
 @pytest.mark.parametrize("backend", ["edn", "ladybug"])
 @pytest.mark.parametrize("verb", ["execute", "run"])
-def test_native(setup, workspace, tmp_path, fake_acpx, backend, verb):
+def test_native_final_observation(setup, workspace, tmp_path, fake_acpx, backend, verb):
     pl = setup(backend=backend)
     code, out = _x(
         tmp_path,
@@ -226,17 +226,20 @@ def test_native_failed_exit(setup, workspace, tmp_path, fake_acpx):
     assert not X._controller_doc(pl.run).get("lease")
 
 
-def test_native_missing_adapter_is_failure(setup, workspace, tmp_path, fake_acpx):
-    pl = setup()
+@pytest.mark.parametrize("backend", ["edn", "ladybug"])
+@pytest.mark.parametrize("verb", ["execute", "run"])
+def test_native_final_observation_missing_adapter(setup, workspace, tmp_path, fake_acpx, backend, verb):
+    pl = setup(backend=backend)
     (fake_acpx["bin"] / "acpx").unlink()
     code, reported = _x(
         tmp_path,
         pl,
         fake_acpx,
-        "run",
+        verb,
         "--workspace",
         workspace,
-        historical=False,
+        *(["--wait"] if verb == "execute" else []),
+        historical=verb == "execute",
         env={"PATH": str(fake_acpx["bin"])},
     )
     assert code == 1 and reported["result"] == "failed", reported

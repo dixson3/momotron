@@ -990,7 +990,7 @@ class LadybugBackend(StoreBackend):
         try:
             yield
         finally:
-            if not was_running and store_dir.is_dir():
+            if proc is not None and proc.poll() is None and store_dir.is_dir():
                 with contextlib.suppress(MomoError):
                     owner_stop(pim, store_dir)
             if proc is not None:
