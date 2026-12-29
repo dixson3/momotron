@@ -550,6 +550,8 @@ def test_a_malformed_format_entry_is_a_policy_error(setup, tmp_path):
 
 
 def _agent(tmp_path, pl, fake, verb, *args, **kw):
+    if verb == "run":
+        kw.setdefault("historical", False)
     if verb in ("execute", "run"):
         args = ("--controller", "agent", *args)
     return _x(tmp_path, pl, fake, verb, *args, **kw)
@@ -834,8 +836,13 @@ def test_concurrent_launch_pins_only_winner(setup, workspace, tmp_path, fake_acp
     _wait_dead(winner["pid"])
 
 
-def test_stale_waiter_cannot_replace_new_launch(setup, workspace, tmp_path, fake_acpx, monkeypatch):
-    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
+@pytest.mark.parametrize("backend", ["edn", "ladybug"])
+@pytest.mark.parametrize("verb", ["run", "execute"])
+def test_stale_waiter_cannot_replace_new_launch(
+    setup, workspace, tmp_path, fake_acpx, monkeypatch, backend, verb
+):
+    wait_args = ["--wait"] if verb == "execute" else []
+    pl = setup(backend=backend, pol=policy(EPIC_ADR, DOCS_MAY))
     ws = ("--workspace", workspace)
     code, launched = _agent(tmp_path, pl, fake_acpx, "execute", *ws, "--timeout", "5400")
     assert code == 0
@@ -845,7 +852,7 @@ def test_stale_waiter_cannot_replace_new_launch(setup, workspace, tmp_path, fake
     class LateWaiter:
         def wait(self, timeout):
             _wait_dead(first["pid"])
-            code, newer = _agent(tmp_path, pl, fake_acpx, "execute", *ws, "--timeout", "3600", "--wait")
+            code, newer = _agent(tmp_path, pl, fake_acpx, verb, *ws, "--timeout", "3600", *wait_args)
             assert code == 0, newer
             return 0
 
@@ -855,6 +862,26 @@ def test_stale_waiter_cannot_replace_new_launch(setup, workspace, tmp_path, fake
     assert doc["prompt"]["prompt_id"] != first["prompt_id"]
     assert doc["previous_worker_timeout"] == 5400 and doc["worker_timeout"] == 3600
     assert json.loads((directory / "receipt.json").read_text())["worker_timeout"] == 5400
+
+
+def test_final_observation_selection_guard(setup, monkeypatch):
+    pl = setup(backend="edn")
+    pinned = X._store_selection(pl.run)
+    prompt = pl.run.path / "controller" / "original"
+    opened = Mock(side_effect=AssertionError("unexpected store open"))
+    monkeypatch.setattr(G, "open_run_store", opened)
+    for field, value in pinned._asdict().items():
+        changed = value / "other" if isinstance(value, Path) else f"{value}-other"
+        with pytest.raises(MomoError) as caught:
+            X._final_observation(pl, pinned._replace(**{field: changed}), prompt)
+        assert caught.value.code == "store-mismatch"
+        assert caught.value.detail == {
+            "stage": "final-observation",
+            "run_id": pl.run.run_id,
+            "prompt_id": prompt.name,
+            "receipt": "controller/original/receipt.json",
+        }
+    opened.assert_not_called()
 
 
 def trace_final_turn(tmp_path):
@@ -1033,6 +1060,9 @@ sys.setprofile(stop_before_read)
     assert view["controller"]["state"] == "stopped" and view["controller"]["phase"] == out["result"]
     assert view["interventions"] == out["observe"]["interventions"]
     if gate:
+        closed = sorted(key for key, node in view["graph"].items() if node["closed"])
+        closes = tmp_path / "closes"
+        assert sorted(closes.read_text().splitlines() if closes.exists() else []) == closed
         question = view["interventions"][0]
         assert question["owner"] == "t2" and question["request_id"] and question["generation"]
         assert question["options"] == ["approve", "reject"]
@@ -1214,8 +1244,11 @@ def test_invalid_launch_budgets(setup, workspace, tmp_path, fake_acpx):
     assert not (pl.run.path / "controller").exists()
 
 
-def test_caller_wait_expiry_leaves_controller_live(setup, workspace, tmp_path, fake_acpx):
-    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
+@pytest.mark.parametrize("backend", ["edn", "ladybug"])
+@pytest.mark.parametrize("verb", ["run", "execute"])
+def test_caller_wait_expiry_leaves_controller_live(setup, workspace, tmp_path, fake_acpx, backend, verb):
+    wait_args = ["--wait"] if verb == "execute" else []
+    pl = setup(backend=backend, pol=policy(EPIC_ADR, DOCS_MAY))
     marker = tmp_path / "pause"
     marker.touch()
     try:
@@ -1223,20 +1256,17 @@ def test_caller_wait_expiry_leaves_controller_live(setup, workspace, tmp_path, f
             tmp_path,
             pl,
             fake_acpx,
-            "execute",
+            verb,
             "--workspace",
             workspace,
-            "--wait",
+            *wait_args,
             "--wait-timeout",
             "1",
             "--timeout",
             "3600",
             "--controller-timeout",
             "3600",
-            "--acpx-agent",
-            "pi",
-            "--model",
-            "provider/model",
+            *(["--acpx-agent", "pi", "--model", "provider/model"] if verb == "execute" else []),
             env={"FAKE_WORKER_PAUSE": str(marker)},
         )
         assert code == 12 and out["reason"] == "caller-wait-timeout", out
@@ -1253,7 +1283,8 @@ def test_caller_wait_expiry_leaves_controller_live(setup, workspace, tmp_path, f
         for prompt in _db(fake_acpx)["prompts"]:
             argv = prompt["argv"]
             assert argv[argv.index("--timeout") + 1] == "3600"
-            assert "pi" in argv and "provider/model" in argv
+            if verb == "execute":
+                assert "pi" in argv and "provider/model" in argv
         assert X.observe(pl)["controller"]["state"] == "running"
         assert json.loads((Path(receipt["packet"]).parent / "receipt.json").read_text())["exit"] is None
     finally:
@@ -1562,15 +1593,20 @@ def test_deadline_rejects_uncertain_evidence(tmp_path, monkeypatch):
     assert restored is not None and restored["seconds"] == 1800
 
 
-def test_a_controller_restart_resumes_with_the_same_attempts(setup, workspace, tmp_path, fake_acpx):
-    pl = setup(pol=policy(EPIC_ADR, DOCS_MAY))
+@pytest.mark.parametrize("backend", ["edn", "ladybug"])
+@pytest.mark.parametrize("verb", ["run", "execute"])
+def test_a_controller_restart_resumes_with_the_same_attempts(
+    setup, workspace, tmp_path, fake_acpx, backend, verb
+):
+    wait_args = ["--wait"] if verb == "execute" else []
+    pl = setup(backend=backend, pol=policy(EPIC_ADR, DOCS_MAY))
     ws = ("--workspace", workspace)
     attempts = pl.run.path / "attempts"
 
     def crash(spec):
         before = {p.name for p in attempts.iterdir()}
         code, out = _agent(
-            tmp_path, pl, fake_acpx, "execute", *ws, "--wait", env={"FAKE_CONTROLLER_CRASH": spec}
+            tmp_path, pl, fake_acpx, verb, *ws, *wait_args, env={"FAKE_CONTROLLER_CRASH": spec}
         )
         assert code == 1 and out["result"] == "failed" and out["receipt"]["exit"] == 70, out
         return {p.name for p in attempts.iterdir()} - before
@@ -1593,7 +1629,7 @@ def test_a_controller_restart_resumes_with_the_same_attempts(setup, workspace, t
     # 3. it dies after claiming a tool step of e1's ADR hook
     crash("step=after-claim:verify:e1")
 
-    code, done = _agent(tmp_path, pl, fake_acpx, "execute", *ws, "--wait")
+    code, done = _agent(tmp_path, pl, fake_acpx, verb, *ws, *wait_args)
     assert code == 0 and done["result"] == "completed", done
     atts = one_result_per_attempt(X.Controller(pl, workspace, Worker()))
     by = {}
