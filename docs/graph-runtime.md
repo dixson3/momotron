@@ -255,6 +255,20 @@ Momotron discards the session before a write, subprocess, worker call, acpx prom
 
 `store_identity` and `invocation_caller` still read through the handle, as do graph export and writes. A fresh CLI process also opens the store before capturing its first session. The load counts include these calls when they occur. Ladybug continues to use per-call reads.
 
+## Write authority and trust boundaries
+
+| Actor | Entry point and write scope |
+| --- | --- |
+| Operator | Start or resume a run, answer human requests through the CLI, and select publication destinations. Treat store repair and session replacement as administrative operations. |
+| Controller | Use graph lifecycle verbs for claims, dispatch and guarded close. The runtime updates the selected EDN or Ladybug PIM store, controller lease, session files and dispatch evidence. |
+| Worker | Read the issued packet, edit assigned workspace artifacts and publish the attempt result and any required writer release. |
+| Policy and hooks | Run configured checks in the workspace and produce their declared evidence. Treat executable hooks as trusted code. |
+| Waiter | Observe the pinned run and retain caller receipts. |
+| Publisher | Copy run evidence into a record and verify it after relocation. |
+| Inspector | Use graph observation and record verification to inspect persisted outcomes. |
+
+These roles describe intended access. A shell running under the same UID can read private material, invoke raw PIM bindings or replace the runtime, workspace, stores and evidence. Restrict shell access accordingly. After a refusal, inspect the original run and its outstanding decision before resuming. A lease identifies the current owner. Possession of copied session metadata alone provides no reliable evidence of caller identity.
+
 ## Verbs
 
 | Command | Effect |
