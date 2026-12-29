@@ -257,17 +257,31 @@ Momotron discards the session before a write, subprocess, worker call, acpx prom
 
 ## Write authority and trust boundaries
 
-| Actor | Entry point and write scope |
-| --- | --- |
-| Operator | Start or resume a run, answer human requests through the CLI, and select publication destinations. Treat store repair and session replacement as administrative operations. |
-| Controller | Use graph lifecycle verbs for claims, dispatch and guarded close. The runtime updates the selected EDN or Ladybug PIM store, controller lease, session files and dispatch evidence. |
-| Worker | Read the issued packet, edit assigned workspace artifacts and publish the attempt result and any required writer release. |
-| Policy and hooks | Run configured checks in the workspace and produce their declared evidence. Treat executable hooks as trusted code. |
-| Waiter | Observe the pinned run and retain caller receipts. |
-| Publisher | Copy run evidence into a record and verify it after relocation. |
-| Inspector | Use graph observation and record verification to inspect persisted outcomes. |
+The selected plan, run directory and live store UUID identify one run. The checks below apply to both EDN and Ladybug. A session name, role variable, prompt PID or packet identifies context. Only a verified caller can use a controller reservation.
 
-These roles describe intended access. A shell running under the same UID can read private material, invoke raw PIM bindings or replace the runtime, workspace, stores and evidence. Restrict shell access accordingly. After a refusal, inspect the original run and its outstanding decision before resuming. A lease identifies the current owner. Possession of copied session metadata alone provides no reliable evidence of caller identity.
+| Actor | Entry point | Authorized effects and evidence |
+| --- | --- | --- |
+| Operator and planner | `graph start`, `resume`, `rerun`, planning and policy verbs, `sessions` | Select the store and workspace, create a fresh run or reopen the selected one. At rest, prepare revisions, mounts, policy and session receipts. An operator starts or resumes the pinned mode through `execute`. |
+| Native controller | Reserved child of `run` or `graph execute` | Acquire the startup reservation and lease. The child drives the graph and writes its launch receipt and heartbeat. Only the current owner can commit work, advance a hook or close an owner. |
+| Controller agent | `controller-step`, `dispatch` and `close` from this turn's packet | Redirect the private launch file into descriptor 0 with `--controller-fd 0`. Step may mount, resolve, seal, claim or settle. Dispatch and close consume the specific outstanding decision. A new turn needs its own proof even on the same named session. |
+| Worker or hook agent | Issued attempt packet in the worker session | Work in the assigned workspace, write the declared artifacts and reply to that attempt. Follow the challenge and writer release instructions. A worker cannot authorize a step, submit a failure to consume a retry, or acknowledge its own result. |
+| Runtime, tools and policy hooks | Claimed automatic steps, admission and hook checks | The runtime issues packets, checks pinned tools and contract evidence, records writer release and deadlines, formats eligible artifacts, commits the result in PIM and writes the acknowledgement. Trusted tools can change the files their policy permits. |
+| Manual driver and foreground reviewer | Manual steps on an unowned run, `okf-context` and `worker-reply` | Deliver scoped input for the exact waiting attempt. The guarded receiver validates the claim and completion. Foreground comparison requires its own context. A sealed duplicate can replay the original acknowledgement. |
+| Human operator | `interventions` and `answer` | Answer the open request by ID and generation with an allowed choice and the operator's name. Resume the run explicitly after answering. |
+| Waiter and observer | `--wait` and `observe` | Read pinned outcomes, prompt status and evidence. A waiter can record exit or caller expiry in its own receipt. A caller timeout leaves the live launch in control. |
+| Publisher and inspector | `publish`, `inspect` and `verify` | Publication excludes new claims, validates pending results, records the terminal graph and seals the index. Inspection reads the archive. Verification checks that the indexed evidence survived relocation. |
+
+Before lease acquisition the agent verbs check this turn, process start, host, boot, run, session, workspace, live store and pinned options. At each guarded write the controller checks the lease identity, expiry and fencing token again. It releases exclusion during the worker wait. A stale return cannot submit, acknowledge, or release a successor's lease. An automatic tool with uncertain effects can put recovery on hold.
+
+At dispatch the controller compares the live packet to the one it issued. It rejects a changed owner, role, destination or redirected attempt directory before prompting. The receiver rechecks the current process, occurrence, actor and attempt before formatting and submission. It checks writer release, the original result and the post-format digests before first acceptance. Pending submissions and acknowledgements serve replay. An exact accepted digest permits replay after a lost acknowledgement without rerunning the formatter. Filesystem changes are detected at these checks. Momotron does not monitor writes between checks.
+
+### Inspect a refused write
+
+Run `momotron graph observe PLAN --run ID`. Inspect the indicated attempt and the run's `sessions/write-denials.jsonl`. Each line gives the run, time, operation, stable reason, disposition, actor, claimed role, applicable launch and attempt. A null attempt means no applicable live claim. A worker label is a claim. Match its attempt to the dispatch and worker deadline. A missing or invalid credential leaves the actor unknown. The runtime omits supplied paths, payloads and proof bytes. It retains at most 64 entries of at most 768 bytes each. Evidence storage is best effort under contention or I/O failure. A refusal still stands if logging fails. Publication includes this file in the record when present and stops appending once indexing begins. Verify a relocated copy with `momotron graph verify RUN_DIR`.
+
+For an active dispatch, wait for its writer. For a human request, confirm the generation and supply the operator's decision. If a hold reports missing or changed evidence, keep the run and workspace for review. Resume through the original run, workspace, store and pinned controller mode only after the hold has been resolved. Starting a second controller, copying a receipt or placing an acknowledgement cannot resolve a hold.
+
+These guarantees depend on the installed code, its administrative operations, trusted policy and tool definitions, and the local filesystem. A same-UID shell can read a private grant, modify the store with raw PIM bindings or replace code and evidence. The checks govern supported graph operations. They cannot attribute arbitrary filesystem edits to a person.
 
 ## Verbs
 
@@ -1202,6 +1216,8 @@ Read `ATTEMPT` from `foreground.attempt`. The foreground agent compares the sele
 momotron graph worker-reply "$PLAN" --run "$RUN" --workspace "$WS" --attempt "$ATTEMPT" --result reply.json
 momotron graph controller-step "$PLAN" --run "$RUN" --workspace "$WS"
 ```
+
+For a run already started by a controller, use `graph execute` again after the foreground reply and after each decision. The standalone step commands in this example apply to a manually driven run.
 
 ### Review the actual draft
 

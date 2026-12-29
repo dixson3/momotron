@@ -8,6 +8,7 @@ them the default) and resolve the pim binding exactly like ``momotron pim``.
 
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
 from typing import Any
@@ -124,6 +125,7 @@ def _args(p):
 
     budget_args(p)
     p.add_argument("--launch-prompt-id")
+    p.add_argument("--controller-fd", type=int, help="private controller turn descriptor")
     p.add_argument("--owner", help="close: the plan owner (issue or epic alias) to close")
     p.add_argument("--model", help="execute/sessions: the model the acpx sessions use")
     p.add_argument(
@@ -223,7 +225,14 @@ def cmd_graph(args):
     elif args.action == "resume":
         out = G.resume(pd, pim, args.run)
     elif args.action == "rebuild":
-        out = G.rebuild_store(pd, pim, args.run)
+        from . import graph_execute as X
+
+        run = pd.run(args.run)
+        with X.launch_guard(run), X._controller_lock(run):
+            doc = X._controller_doc(run)
+            X._reject_owner(run, doc)
+            X.guard_dispatch(run, doc)
+            out = G.rebuild_store(pd, pim, run.run_id)
     else:
         out = G.rerun(
             pd,
@@ -272,7 +281,21 @@ def _planning(args, pd, pim) -> dict:
             }
     caps = G.require_capabilities(pim)
     run = pd.run(selected)
-    with G.open_run_store(pim, run) as store:
+    from . import graph_execute as X
+
+    reads = {
+        "observe",
+        "plan-status",
+        "interventions",
+        "research-read",
+        "provenance",
+        "policy-why",
+        "okf-context",
+    }
+    reserved = {"execute", "dispatch", "controller-step", "close", "worker-reply", "publish"}
+    guard = contextlib.nullcontext() if args.action in reads | reserved else X.manual_guard(run)
+    audit = contextlib.nullcontext() if args.action in reads else X.denials.capture(run, args.action)
+    with audit, guard, G.open_run_store(pim, run) as store:
         pl = P.Planner(run, pim, store)
         if args.workspace:
             pl.research_workspace = Path(args.workspace).resolve()
@@ -386,15 +409,15 @@ def _execution(args, pd, run, pl) -> dict:
             controller=args.controller,
         )
     # the controller agent's verbs: one bounded step each, under the controller lease
-    prompt = X.active_prompt(run)
+    proof = X.read_turn_proof(args.controller_fd)
     ctl = X.Controller(
         pl,
         workspace,
         X.AcpxWorker(sessions, args.timeout) if a == "dispatch" else None,
         owner=sessions.name(X.CONTROLLER),
         sessions=sessions,
-        lease_pid=prompt["pid"] if prompt else None,
     )
+    ctl.request = (args, proof)
     if a == "controller-step":
         return ctl.controller_step(args.max_steps)
     if a == "dispatch":

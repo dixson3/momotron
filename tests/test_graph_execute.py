@@ -781,9 +781,9 @@ def test_execute_prompts_the_controller_session_which_alone_dispatches_the_worke
     assert closed == ["e2", "t1", "t2"]  # e1's failed docs hook holds e1 and its dependent e3
     ivs = [i for i in seen["interventions"] if i["hook"] == X.EXHAUSTED_HOOK]
     assert [i["owner"] for i in ivs] == ["e1"] and "exhausted" in ivs[0]["reason"]
-    # pim refuses e1's guarded close (only e1's): the controller's close verb surfaces it
+    # A stopped agent run still requires a fresh launch.
     code, refused = _agent(tmp_path, pl, fake_acpx, "close", *ws, "--owner", "e1")
-    assert code == 2 and refused["error"]["code"] == "close-guarded", refused
+    assert code == 2 and refused["error"]["code"] == "controller-unauthorized", refused
 
     db = _db(fake_acpx)
     prompts = db["prompts"]

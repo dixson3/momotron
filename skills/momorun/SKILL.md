@@ -23,6 +23,8 @@ For worker prompts the transport passes JSON-RPC stdout privately to Momotron's 
 Controller prompts log status only. Use the current prompt's challenge and writer release instructions
 on every turn, including reused sessions.
 
+A named acpx session may keep its environment across launches. Use only the current controller's private stdin instructions for step, dispatch and close. Keep that grant out of worker prompts and logs. Transport labels select output handling. They confer no graph permissions. On refusal use the selected run's `graph observe` and `sessions/write-denials.jsonl` to check the operation, launch and attempt before resuming. Leave a parked writer or an evidence mismatch for operator review. Same-UID commands can read credentials and change stores, so run only trusted local tools.
+
 ## Report to the overseeing session
 
 The session that accepted the delivery owns progress reporting. When periodic monitoring is requested, use the requested cadence, defaulting to five minutes. In pi, schedule one read-only, one-shot agent from that session. Before a run exists, report a concrete planning or review checkpoint. During execution, have the agent call:

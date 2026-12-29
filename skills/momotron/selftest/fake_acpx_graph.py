@@ -80,12 +80,23 @@ def record_prompt(db, name, **kw):
 
 def controller(name, packet_path):
     packet = read_object(packet_path)
+    grant = (
+        Path(packet_path).with_name("prompt.md").read_text().split("redirect stdin from: ")[1].splitlines()[0]
+    )
+    for _ in range(200):
+        if Path(grant).is_file():
+            break
+        time.sleep(0.05)
+    before = os.environ.get("FAKE_CONTROLLER_BEFORE")
+    while before and os.path.exists(before):
+        time.sleep(0.05)
     verbs = packet["verbs"]
     pause = os.environ.get("FAKE_CONTROLLER_PAUSE")
     crash = os.environ.get("FAKE_CONTROLLER_CRASH") or ""
     last = None
 
     def run(verb, argv) -> Any:
+        argv = [*argv, "--controller-fd", "0"]
         env = dict(os.environ)
         env.pop("MOMOTRON_PROMPT_ROLE", None)
         env.pop("MOMOTRON_PROMPT_PARENT", None)
@@ -96,7 +107,7 @@ def controller(name, packet_path):
                 argv,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                stdin=subprocess.DEVNULL,
+                stdin=Path(grant).open("rb"),
                 env=env,
                 start_new_session=True,
             )
@@ -106,7 +117,8 @@ def controller(name, packet_path):
                     sys.exit(0)
                 time.sleep(0.05)
             sys.exit(71)
-        p = subprocess.run(argv, capture_output=True, text=True, env=env, timeout=600)
+        with Path(grant).open("rb") as proof:
+            p = subprocess.run(argv, stdin=proof, capture_output=True, text=True, env=env, timeout=600)
         db = load()
         try:
             out = json.loads(p.stdout)
@@ -121,11 +133,11 @@ def controller(name, packet_path):
         return out
 
     for i in range(300):
-        while i and pause and os.path.exists(pause):  # pause after the first decision
-            time.sleep(0.1)
         last = run("step", verbs["step"])
         if last.get("result") != "work-ready":
             break
+        while not i and pause and os.path.exists(pause):
+            time.sleep(0.1)
         d = last["decision"]
         if d["action"] == "dispatch":
             command = [a.replace("{attempt}", d["attempt"]) for a in verbs["dispatch"]]

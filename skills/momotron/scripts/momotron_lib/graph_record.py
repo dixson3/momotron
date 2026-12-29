@@ -635,10 +635,10 @@ class Recorder:
         allow_secrets: bool = False,
     ) -> dict:
         secrets.refuse_input("publish", reason=reason)
-        busy = X._active_prompt(X._controller_doc(self.run))
-        X.reject_native(X._controller_doc(self.run))
-        if busy:
-            raise MomoError("controller-busy", f"controller prompt {busy['prompt_id']} is still running")
+        with X._controller_lock(self.run):
+            doc = X._controller_doc(self.run)
+            X._reject_owner(self.run, doc)
+            X.guard_dispatch(self.run, doc)
         if refuse_drift and self.workspace is None:
             raise MomoError(
                 "usage", "--refuse-drift compares declared artifacts with a workspace: give --workspace"
@@ -655,6 +655,7 @@ class Recorder:
                 "findings": (verified["result_doc"] or {}).get("findings", []),
             }
         ctl = X.Controller(self.pl, self.workspace or self.run.path, None, owner="momotron-publish")
+        ctl.publishing = True
         ctl.acquire()  # no controller verb can claim while the run is being recorded
         try:
             ctl.beat("publishing")
@@ -693,7 +694,8 @@ class Recorder:
             else:
                 planned = self._workspace_snapshot()
                 findings = self._check_secrets(allow_secrets, planned)
-                stage.save()  # keep discovered bases through an interruption or a later publish
+                with ctl._lease_guard():
+                    stage.save()  # keep discovered bases through an interruption or a later publish
                 snapshot = self._snapshot_workspace(planned)
                 kept, exclusion, excluded = self._index_paths(snapshot)
                 redactions = self._redact(stage, matcher, kept)
@@ -710,7 +712,8 @@ class Recorder:
                     "excluded": excluded,
                     "drift": drift,
                 }
-                T._write_json(self.run.path / INDEX_REL, index)
+                with ctl._lease_guard():
+                    T._write_json(self.run.path / INDEX_REL, index)
                 rec = {
                     "title": f"Result of run {self.run.run_id}",
                     "run_id": self.run.run_id,
@@ -722,17 +725,18 @@ class Recorder:
                     "closed": sorted(a for a, o in st.items() if o["closed"]),
                     "open": sorted(a for a, o in st.items() if not o["closed"]),
                 }
-                ph = self.pl._h(self.pl.pns)
-                self.pl._call(
-                    "node-create",
-                    ph.node_create,
-                    {
-                        "kind": "task",
-                        "by": P.MOMOTRON,
-                        "label": [RESULT_LABEL],
-                        "prop": [f"{k}={json.dumps(v)}" for k, v in rec.items()],
-                    },
-                )
+                with ctl._lease_guard():
+                    ph = self.pl._h(self.pl.pns)
+                    self.pl._call(
+                        "node-create",
+                        ph.node_create,
+                        {
+                            "kind": "task",
+                            "by": P.MOMOTRON,
+                            "label": [RESULT_LABEL],
+                            "prop": [f"{k}={json.dumps(v)}" for k, v in rec.items()],
+                        },
+                    )
             _crash("after-terminal")
             ctl.beat("exporting")
             export = self._export()
@@ -778,8 +782,9 @@ class Recorder:
                 "published_at": X._now(),
                 "pim": self.run.meta.get("pim"),
             }
-            L.atomic_write(self.run.path / RESULT_FILE, (edn(result) + "\n").encode())  # last record
-            stage.file.unlink(missing_ok=True)
+            with ctl._lease_guard():
+                L.atomic_write(self.run.path / RESULT_FILE, (edn(result) + "\n").encode())  # last record
+                stage.file.unlink(missing_ok=True)
             ctl.release("published")
             return {
                 "result": "ok",

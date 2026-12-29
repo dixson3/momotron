@@ -59,6 +59,8 @@ Requirements: REQ-MOMO-015, REQ-MOMO-016, REQ-MOMO-018
 
 The controller lease identifies the current owner and its fencing token. Controller state records the heartbeat, current work and session identities. Observation reads state without acquiring a controller lease or dispatching work. The operator can inspect interventions before answering them.
 
+Agent verbs verify a private per-launch grant at acquisition. The runtime binds a native child to its startup receipt. The mutation guard checks the current launch, owner, lease token and expiry under exclusion. An attempt lock stays with a supervised writer while the controller lock is free. Result admission checks the issued packet and destination, current process and occurrence, claimant, turn completion and artifact digests. This applies equally to EDN and Ladybug. The last 64 write refusals live in `sessions/write-denials.jsonl` until publication seals that evidence. Inspect the [role table and recovery steps](graph-runtime.md#write-authority-and-trust-boundaries) for actor attribution and limits. Administrative access, direct PIM use and same-UID writes are trusted. The graph runtime offers no shell isolation.
+
 ## ADR-009 · Keep trial authorization separate from execution
 
 Historical live trials recorded authorization, prompt reservations and elapsed time. Those records remain part of the archived evidence. Graph execution treats a human request and its answer as durable state. A run result and authorization to publish are separate decisions.

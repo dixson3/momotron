@@ -39,6 +39,7 @@ Evidence lives in ``runs/<id>/attempts/<attempt-id>/``: ``packet.json``, ``attem
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -336,6 +337,9 @@ class Dispatcher:
         return self._handles[namespace]
 
     def _call(self, op: str, fn, *args, **kwargs) -> dict:
+        planner = getattr(self, "planner", None)
+        if check := getattr(planner, "check_effect", None):
+            check(self.run)
         try:
             return fn(*args, **kwargs)
         except self.pim.PimError as e:
@@ -722,6 +726,8 @@ class Dispatcher:
                     out[c.args[k]] = sha256_file(f) if f.is_file() else None
         return dict(sorted(out.items()))
 
+    effect_guard = staticmethod(contextlib.nullcontext)
+
     def execute(self, step: Step, attempt: str) -> Outcome:
         """Run a resolved tool step for ``attempt`` (current, or its recorded replay) and its
         checks; writes the attempt evidence; submits nothing."""
@@ -738,11 +744,14 @@ class Dispatcher:
             okf_review.guard(self, step)
         adir = self.attempt_dir(attempt)
         adir.mkdir(parents=True, exist_ok=True)
-        _write_json(adir / "packet.json", self._tool_packet(step, attempt))
+        with self.effect_guard():
+            _write_json(adir / "packet.json", self._tool_packet(step, attempt))
         outputs, why, ev = self._run_tool(step, call)
         checks = []
         if why is None:
             for chk in step.checks:
+                with self.effect_guard():
+                    self.require_current(step.pr, step.occurrence, attempt)
                 o, cwhy, cev = self._run_tool(step, chk)
                 checks.append({"name": chk.name, "tool": chk.tool, "ok": cwhy is None, "evidence": cev})
                 if cwhy:
@@ -789,8 +798,10 @@ class Dispatcher:
                     for finding in list(oc.evidence["redactions"])
                     if finding["location"] == location
                 )
-                (adir / name).write_text(run[stream], encoding="utf-8")
-        _write_json(adir / "attempt.json", oc.evidence)
+                with self.effect_guard():
+                    (adir / name).write_text(run[stream], encoding="utf-8")
+        with self.effect_guard():
+            _write_json(adir / "attempt.json", oc.evidence)
         return oc
 
     def _tool_packet(self, step: Step, attempt: str) -> dict:

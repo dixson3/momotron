@@ -137,6 +137,8 @@ class Planner:
         return self._handles[namespace]
 
     def _call(self, op: str, fn, *args, **kwargs) -> Any:
+        if check := getattr(self, "check_effect", None):
+            check(self.run)
         try:
             return fn(*args, **kwargs)
         except self.pim.PimError as e:

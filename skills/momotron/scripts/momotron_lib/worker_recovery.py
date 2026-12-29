@@ -140,6 +140,10 @@ def _validate(pl, doc, directory):
         return "uncertain-tool-effects"
     if attempt not in starts:
         return "missing-launch"
+    try:
+        X._bound_packet(pl.run, attempt, doc=doc)
+    except MomoError:
+        return "packet-mismatch"
     for filename, reason in (
         ("worker-deadline.json", "missing-deadline"),
         ("worker-completion.json", "missing-completion"),

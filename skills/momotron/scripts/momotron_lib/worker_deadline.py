@@ -455,6 +455,18 @@ class Deadline(PromptClock):
 
     def _check_writer(self, data: dict, *, legacy=False) -> None:
         if data.get("agent_launch") and not data.get("released"):
+            # A released retry that exhausted its original budget has only a
+            # controller-generated failure. It cannot support a new completion.
+            if (
+                data.get("retry_released")
+                and data.get("expiry") == "worker-timeout"
+                and data.get("writer_stopped_at")
+                and data["deadline"] <= time.monotonic()
+                and data.get("end_turn") is True
+                and data.get("exit") == 0
+                and explicit_release(self.path.parent, data)
+            ):
+                return
             if (
                 self.foreground
                 and not os.path.lexists(self.result)
@@ -668,7 +680,15 @@ class Deadline(PromptClock):
                 if supervised:
                     if os.path.lexists(self.result):
                         blocked(f"inspect attempt {self.attempt}: result predates dispatch")
+                    from . import graph_execute as X
+
                     packet = self.path.with_name("packet.json")
+                    X._bound_packet(self.run, self.attempt, doc=doc)
+                    if any(
+                        os.path.lexists(packet.with_name(name))
+                        for name in ("pending.json", "ack.json", "native-submission.json")
+                    ):
+                        blocked("submission predates launch")
                     if not all(
                         self.session["native"].get(key) for key in ("acpx_record_id", "acp_session_id")
                     ):
@@ -754,7 +774,9 @@ class Deadline(PromptClock):
                     (self.path.parent / "worker-started").touch()
                     self.save()
                     if self.remaining() > 0:
-                        proc.stdin.write(b"1")
+                        with self.guard():
+                            X._bound_packet(self.run, self.attempt)
+                            proc.stdin.write(b"1")
                         authorized = True
                 finally:
                     proc.stdin.close()
