@@ -5,6 +5,10 @@ description: Graph runtime plan collections, local run state, pinned inputs and 
 ---
 # Graph runtime: plan directories and runs
 
+For `run` and `graph execute --wait`, native mode returns the child’s persisted outcome. Agent mode records the prompt exit and reads the selected run once through a fresh planner. In a disposable Ladybug run, stopping the owner after the fake controller closed the graph caused the old waiter to exit 2 with a broken pipe. Both agent commands returned `completed` (0) after reopening. The test used real PIM and a fake controller. It stopped the verified owner after the last controller command and before the parent resumed. Losing the replacement connection during the read can still end the wait with an error.
+
+The waiter checks the original run ID, store DSN and live UUID. It makes one fresh read, with the existing EDN lock budget. A final-observation error (2) leaves the outcome unknown. The error detail includes `stage`, `run_id`, `prompt_id` and a run-relative `receipt` path. The prompt may already have written. Inspect `momotron graph observe PLAN --run ID` in the original project before deciding how to proceed, including after EDN lock expiry. `blocked-human` exits 11, `in-progress` exits 12 and `failed` exits 1. A caller timeout (12) leaves the controller live. Detached launch returns `ok` (0).
+
 The **graph runtime** is the execution engine. The normal verbs route graph plans here, and
 `momotron graph …` exposes runtime operations directly. The installed PIM binding must support
 `pim-plan-contract` v3 and the required capability versions and binding features. See the
@@ -221,7 +225,7 @@ them under its own codes, for EDN runs only, from every verb.
 
 | Error | When | What to do |
 | :-- | :-- | :-- |
-| `store-busy` | another process held the store lock for the whole wait: at most 30 seconds per call, PIM's own wait included (`MOMOTRON_STORE_BUSY_BUDGET_MS` changes it) | nothing was written; run the verb again |
+| `store-busy` | another process held the store lock for the whole wait: at most 30 seconds per call, PIM's own wait included (`MOMOTRON_STORE_BUSY_BUDGET_MS` changes it) | For a standalone read, retry after unlock. At `stage=final-observation` the controller may have committed. Inspect `graph observe PLAN --run ID` after unlock before any operator decision. |
 | `store-defective` | PIM refuses to read the store file: a damaged line, a wrong digest, a broken chain (`wal_error`) | Momotron does not repair a store; `graph rerun` creates a new run |
 | `store-write-unknown` | PIM reported an I/O error from a call that writes | whether the command was written is unknown; run the verb again, which reads the store before it repeats anything |
 

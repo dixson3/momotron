@@ -59,7 +59,7 @@ import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, NamedTuple, NoReturn
 
 from . import entry_argv
 from . import graph_layout as G
@@ -2397,6 +2397,67 @@ def select_controller(run, doc, requested):
     return pinned or requested or "native"
 
 
+class _StoreSelection(NamedTuple):
+    project: Path
+    plan: Path
+    state: Path
+    directory: Path
+    store: Path
+    dsn: str
+    uuid: str
+
+
+def _store_selection(run: G.Run) -> _StoreSelection:
+    plan = run.plan
+    record = run.meta.get("store")
+    if not isinstance(record, dict) or not record.get("dsn") or not record.get("store_uuid"):
+        raise MomoError("store-mismatch", "Missing run store identity")
+    return _StoreSelection(
+        plan.project_root,
+        plan.path,
+        plan.state_base,
+        run.path,
+        run.store_dir,
+        record["dsn"],
+        record["store_uuid"],
+    )
+
+
+def _final_observation(pl, pinned, pdir):
+    """Read only the launch store after the agent has released its prompt."""
+    run = pl.run
+    PB.discard_read_view()
+    try:
+        selected = run.plan.run(run.run_id)
+        if _store_selection(selected) != pinned:
+            raise MomoError("store-mismatch", "Run store selection changed during the controller prompt")
+        with G.open_run_store(pl.pim, selected) as store:
+            if store.store_identity()["store_id"] != pinned.uuid:
+                raise MomoError(
+                    "store-identity-mismatch", "Live store identity differs from the launch store"
+                )
+            fresh = P.Planner(selected, pl.pim, store)
+            fresh.research_workspace = pl.research_workspace
+            if hasattr(pl, "sync_workspace"):
+                fresh.sync_workspace = pl.sync_workspace
+            return observe(fresh)
+    except MomoError as exc:
+        exc.detail.update(
+            stage="final-observation",
+            run_id=run.run_id,
+            prompt_id=pdir.name,
+            receipt=str((pdir / "receipt.json").relative_to(run.path)),
+        )
+        cause = "The store stayed locked during the final read." if exc.code == "store-busy" else exc.message
+        exc.message = (
+            f"Final outcome unknown. Inspect graph observe PLAN --run {run.run_id} "
+            f"in the original project. {cause}"
+        )
+        raise
+    finally:
+        PB.discard_read_view()
+
+
 def launch_controller(
     pl: P.Planner,
     sessions: Sessions,
@@ -2424,6 +2485,9 @@ def launch_controller(
         reject_native(doc)
         if refusal := recovery_gate(pl, doc):
             return refusal
+        pinned = _store_selection(run)
+        if wait and pl.store.store_identity()["store_id"] != pinned.uuid:
+            raise MomoError("store-identity-mismatch", "The launch store differs from the recorded run")
         proc, receipt, pdir = _launch_prompt(
             pl, sessions, workspace, timeout, controller_timeout, wait_timeout, wait
         )
@@ -2457,7 +2521,7 @@ def launch_controller(
         if (doc.get("prompt") or {}).get("prompt_id") == receipt["prompt_id"]:
             doc["prompt"] = receipt
             _write_controller_doc(run, doc)
-    view = observe(pl)
+    view = _final_observation(pl, pinned, pdir)
     done = all(g["closed"] for g in view["graph"].values())
     result = (
         "completed"

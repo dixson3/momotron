@@ -136,11 +136,8 @@ BUNDLED_PROCESSES = (
 
 
 def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 16), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
 
 
 def _write_json(path: Path, doc: dict) -> None:
@@ -990,7 +987,7 @@ class LadybugBackend(StoreBackend):
         try:
             yield
         finally:
-            if not was_running and store_dir.is_dir():
+            if proc is not None and proc.poll() is None and store_dir.is_dir():
                 with contextlib.suppress(MomoError):
                     owner_stop(pim, store_dir)
             if proc is not None:
