@@ -287,7 +287,7 @@ def test_artifact_alias_refused_before_formatter(setup, workspace, monkeypatch):
     decision = ctl.controller_step()["decision"]
     path = Path(decision["packet"])
     packet = json.loads(path.read_bytes())
-    reply = Worker()(packet)
+    reply: dict = Worker()(packet)
     protected = path.read_bytes()
     (workspace / "link.txt").symlink_to(path)
     reply["outputs"]["artifacts"] = ["link.txt"]

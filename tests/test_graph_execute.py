@@ -262,7 +262,7 @@ def test_plan_gate_blocks_dependent_work_across_resume(setup, workspace, tmp_pat
     code, replay = _x(tmp_path, pl, fake_acpx, "answer", *answer, "--choice", "approve")
     assert code == 2 and replay["error"]["code"] == "intervention-answered", replay
     code, refusal = _x(tmp_path, pl, fake_acpx, "close", *ws, "--owner", "decision")
-    assert code == 2 and refusal["error"]["code"] == "decision-pending", refusal
+    assert code == 2 and refusal["error"]["code"] == "controller-unauthorized", refusal
     code, seen = _x(tmp_path, pl, fake_acpx, "observe")
     assert code == 11 and seen["rejected_gates"] == resumed["rejected_gates"], seen
     assert len([i for i in pl.interventions() if i["hook"] == X.GATE_HOOK]) == 1
@@ -1725,18 +1725,15 @@ def test_a_locked_edn_store_is_reported_busy_and_records_no_refusal(setup, works
     settled = ctl.settle()
     assert [s["replayed"] for s in settled] == [True] and lost.is_file()
 
-    # a submission pim itself refuses is still recorded as a refusal
+    # A changed pending record must be refused before PIM sees it.
     pending = json.loads((conflicting.parent / "pending.json").read_text())
     pending["result_sha256"] = "0" * 64
     (conflicting.parent / "pending.json").write_text(json.dumps(pending))
     conflicting.unlink()
-    refused = ctl.settle()
-    assert [r["attempt"] for r in refused] == [pending["attempt"]] and refused[0]["refused"].startswith(
-        "pim-"
-    )
-    ack = json.loads(conflicting.read_text())
-    assert ack["refused"] == refused[0]["refused"] == "pim-result-digest-mismatch"
-    assert ack["failure_refused"]["code"] == "result_conflict"
+    with pytest.raises(MomoError, match="unverified pending submission") as rejected:
+        ctl.settle()
+    assert rejected.value.code == "result-conflict"
+    assert not conflicting.exists() and not conflicting.with_name("refusal.json").exists()
     ctl.release("test")
 
 

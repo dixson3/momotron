@@ -775,7 +775,10 @@ class Deadline(PromptClock):
                     self.save()
                     if self.remaining() > 0:
                         with self.guard():
-                            X._bound_packet(self.run, self.attempt)
+                            if supervised:
+                                from . import graph_execute as X
+
+                                X._bound_packet(self.run, self.attempt)
                             proc.stdin.write(b"1")
                         authorized = True
                 finally:

@@ -509,10 +509,12 @@ class Driver:
                 issued()
         elif issued is not None:
             attempt, packet = issued
+            assert self.deliver is not None
             self.deliver(attempt, packet, self.owner)
 
     def _deliver_agent(self, packet, attempt):
         ctl = getattr(self, "controller", None)
+        assert self.agent is not None
         reply = self.agent(packet)
         with ctl._lease_guard() if ctl else contextlib.nullcontext():
             accept_reply(self.pl, attempt, reply, self.owner)
@@ -665,6 +667,8 @@ class Driver:
                 self.controller.pin_packet(attempt, packet)
             _recheck(self.pl.run)
             T._write_json(packet_path, packet)
+        if packet is None:
+            raise MomoError("result-conflict", "missing worker packet")
         if self.agent is None:  # the controller agent dispatches it (`graph dispatch`)
             raise Deferred(
                 {
@@ -818,8 +822,9 @@ def _reject_owner(run, doc):
 
 
 @contextlib.contextmanager
-def manual_guard(run, *, attempt=None):
-    with launch_guard(run), _controller_lock(run):
+def manual_guard(run, *, attempt=None, answer=False):
+    # Competing answers should observe the winning decision after serialization.
+    with launch_guard(run, wait_seconds=2 if answer else 0), _controller_lock(run):
         doc = _controller_doc(run)
         manual_decision = (
             not doc.get("mode")
@@ -1469,7 +1474,7 @@ class Controller:
         self.ttl = ttl
         self.token: int | None = None
         self.lease_pid = lease_pid or os.getpid()
-        self.request = None
+        self.request: tuple[Any, bytes | None] | None = None
         self.publishing = False
         self.native_id = None
         if isinstance(pl, P.Planner):
@@ -2033,13 +2038,18 @@ class Controller:
         attempt already persisted is settled, a reply the worker already wrote is accepted
         without prompting again)."""
         attempt = _require_attempt(attempt)
-        self.acquire()
         adir = self.run.path / "attempts" / attempt
-        with self._lease_guard():
-            packet = _bound_packet(self.run, attempt)
-        Q.reject_dispatch(packet)
-        if packet is None or packet.get("kind") != "agent":
-            raise MomoError("unknown-attempt", f"no agent packet for attempt {attempt}", attempt=attempt)
+        with _controller_lock(self.run):
+            # A rejected manual dispatch must not take the lease needed by a foreground reply.
+            doc = _controller_doc(self.run)
+            if not doc.get("mode"):
+                Q.reject_dispatch(_bound_packet(self.run, attempt, doc=doc))
+            self.acquire()
+            with self._lease_guard():
+                packet = _bound_packet(self.run, attempt)
+            Q.reject_dispatch(packet)
+            if packet is None or packet.get("kind") != "agent":
+                raise MomoError("unknown-attempt", f"no agent packet for attempt {attempt}", attempt=attempt)
         # Verbs from one prompt share a token. Exclude duplicate workers for this attempt,
         # including after a takeover, until a previous dispatch has stopped writing its files.
         with contextlib.ExitStack() as locks:
@@ -2495,14 +2505,19 @@ def _write_controller_doc(run: G.Run, doc: dict) -> None:
 
 
 @contextlib.contextmanager
-def launch_guard(run):
+def launch_guard(run, *, wait_seconds=0):
     directory = run.path / "controller"
     directory.mkdir(exist_ok=True)
     with contextlib.ExitStack() as stack:
-        try:
-            stack.enter_context(_exclusive_lock(directory, blocking=False))
-        except BlockingIOError as exc:
-            raise MomoError("controller-busy", "launch or publish in progress") from exc
+        deadline = time.monotonic() + wait_seconds
+        while True:
+            try:
+                stack.enter_context(_exclusive_lock(directory, blocking=False))
+                break
+            except BlockingIOError as exc:
+                if not wait_seconds or time.monotonic() >= deadline:
+                    raise MomoError("controller-busy", "launch or publish in progress") from exc
+                time.sleep(0.02)
         yield
 
 
@@ -2538,7 +2553,7 @@ def read_turn_proof(fd):
         _deny_turn()
 
 
-def _deny_turn():
+def _deny_turn() -> NoReturn:
     raise MomoError("controller-unauthorized", "current controller turn required")
 
 

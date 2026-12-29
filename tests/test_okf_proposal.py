@@ -70,8 +70,11 @@ def test_context(foreground, tmp_path):
     assert all(name not in packet for name in ("workspace", "result_path", "role", "inputs", "session"))
     agent = Mock(side_effect=AssertionError("Compare must not launch an agent"))
     ctl = X.Controller(pl, ws, agent)
-    with pytest.raises(MomoError):
+    before_dispatch = X._controller_doc(pl.run)
+    with pytest.raises(MomoError) as denied:
         ctl.dispatch(attempt)
+    assert denied.value.code == "okf-foreground-only"
+    assert X._controller_doc(pl.run) == before_dispatch
     agent.assert_not_called()
     for bad in [
         dict(reply, artifacts=["malicious.py"]),

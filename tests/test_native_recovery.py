@@ -118,6 +118,9 @@ def test_orphan_waiter(setup, workspace, tmp_path, fake_acpx):
         try:
             doc = until(path, lambda d: d.get("worker_starts"))
             attempt = next(iter(doc["worker_starts"]))
+            # The launch record precedes the final guarded release of the adapter.
+            # Kill only once the worker has actually received this prompt.
+            until(fake_acpx["db"], lambda db: any(p.get("attempt") == attempt for p in db["prompts"]))
             adir = pl.run.path / "attempts" / attempt
             receipt = doc["native"]
             assert Path(receipt["plan"]) == pl.run.plan.path

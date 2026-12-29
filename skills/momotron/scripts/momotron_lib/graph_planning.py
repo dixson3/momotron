@@ -39,6 +39,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -105,6 +106,7 @@ class Planner:
     """The foreground planning loop of one graph run (store handle from ``open_store``)."""
 
     sync_workspace: Path
+    check_effect: Callable[[G.Run], None] | None = None
 
     def __init__(self, run: G.Run, pim: Any, store: Any):
         self.run, self.pim, self.store = run, pim, store

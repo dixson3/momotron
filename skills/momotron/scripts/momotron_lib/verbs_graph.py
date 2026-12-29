@@ -293,7 +293,11 @@ def _planning(args, pd, pim) -> dict:
         "okf-context",
     }
     reserved = {"execute", "dispatch", "controller-step", "close", "worker-reply", "publish"}
-    guard = contextlib.nullcontext() if args.action in reads | reserved else X.manual_guard(run)
+    guard = (
+        contextlib.nullcontext()
+        if args.action in reads | reserved
+        else X.manual_guard(run, answer=args.action == "answer")
+    )
     audit = contextlib.nullcontext() if args.action in reads else X.denials.capture(run, args.action)
     with audit, guard, G.open_run_store(pim, run) as store:
         pl = P.Planner(run, pim, store)

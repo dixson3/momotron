@@ -52,7 +52,9 @@ for line in sys.stdin:
         controller = re.search(r"controller packet at: (.+)", text)
         if controller:
             packet = json.loads(Path(controller[1]).read_bytes())
-            grant = Path(re.search(r"redirect stdin from: (.+)", text)[1])
+            redirect = re.search(r"redirect stdin from: (.+)", text)
+            assert redirect is not None
+            grant = Path(redirect[1])
             with Path("controller-sessions").open("a") as log:
                 print(request["params"]["sessionId"], file=log)
 
