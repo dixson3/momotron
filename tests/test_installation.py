@@ -248,7 +248,10 @@ def test_installed_momorun_helpers(installed, tmp_path):
     next_args = json.loads(
         subprocess.check_output([helpers / "execute", "next", delivery], env=env, text=True, timeout=30)
     )[0]
-    assert next_args == [*args[:2], "next", *args[3:8], "magpie/codex/gpt-10-sol", *args[9:]]
+    expected = args.copy()
+    expected[2] = "next"
+    expected[args.index("--model") + 1] = "magpie/codex/gpt-10-sol"
+    assert next_args == expected
     assert lookups.read_text() == "lookup\n" * 3
     progress = [helpers / "progress", delivery, "demo"]
     status = json.loads(subprocess.check_output([*progress, "r1"], env=env, text=True, timeout=30))

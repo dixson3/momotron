@@ -33,16 +33,24 @@ def probe(directory):
         if private == common:
             raise MomoError("worktree-primary", "Use a linked checkout created by git worktree add")
         marker = root / ".git"
-        backlink = (private / "gitdir").read_text().splitlines()
+        backlink = private / "gitdir"
         if (
             private.parent != common / "worktrees"
             or marker.is_symlink()
             or not marker.is_file()
-            or len(backlink) != 1
-            or Path(backlink[0]) != marker
-            or marker.read_text().splitlines() != [f"gitdir: {private}"]
+            or backlink.is_symlink()
+            or not backlink.is_file()
         ):
             raise ValueError("invalid registration")
+        # Git supports absolute and worktree.useRelativePaths registrations.
+        (target,) = backlink.read_text().splitlines()
+        (pointer,) = marker.read_text().splitlines()
+        if (
+            not pointer.startswith("gitdir: ")
+            or (root / pointer.removeprefix("gitdir: ")).resolve(strict=True) != private
+            or (private / target).resolve(strict=True) != marker
+        ):
+            raise ValueError("inconsistent registration")
         if _git(path, "symbolic-ref", "-q", "HEAD").returncode == 1:
             raise MomoError("worktree-detached", "Switch to a local branch before launching")
         ref = git("symbolic-ref", "HEAD")
@@ -72,6 +80,11 @@ def verify(run, workspace=None, *, doc=None, require=False):
         doc = X._controller_doc(run, allow_stopped=True)
     binding = doc.get("worktree")
     marked = {}
+    current_pin = any(
+        isinstance(doc.get(key), dict) and "worktree" in doc[key] for key in ("native", "prompt")
+    )
+    if current_pin and binding is None:
+        raise MomoError("worktree-unavailable", "Missing controller worktree evidence")
     try:
         for file in (run.path / "controller").glob("*/receipt.json"):
             launch = json.loads(file.read_bytes())
@@ -82,8 +95,11 @@ def verify(run, workspace=None, *, doc=None, require=False):
             raise MomoError("worktree-unavailable", "Cannot read launch evidence") from exc
     if "worktree" not in doc and not marked and not require:
         return {}
+    receipt = None
     if "worktree" in doc or marked:
         try:
+            if not isinstance(binding, dict):
+                raise ValueError
             receipt = binding["receipt"]
             if not isinstance(receipt, dict) or not isinstance(binding["ref"], str):
                 raise ValueError
@@ -120,7 +136,7 @@ def verify(run, workspace=None, *, doc=None, require=False):
         root_sha256=fingerprint(info["root"]),
         ref_sha256=fingerprint(info["ref"]),
     )
-    if binding is not None:
+    if receipt is not None and binding is not None:
         if not isinstance(receipt.get("identity_sha256"), str):
             raise MomoError("worktree-unavailable", "Missing checkout fingerprint")
         if receipt["identity_sha256"] != expected["identity_sha256"]:

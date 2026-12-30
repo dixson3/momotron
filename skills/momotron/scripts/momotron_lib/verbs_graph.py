@@ -477,7 +477,6 @@ def _execution(args, pd, run, pl, *, replay=False) -> dict:
             return {"result": "ok", **X._published_worker_reply(pl, args.attempt, reply)}
         return {"result": "ok", **X.submit_worker_reply(pl, args.attempt, reply)}
     workspace = Path(args.workspace) if args.workspace else pd.project_root
-    pl.require_linked_worktree = args.require_linked_worktree
     pl.sync_workspace = args.workspace or workspace
     sessions = X.Sessions(run, agent=args.acpx_agent, cwd=workspace, model=args.model)
     if a == "sessions":
@@ -492,6 +491,7 @@ def _execution(args, pd, run, pl, *, replay=False) -> dict:
             controller_timeout=args.controller_timeout,
             wait_timeout=args.wait_timeout,
             controller=args.controller,
+            require_linked_worktree=args.require_linked_worktree,
         )
     # the controller agent's verbs: one bounded step each, under the controller lease
     proof = X.read_turn_proof(args.controller_fd)

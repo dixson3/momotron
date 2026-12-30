@@ -31,9 +31,48 @@ def linked(tmp_path, workspace):
     root = tmp_path / "delivery one"
     git(repo, "worktree", "add", "-b", "delivery", root)
     shutil.copytree(workspace, root, dirs_exist_ok=True)
-    shutil.copytree(workspace, root, dirs_exist_ok=True)
     (root / "nested").mkdir()
     return root
+
+
+@pytest.mark.parametrize("mode", ["agent", "native"])
+def test_manual_lease_prevents_first_binding(setup, linked, fake_acpx, tmp_path, mode):
+    pl = setup()
+    controller = X.Controller(pl, linked, None, owner="manual")
+    controller.acquire()
+    try:
+        before = X._controller_doc(pl.run)
+        code, result = _x(
+            tmp_path,
+            pl,
+            fake_acpx,
+            "execute",
+            "--controller",
+            mode,
+            "--workspace",
+            linked,
+            "--require-linked-worktree",
+        )
+        assert code == 2 and result["error"]["code"] == "controller-busy", result
+        assert X._controller_doc(pl.run) == before
+        assert not fake_acpx["log"].exists()
+    finally:
+        controller.release("idle")
+
+
+def test_relative_registration(linked):
+    # The Git setting is ignored by older Git, which still exercises the default.
+    repo = linked.parent / "primary"
+    relative = linked.parent / "another link"
+    git(repo, "-c", "worktree.useRelativePaths=true", "worktree", "add", "-b", "relative", relative)
+    registration = probe(relative)
+    assert registration["root"] == str(relative)
+    assert registration["ref"] == "refs/heads/relative"
+    backlink = Path(registration["git_dir"]) / "gitdir"
+    backlink.write_text(str(linked / ".git"))
+    with pytest.raises(X.MomoError) as invalid:
+        probe(relative)
+    assert invalid.value.code == "worktree-unavailable"
 
 
 def test_probe(linked, monkeypatch):
@@ -104,6 +143,36 @@ def test_run_and_move(setup, linked, tmp_path, fake_acpx):
     code, error = _x(tmp_path, pl, fake_acpx, "resume")
     assert code == 2 and "worktree-mismatch" in str(error), error
     assert before == fake_acpx["log"].read_bytes()
+
+
+def test_historical_delivery_after_commit(setup, linked, tmp_path, fake_acpx):
+    from momotron_lib import graph_layout as G
+    from momotron_lib.worktree import verify
+
+    pl = setup(backend="edn")
+    with X._controller_lock(pl.run):
+        pinned = verify(pl.run, linked, require=True)["worktree"]
+    latest = G.rerun(pl.run.plan, pl.pim, backend="edn")
+    git(
+        linked,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.org",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "advance",
+    )
+    code, result = _x(tmp_path, pl, fake_acpx, "resume")
+    assert code == 0 and result["worktree"] == pinned, result
+    git(linked, "switch", "-c", "changed")
+    for verb in ("resume", "execute"):
+        code, result = _x(tmp_path, pl, fake_acpx, verb, "--workspace", linked)
+        assert code == 2 and result["error"]["code"] == "branch-mismatch", result
+    code, result = _x(tmp_path, pl, fake_acpx, "resume", historical=False)
+    assert code == 0 and result["run_id"] == latest["run_id"] and "worktree" not in result
+    assert not fake_acpx["log"].exists()
 
 
 def test_race(setup, linked, tmp_path, fake_acpx):
@@ -193,6 +262,10 @@ def test_missing_evidence(setup, linked, tmp_path, fake_acpx):
     code, error = _x(tmp_path, pl, fake_acpx, "resume")
     assert code == 2 and "worktree-unavailable" in str(error), error
     assert path.read_bytes() == original
+    # The current native receipt still attests opt-in even if both other copies are lost.
+    X._write_controller_doc(pl.run, doc)
+    code, error = _x(tmp_path, pl, fake_acpx, "resume")
+    assert code == 2 and "worktree-unavailable" in str(error), error
 
 
 def test_worker_ref_change(setup, linked):

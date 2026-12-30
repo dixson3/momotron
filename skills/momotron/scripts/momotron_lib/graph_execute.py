@@ -3117,7 +3117,7 @@ def _final_observation(pl, pinned, pdir):
 
 
 @contextlib.contextmanager
-def _prepared_launch(pl, sessions, controller):
+def _prepared_launch(pl, sessions, controller, workspace=None, require_linked_worktree=False):
     from .observer_control import capture_generation, check_generation
 
     run = pl.run
@@ -3132,17 +3132,26 @@ def _prepared_launch(pl, sessions, controller):
             reject_native(doc)
             if _active_prompt(doc):
                 raise MomoError("controller-busy", "controller prompt still active")
+            _reject_live_lease(doc)
             # A surviving writer or a recovery hold must not touch either session.
             if refusal := recovery_gate(pl, doc):
                 yield refusal
                 return
             from .worktree import verify
 
-            verify(run, pl.launch_workspace, doc=doc, require=pl.require_linked_worktree)
+            verify(run, workspace, doc=doc, require=require_linked_worktree)
         records = {role: sessions.ensure(role) for role in ROLES}
         with _controller_lock(run):
             check_generation(run, generation)
             yield records
+
+
+def _reject_live_lease(doc):
+    lease = doc.get("lease") or {}
+    if lease.get("expires", 0) > time.time() and (
+        lease.get("host") != platform.node() or _alive(lease.get("pid"))
+    ):
+        raise MomoError("controller-busy", "live controller lease")
 
 
 def launch_controller(
@@ -3162,23 +3171,22 @@ def launch_controller(
     from .worktree import probe, verify
 
     state = _controller_doc(run)
-    pl.require_linked_worktree = require_linked_worktree or getattr(pl, "require_linked_worktree", False)
-    if pl.require_linked_worktree or "worktree" in state or verify(run, workspace, doc=state):
+    if require_linked_worktree or "worktree" in state or verify(run, workspace, doc=state):
         if "okf-sync" in getattr(pl, "manifest", {}).get("processes", {}):
             T.okf_sync.workspace_path(getattr(pl, "sync_workspace", workspace))
         workspace = Path(probe(workspace)["root"])
         pl.sync_workspace = workspace
+        pl.research_workspace = workspace
         sessions.cwd = workspace
-    pl.launch_workspace = workspace
     controller = select_controller(run, state, controller)
     if controller == "native":
         from .native_controller import launch
 
         if controller_timeout is not None or (wait_timeout is not None and not wait):
             raise MomoError("usage", "native accepts only a caller timeout with wait")
-        return launch(pl, sessions, workspace, timeout, wait, wait_timeout)
+        return launch(pl, sessions, workspace, timeout, wait, wait_timeout, require_linked_worktree)
     controller_timeout = 1800 if controller_timeout is None else controller_timeout
-    with _prepared_launch(pl, sessions, controller) as records:
+    with _prepared_launch(pl, sessions, controller, workspace, require_linked_worktree) as records:
         if "result" in records:
             return records
         select_controller(run, _controller_doc(run), controller)
@@ -3278,11 +3286,7 @@ def _launch_prompt(
     """Launch and register one prompt while the caller holds the controller lock."""
     run = pl.run
     doc = _controller_doc(run)
-    lease = doc.get("lease") or {}
-    if lease.get("expires", 0) > time.time() and (
-        lease.get("host") != platform.node() or _alive(lease.get("pid"))
-    ):
-        raise MomoError("controller-busy", "live controller lease")
+    _reject_live_lease(doc)
     busy = _active_prompt(doc)
     if busy:
         raise MomoError(

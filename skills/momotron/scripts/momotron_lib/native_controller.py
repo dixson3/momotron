@@ -25,7 +25,7 @@ def record(run, doc, receipt):
     X.T._write_json(run.path / "controller" / receipt["launch_id"] / "receipt.json", receipt)
 
 
-def launch(pl, sessions, workspace, timeout, wait, wait_timeout) -> dict:
+def launch(pl, sessions, workspace, timeout, wait, wait_timeout, require_linked_worktree=False) -> dict:
     from .observer_control import capture_generation, check_generation
 
     run = pl.run
@@ -51,7 +51,7 @@ def launch(pl, sessions, workspace, timeout, wait, wait_timeout) -> dict:
             return decision
         from .worktree import verify
 
-        evidence = verify(run, workspace, doc=doc, require=getattr(pl, "require_linked_worktree", False))
+        evidence = verify(run, workspace, doc=doc, require=require_linked_worktree)
         directory.mkdir()
         receipt: dict = dict(
             **evidence,
