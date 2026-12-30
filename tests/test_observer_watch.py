@@ -15,6 +15,8 @@ from momotron_lib import graph_tools as T
 from momotron_lib import observer_delivery as delivery
 from momotron_lib import observer_watch as watch
 
+pytestmark = [pytest.mark.req("REQ-MOMO-021"), pytest.mark.req("REQ-MOMO-024")]
+
 
 def test_gap_and_stalled_probe(setup, workspace, monkeypatch):
     run = setup(backend="edn").run

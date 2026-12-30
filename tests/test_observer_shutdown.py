@@ -8,6 +8,8 @@ import pytest
 from momotron_lib import observer_control as C
 from momotron_lib import observer_shutdown as H
 
+pytestmark = pytest.mark.req("REQ-MOMO-022")
+
 
 @pytest.mark.skipif(not hasattr(os, "pidfd_open"), reason="requires stable kernel handles")
 def test_owned_children(setup):

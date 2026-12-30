@@ -35,7 +35,9 @@ PIM validates the plan and computes dependencies, containment and process occurr
 
 Requirements: REQ-MOMO-006, REQ-MOMO-007
 
-PIM records occurrence claims and assigns attempt identities before Momotron dispatches work. A worker returns a result for that attempt. Momotron validates it against the issued contract, writes a pending acceptance record with the outcome digest, submits it to PIM and records the acknowledgement. On resume, settlement can send the same acceptance again. PIM acknowledges an identical replay and refuses a conflicting result.
+PIM assigns an attempt to a claimed occurrence before dispatch. A clean claim with proof that no prompt started can receive its first launch. A timely completion can still be validated after the deadline. The original deadline survives interruption. Wait for live writers, including a surviving dispatch. For a supervised reply, the receiver matches the original launch, packet and attempt, checks timely completion and writer release, and validates the contract and declared bytes. A reply file or process exit alone cannot authorize submission. Missing proof, changed digests and uncertain tool effects park the attempt for operator inspection. Preserve edits and receipts. A recheck of restored bytes needs independent evidence and operator authorization.
+
+Momotron records the formatted outcome and digest in `pending.json` before submitting to PIM, then writes `ack.json`. If the acknowledgement is lost, explicit execution of the same eligible run settles that pending digest. PIM acknowledges an identical accepted outcome and rejects a conflict. An external side effect may already have happened. Inspect its destination before considering another attempt. Consumed dispatch and close decisions can be refused. `resume` reopens the pinned store and checks its identity. Explicit execution settles pending submissions. Reopening leaves the control generation and hard stop in place. See [Prompt timeouts and recovery](graph-runtime.md#prompt-timeouts-and-recovery).
 
 ## ADR-006 · Bind review to an identifiable plan revision
 
@@ -51,15 +53,15 @@ Requirements: REQ-MOMO-008, REQ-MOMO-017
 
 First execution pins mode and protocol version 1 in controller state and a launch receipt. Fresh runs default to native. The detached Python controller requests each bounded decision from the graph and uses the worker session only for a dispatch. Agent mode assigns the same decisions to a named controller session through a pinned prompt packet. A historical two-session prompt identifies agent mode even if it predates explicit budgets. Inconsistent pins and mode changes stop before launch. Momorun explicitly selects agent mode and reuses the saved Sol model for both sessions.
 
-Both modes share attempt identity, guarded closes, persisted result digests and operator requests. The native waiter records synchronous worker completion independently of the controller. A caller can detach or stop waiting without cancelling either process. The observer reads durable state and relays decisions. An operator explicitly relaunches a stopped run on its original store after resolving a wait or checking recovery evidence.
+Both modes share guarded closes and the [attempt protocol](graph-runtime.md#prompt-timeouts-and-recovery). An independent waiter records completion for new synchronous prompts. Caller timeout can leave both the worker and the controller live. Match the original project, store, run, canonical workspace, mode, adapter and model before an authorized relaunch.
 
 ## ADR-008 · Fence the controller and expose observation separately
 
 Requirements: REQ-MOMO-015, REQ-MOMO-016, REQ-MOMO-018
 
-The controller lease identifies the current owner and its fencing token. Controller state records the heartbeat, current work and session identities. Observation reads state without acquiring a controller lease or dispatching work. The operator can inspect interventions before answering them.
+The run control generation fences stopped launches. A controller lease binds an owner to a fencing token. A replacement receives a new token. The runtime checks ownership and expiry at mutation boundaries. The native launch receipt and the agent turn grant identify the permitted caller. The runtime checks launch, turn and lease again under the guard before committing. An intervention has a separate generation for the operator decision. Use the open request’s `request_id`, `generation`, `options` and the operator’s name. Exit 11 can report a rejected gate, recovery hold or uncertain verification. Check `graph observe` and the agent’s `observe.interventions` field. Filter `graph interventions` history by `status: open`. Relay only the operator’s choice for a current request with its ID, exact generation, listed option and actor. A wait without a valid request calls for inspection.
 
-Agent verbs verify a private per-launch grant at acquisition. The runtime binds a native child to its startup receipt. The mutation guard checks the current launch, owner, lease token and expiry under exclusion. An attempt lock stays with a supervised writer while the controller lock is free. Result admission checks the issued packet and destination, current process and occurrence, claimant, turn completion and artifact digests. This applies equally to EDN and Ladybug. The last 64 write refusals live in `sessions/write-denials.jsonl` until publication seals that evidence. Inspect the [role table and recovery steps](graph-runtime.md#write-authority-and-trust-boundaries) for actor attribution and limits. Administrative access, direct PIM use and same-UID writes are trusted. The graph runtime offers no shell isolation.
+Agent verbs verify a private per-launch grant at acquisition. The runtime binds a native child to its startup receipt. The mutation guard checks the current launch, owner, lease token and expiry under exclusion. An attempt lock stays with a supervised writer while the controller lock is free. Result admission checks the issued packet and destination, current process and occurrence, claimant, turn completion and artifact digests. This applies equally to EDN and Ladybug. Momotron makes a best-effort record of selected denials in `sessions/write-denials.jsonl`, retaining at most 64 entries. A missing line cannot prove permission. Worker authority covers the assigned outputs, reply and release evidence. The attempt guard excludes a second writer while work is live. Formatting follows artifact identity checks. Publication can retain that log as indexed evidence. Inspect the [role table and recovery steps](graph-runtime.md#write-authority-and-trust-boundaries) for actor attribution and limits. Administrative access, direct PIM use and same-UID writes are trusted. The graph runtime offers no shell isolation.
 
 ## ADR-009 · Keep trial authorization separate from execution
 
@@ -77,7 +79,7 @@ Rendering and saving share the page lock at publication. The renderer reads the 
 
 Requirements: REQ-MOMO-003, REQ-MOMO-005, REQ-MOMO-006, REQ-MOMO-007, REQ-MOMO-008
 
-The graph runtime checks the binding's published contract compatibility and every required capability before opening a run. PIM owns readiness, process routing, attempts and outcome replay. Momotron owns agent packets, tool dispatch, policy resolution and local review artifacts. A tool resolves against the bundled registry and its pinned digests before the occurrence is claimed. Write tools check their postcondition before applying changes. A replayed tool attempt uses the same operation key.
+`graph binding` can succeed while a backend fails. Check `supported`, the selected `stores` flag and the imported `file` and `source_revision`. The graph runtime checks the binding's published contract compatibility and every required capability before opening a run. PIM owns readiness, process routing, attempts and outcome replay. Momotron owns agent packets, tool dispatch, policy resolution and local review artifacts. A tool resolves against the bundled registry and its pinned digests before the occurrence is claimed. Write tools check their postcondition before applying changes. A replayed tool attempt uses the same operation key.
 
 ## ADR-012 · Keep run stores in EDN files by default
 
@@ -91,7 +93,7 @@ Momotron never compresses a run store. Compression keeps the resulting graph and
 
 Momotron takes store identity, journal export, restore and lock timeouts from the PIM binding. It reports a lock timeout, a defective file and an unknown write outcome as `store-busy`, `store-defective` and `store-write-unknown`. It retries a lock timeout within the configured budget. PIM's structured contract codes determine whether settlement records a final refusal or fails the attempt so the task can retry.
 
-**Local run records.** The [published run directory](graph-runtime.md#layout) stays local. Its export, index and pinned evidence support offline verification and restore. The live store, lease, partial export and transient files are outside the portable index. `momotron init` manages Git exclusions for new run data, and existing tracked history stays in the index. Retain verified records separately before removing worktrees.
+**Local run records.** The [published run directory](graph-runtime.md#layout) stays local. Its export, index and pinned evidence support offline verification and restore. The live store, controller lease, `control.json`, `snapshot.json`, `handoffs.json`, private process inventory in `owned/`, `attempts/*/verification.json`, partial export and transient files are outside the portable index. `momotron init` manages Git exclusions for new run data, and existing tracked history stays in the index. Retain verified records separately before removing worktrees.
 
 ## ADR-013 · Format declared artifacts when a result is accepted
 
@@ -101,7 +103,7 @@ The controller takes the sha256 of each artifact a worker declares when it accep
 
 Formatting is not a tool step of the `plan-task` process, for three reasons. A step after the worker's task would run after that task's result and digests were accepted. Tool arguments are single values and cannot carry the list of declared files. And a change to the process changes the pinned inputs of every run. The cost is that formatting is not a graph step: its evidence is in `attempt.json`, not in the journal.
 
-Files under `.momotron/` are plan data and are never formatted. Publish reports declared artifacts that changed in the workspace after their last acceptance, and `--refuse-drift` turns that report into a refusal. A file rewritten inside a published run directory is detected by `graph verify`; Momotron cannot prevent it.
+Files under `.momotron/` are plan data and are never formatted. Initial publication reports drift from the latest accepted declarations. With a workspace, `--refuse-drift` rejects changed accepted bytes. [Verified publication](graph-runtime.md#drift-since-acceptance) also checks accepted evidence, HEAD and the remote ref, including on interrupted retries after the terminal record. An ordinary retry after that record uses indexed drift. Once publication completes, a repeat verifies the archive and returns stored drift and delivery evidence. Current delivery requires fresh checks.
 
 ## ADR-014 · Replace absolute bases in published graph runs
 
@@ -151,3 +153,27 @@ The writer takes a controller lease guard and an exclusive advisory lock on the 
 After installation the writer reopens the live tree and repeats validation, scan, membership and binding checks. The receipt identifies the operation, decision, evidence and actual file hashes. The result includes these artifacts before PIM computes its digest. No-change uses a separate deterministic receipt and leaves the bundle untouched. On restart the controller checks the running attempt against its original evidence under the destination lock through PIM acceptance. If PIM already accepted the same payload, acknowledgement replay reads that accepted result without consulting or changing the destination. Publish-time drift detection still compares the declared file hashes.
 
 An unfinished intent fences the destination. The same attempt can continue over the recorded old or installed states. A third state needs review of the observed hashes and inverse operations. A human reconciliation answer authorizes only that restore list. The writer first preserves affected current bytes, durably revokes the operation, restores matching proven installs and retains external edits. It verifies the result before removing the intent and settling the old attempt as failed. All revised work needs a fresh accepted proposal and review. The [operator steps](graph-runtime.md#review-and-apply-a-selected-okf-revision) describe backups, refusal, recovery and offline verification.
+
+## ADR-018 · Observe work and deliver handoffs within one run
+
+Requirements: REQ-MOMO-021, REQ-MOMO-024
+
+Only the latest eligible run can be watched. A superseded, stopped, sealed or legacy run without control state cannot acquire a watch. `graph watch` samples state with bounded probes and runs the pinned `plan-observer` process in disposable storage. The observer epoch identifies the current timer. The controller token identifies the permitted writer. The control generation revokes work across a stop. A request generation protects one operator decision. After lease expiry the operator can start a replacement timer that claims a new epoch while preserving the control generation and cursor. It records gaps and reconciles fresh facts before delivering another wake. Watching gives no right to replace a missing controller. The operator must inspect the run and authorize a launch.
+
+`graph observe` uses saved samples for watched runs or explicit snapshots and a bounded live probe otherwise. A stale or incomplete read can leave the current state unknown. On a gap or probe timeout, preserve the historical sample and inspect the live run before acting. Check identity, freshness and age before relying on a decision. Historical samples describe earlier work. Heartbeat proves liveness only. Changes to accepted results, artifacts, the frontier or verification checkpoints show progress. Probe cleanup releases temporary store ownership without shutting down other clients.
+
+`handoffs.json` records durable events by generation and attempt. Delivery checks the current observer epoch, control generation and run state. The journal keeps pending, claimed and acknowledged entries. An accepted PIM result can settle a redundant wake. Only an already authorized controller claims wakes at a decision boundary after reobserving. Duplicate notifications confer no extra effects. Foreground work stays with the foreground session. See [watch a single run](graph-runtime.md#watch-a-single-run).
+
+## ADR-019 · Revoke execution before process cleanup
+
+Requirements: REQ-MOMO-022
+
+An authorized hard stop increments the run control generation and revokes queued writes, turns and launches before cleanup. Repeat stop to refresh inventory in the same stopped generation. Compare `shutdown.complete` and the `gone`, `live` and `unknown` receipt sets with actual effects. Wait for live processes, resolve uncertain identities and inspect unregistered descendants and external writes with the operator. Process identity checks limit signaling to verified owned processes.
+
+After reconciliation the operator can authorize `graph control-resume` with the exact stopped generation and original canonical workspace. See [hard stop and explicit restart](graph-runtime.md#hard-stop-and-explicit-restart). The runtime rejects stale generations, unsettled submissions, superseded or terminal runs and incomplete shutdown. A successful lift advances the generation. Gates, holds and deadlines still apply. Launch the same eligible run separately.
+
+## ADR-020 · Seal observation at terminal publication
+
+Requirements: REQ-MOMO-023
+
+Publication checks store identity. A watched run, existing observation, journal or verified delivery triggers a portable observation. It records the outcome, generation, progress, gaps, handoff dispositions and shutdown inventory along with applicable acceptance checks. Under the controller guard, terminal commit rejects intervening control changes, revokes the observer lease and seals controlled runs against further monitoring writes. The portable index retains `controller/observer.json` when present, accepted attempt records, the applicable delivery receipt and indexed session evidence. Private coordination files stay local. Offline verification detects changes to indexed evidence without contacting the remote.

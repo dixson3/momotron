@@ -6,6 +6,12 @@ Use `status` to inspect a graph plan, `run` to advance it and `resume` to reopen
 
 ## Release check
 
+Run `momotron graph binding`. Even with `result: ok`, require `supported: true` and `stores.<chosen backend>: true`. Check `problems` for compatibility failures and `store_problems` for backend failures. Identify the loaded module by `file` and `source_revision`. The reported `site` can point to a fallback checkout. Treat `b1ad0f6` as the baseline and check advertised `pim-plan-contract` v3 compatibility, capability versions and features.
+
+Before changing Ladybug schema, inventory the runs to continue. With the compatible binding, [reconcile each hard stop and lift its fence](graph-runtime.md#watch-a-single-run) with operator approval or defer the upgrade. Wait for controllers and store owners to exit without imposing another hard stop. Rebuild refuses a fenced run with `run-stopped`. The control-resume path opens the store, so an incompatible schema may also prevent lifting the fence (inferred from source). If stuck, preserve the store and receipts and escalate to the operator.
+
+After the upgrade, obtain operator approval for the one-way `momotron graph rebuild PLAN --run ID` on each affected Ladybug run. Omitting `--run` selects the latest run. Verify each with `momotron graph resume PLAN --run ID`. EDN has no rebuild.
+
 Run `momotron selftest` on a POSIX system with uv-managed Python and the configured PIM binding. It runs fresh EDN and Ladybug projects with a bundled fake worker. It checks binding compatibility, plan validation, controller execution, publication, verification, inspection, restore, store identity and owner cleanup. Fresh archives must have empty `absolute_paths` and `findings` lists. With PIM `b1ad0f6` on this macOS machine, the checkout command took about 9 seconds for EDN and 31 seconds for Ladybug.
 
 From the checkout, run the slow install test with network access or warm npm and uv caches. It needs `npx`, uv, POSIX and Git history containing the previous release.

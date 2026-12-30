@@ -17,7 +17,7 @@ from momotron_lib import observer_recipe as recipe
 from momotron_lib import observer_status
 from momotron_lib import observer_watch as watch
 
-pytestmark = pytest.mark.pim
+pytestmark = [pytest.mark.req("REQ-MOMO-021"), pytest.mark.pim]
 
 
 def _args(run, workspace):
