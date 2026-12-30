@@ -166,6 +166,8 @@ def test_dispatch_fences_reply_after_takeover(planner, monkeypatch):
 
 def test_launch_serializes_prompt_registration(planner, monkeypatch):
     monkeypatch.setattr(X, "controller_packet", lambda *args: {"sessions": {}})
+    # The fake controller borrows pytest's PID. Don't start a real turn poller for it.
+    monkeypatch.setattr(X, "_publish_grant", lambda grant, *_: grant.parent.rmdir())
     launched = threading.Event()
     can_register = threading.Event()
     calls = []
@@ -199,7 +201,7 @@ def test_old_waiter_does_not_overwrite_new_prompt(planner, monkeypatch):
     monkeypatch.setattr(X, "controller_packet", lambda *args: {"sessions": {r: r for r in X.ROLES}})
     grants = {}
 
-    def publish(path, proof, proc, timeout):
+    def publish(path, proof, proc, timeout, run, prompt_id):
         grants[proc.pid] = proof
         path.parent.rmdir()
 

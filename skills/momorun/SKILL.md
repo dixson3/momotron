@@ -39,6 +39,8 @@ For a recovery hold, report `recovery.owner`, `attempt`, `reason`, `evidence` an
 
 Relay the current owner, closed-task count, controller health and pending decisions. Keep the run ID and timer ID with the delivery so a resumed session can find the existing timer. Rearm after each report while work continues. Stop at completion, cancellation or an operator gate. Discard late reports from superseded runs. If the host cannot schedule a session notification, tell the operator which updates it can deliver.
 
+When a separate per-run `graph watch PLAN --run ID --workspace DIR` is active, progress reads its snapshot. Check age and freshness before reporting progress. On unknown status inspect `graph observe PLAN --run ID --snapshot` and the watcher before any relaunch. An authorized `graph stop PLAN --run ID --hard` fences queued actions. Inspect the returned shutdown inventory and preserve unresolved effects for the operator. An explicit control resume requires the stopped generation. Keep the original run and model pin.
+
 ## Post-implementation review
 
 Immediately after independent public verification of every delivery, including a single issue, the overseeing session answers two questions before choosing or dispatching further work.

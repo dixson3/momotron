@@ -1,6 +1,84 @@
 {
  "schema": "momotron-tool-registry/1",
  "tools": {
+  "observer-observe": {
+   "version": "1.0.0",
+   "script": "scripts/plan_observer.py",
+   "mode": "read-only",
+   "args": {
+    "input": {
+     "type": "path",
+     "required": true,
+     "must_exist": true
+    }
+   },
+   "argv": [
+    "observe",
+    "{input}"
+   ],
+   "outputs": {
+    "observation": {
+     "type": "object",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 2,
+    "max_output_bytes": 65536
+   }
+  },
+  "observer-classify": {
+   "version": "1.0.0",
+   "script": "scripts/plan_observer.py",
+   "mode": "read-only",
+   "args": {
+    "input": {
+     "type": "path",
+     "required": true,
+     "must_exist": true
+    }
+   },
+   "argv": [
+    "classify",
+    "{input}"
+   ],
+   "outputs": {
+    "classification": {
+     "type": "object",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 2,
+    "max_output_bytes": 65536
+   }
+  },
+  "observer-decide": {
+   "version": "1.0.0",
+   "script": "scripts/plan_observer.py",
+   "mode": "read-only",
+   "args": {
+    "input": {
+     "type": "path",
+     "required": true,
+     "must_exist": true
+    }
+   },
+   "argv": [
+    "decide",
+    "{input}"
+   ],
+   "outputs": {
+    "recommendation": {
+     "type": "object",
+     "required": true
+    }
+   },
+   "limits": {
+    "timeout": 2,
+    "max_output_bytes": 65536
+   }
+  },
   "okf-sync-scope": {
    "version": "1.0.0",
    "script": "scripts/okf_sync.py",

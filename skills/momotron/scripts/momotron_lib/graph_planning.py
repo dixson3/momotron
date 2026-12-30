@@ -106,10 +106,14 @@ class Planner:
     """The foreground planning loop of one graph run (store handle from ``open_store``)."""
 
     sync_workspace: Path
+    control_generation: int | None = None
     check_effect: Callable[[G.Run], None] | None = None
 
     def __init__(self, run: G.Run, pim: Any, store: Any):
+        from .observer_control import capture_generation
+
         self.run, self.pim, self.store = run, pim, store
+        self.control_generation = capture_generation(run, read_only=True)
         self.research_workspace = run.plan.project_root
         self._handles: dict[str, Any] = {}
         base = T.Dispatcher(run, pim, store, workspace=run.path, claimant=OBSERVER)
@@ -496,6 +500,7 @@ class Planner:
         """The authoritative packet, rebuilt from pim and the pinned inputs (packet.json is only
         the handoff copy)."""
         packet = d.agent_packet(step, attempt)
+        packet["control_generation"] = self.control_generation
         packet["pid"] = pr.pid
         packet["actor"] = d.claimant
         if pr.pid == VALIDATION:
@@ -588,7 +593,17 @@ class Planner:
                 )
         else:
             context = self._aux_context(pid, pr.run)
-        packet = self._packet(d, pr, step, attempt, subject, context)
+        from .observer_control import check_generation
+
+        if occ.get("status") not in ("succeeded", "failed"):
+            check_generation(
+                self.run, handed.get("control_generation", 1 if self.run.meta.get("control_version") else 0)
+            )
+            check_generation(self.run, self.control_generation)
+            packet = self._packet(d, pr, step, attempt, subject, context)
+        else:
+            # Immutable replay must not rewrite the original handoff with a new generation.
+            packet = handed
         if (
             pid == RESEARCH
             and context is not None
@@ -884,7 +899,13 @@ class Planner:
         secrets.refuse_input("answer", note=note, actor=actor)
         with (self.run.path / ".intervention-answer.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            return self._answer(request_id, generation, action, actor, note)
+            from .graph_execute import _controller_lock, _recheck
+            from .observer_control import check_generation
+
+            with _controller_lock(self.run):
+                check_generation(self.run, self.control_generation)
+                _recheck(self.run)
+                return self._answer(request_id, generation, action, actor, note)
 
     def _answer(self, request_id: str, generation: int, action: str, actor: str, note: str | None) -> dict:
         iv = next((i for i in self.interventions() if i["request_id"] == request_id), None)

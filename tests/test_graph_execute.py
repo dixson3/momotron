@@ -661,7 +661,7 @@ def test_compact_empty_graph(setup, monkeypatch, capsys):
     assert (compact["closed_tasks"], compact["total_tasks"], compact["all_owners_closed"]) == (0, 0, False)
 
 
-def test_compact_selection_and_traversal(setup, monkeypatch, capsys):
+def test_compact_selection_and_traversal(setup, monkeypatch, capsys, tmp_path):
     from momotron_lib.cli import main
 
     def allocate(pd):
@@ -677,21 +677,24 @@ def test_compact_selection_and_traversal(setup, monkeypatch, capsys):
     (old / G.RUN_FILE).write_bytes((pl.run.path / G.RUN_FILE).read_bytes())
     assert pd.latest_run_id() == "20261219-100"
     monkeypatch.setattr(G, "binding", lambda _: pl.pim)
-    opens = []
+    # Live reads now run in an isolated, deadline-bound child.
+    opens = tmp_path / "opens"
     original_open = G.open_run_store
 
     def opened(pim, run):
-        opens.append(run.run_id)
+        with opens.open("a") as stream:
+            print(run.run_id, file=stream)
         return original_open(pim, run)
 
     monkeypatch.setattr(G, "open_run_store", opened)
     latest = Mock(side_effect=["20261219-100", "20261219-100", "20261219-101"])
     monkeypatch.setattr(G.PlanDir, "latest_run_id", latest)
     state = X.Controller.state
-    traversals = []
+    traversals = tmp_path / "traversals"
 
     def counted(controller):
-        traversals.append(controller.run.run_id)
+        with traversals.open("a") as stream:
+            print(controller.run.run_id, file=stream)
         return state(controller)
 
     monkeypatch.setattr(X.Controller, "state", counted)
@@ -700,10 +703,10 @@ def test_compact_selection_and_traversal(setup, monkeypatch, capsys):
     assert main([*args, "20261219-99"]) == 13
     mismatch = json.loads(capsys.readouterr().out)
     assert mismatch["actual_run_id"] == "20261219-100" and mismatch["expected_run_id"] == "20261219-99"
-    assert opens == traversals == []
+    assert not opens.exists() and not traversals.exists()
     assert main([*args, "20261219-100"]) == 0
     assert json.loads(capsys.readouterr().out)["run_id"] == "20261219-100"
-    assert opens == traversals == ["20261219-100"] and latest.call_count == 2
+    assert opens.read_text() == traversals.read_text() == "20261219-100\n" and latest.call_count == 2
     assert main([*args, "20261219-100", "--run", "20261219-99"]) == 2
     assert json.loads(capsys.readouterr().out)["error"]["code"] == "usage"
     monkeypatch.setattr(G, "open_run_store", Mock(side_effect=MomoError("store-open", "failed")))
@@ -856,6 +859,10 @@ def test_stale_waiter_cannot_replace_new_launch(
             assert code == 0, newer
             return 0
 
+    from contextlib import nullcontext
+
+    # Attach the simulated waiter to the existing launch after its reservation.
+    monkeypatch.setattr(X, "_prepared_launch", lambda *args: nullcontext({}))
     monkeypatch.setattr(X, "_launch_prompt", lambda *args: (LateWaiter(), first, directory))
     X.launch_controller(pl, Mock(spec=X.Sessions), workspace, wait=True, controller="agent")
     doc = X._controller_doc(pl.run)
@@ -1456,7 +1463,7 @@ def test_cleanup_expiry_does_not_disclose_adapter_arguments(tmp_path, monkeypatc
     from contextlib import nullcontext
     from types import SimpleNamespace
 
-    run = SimpleNamespace(run_id="run")
+    run = SimpleNamespace(run_id="run", meta={})
     doc = {}
     deadline = WD.Deadline(run, "a", tmp_path, nullcontext, lambda _: doc, lambda *_: None)
     secret = "PRIVATE-CREDENTIAL-SENTINEL"
@@ -1689,8 +1696,10 @@ def test_a_locked_edn_store_is_reported_busy_and_records_no_refusal(setup, works
     pl = setup(backend="edn")
     ctl = X.Controller(pl, workspace, Worker())
     assert ctl.run_loop()["result"] == "completed"
-    acks = sorted((pl.run.path / "attempts").glob("*/ack.json"))
-    lost, conflicting = acks[0], acks[1]
+    # Validation also writes acknowledgements, but has no execution pending record.
+    submissions = X._controller_doc(pl.run)["accepted_submissions"]
+    acks = [pl.run.path / "attempts" / key / "ack.json" for key in sorted(submissions)]
+    lost, conflicting = acks[:2]
     lost.unlink()  # a result pim accepted whose acknowledgement was lost
 
     monkeypatch.setenv("MOMOTRON_STORE_BUSY_BUDGET_MS", "1000")

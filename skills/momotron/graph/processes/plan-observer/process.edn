@@ -1,0 +1,12 @@
+(pim {:format :pim/document :version 1 :role :definition :id "plan-observer"}
+  (namespace plan-observer {:app process}
+    (process probe {:title "Classify a single observation and recommend a handoff"}
+      (start begin)
+      (task observe {:executor {:kind :tool :tool "observer-observe" :args {:input "sample.json"}}})
+      (task classify {:executor {:kind :tool :tool "observer-classify" :args {:input "observation.json"}}})
+      (task decide {:executor {:kind :tool :tool "observer-decide" :args {:input "classification.json"}}})
+      (end done)
+      (sequence-flow f1 begin observe)
+      (sequence-flow f2 observe classify)
+      (sequence-flow f3 classify decide)
+      (sequence-flow f4 decide done))))

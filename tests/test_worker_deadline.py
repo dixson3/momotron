@@ -17,7 +17,7 @@ from momotron_lib.errors import MomoError
 
 @pytest.fixture
 def reopen(tmp_path):
-    run = SimpleNamespace(run_id="run")
+    run = SimpleNamespace(run_id="run", meta={})
     doc = {}
 
     def load():

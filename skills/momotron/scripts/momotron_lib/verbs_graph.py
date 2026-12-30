@@ -57,8 +57,8 @@ EXECUTION = (
     "close",
 )
 LAYOUT = ("new", "validate", "start", "resume", "rerun", "rebuild", "show")
-ACTIONS = ("binding", "list", *LAYOUT, *PLANNING, *ARCHIVE)
-NEEDS_PLAN = (*LAYOUT, *PLANNING, *ARCHIVE)
+ACTIONS = ("binding", "list", "watch", "stop", "control-resume", *LAYOUT, *PLANNING, *ARCHIVE)
+NEEDS_PLAN = ("watch", "stop", "control-resume", *LAYOUT, *PLANNING, *ARCHIVE)
 
 
 def _args(p):
@@ -71,6 +71,12 @@ def _args(p):
         "archive verbs also accept a run directory",
     )
     p.add_argument("--run", help="select the run to act on (default: the latest)")
+    p.add_argument("--hard", action="store_true", help="stop: fence the selected run")
+    p.add_argument("--control-generation", type=int, help="control-resume: stopped generation")
+    p.add_argument("--silence-seconds", type=float, default=300, help="watch: work silence threshold")
+    p.add_argument("--tick-seconds", type=float, default=30, help="watch: sampling interval")
+    p.add_argument("--probe-seconds", type=float, default=5, help="watch: probe timeout")
+    p.add_argument("--snapshot", action="store_true", help="observe: read only saved status")
     p.add_argument("--compact", action="store_true", help="observe: return compact progress")
     p.add_argument("--expect-run", metavar="ID", help="observe: require the latest ready run to be ID")
     p.add_argument(
@@ -142,6 +148,9 @@ def _args(p):
         action="store_true",
         help="publish: fail when a declared artifact changed in the workspace since it was accepted",
     )
+    p.add_argument("--remote", help="publish: Git remote to verify directly")
+    p.add_argument("--ref", help="publish: full remote branch ref (refs/heads/BRANCH)")
+    p.add_argument("--expected-commit", help="publish: full commit ID required at HEAD and the remote ref")
     p.add_argument("--dest", help="restore or sanitize: destination directory")
     p.add_argument("--values-file", help="sanitize: a UTF-8 file containing one literal per line")
     p.add_argument("--against", help="verify: source archive to compare with a sanitized copy")
@@ -173,6 +182,8 @@ def cmd_graph(args):
         raise MomoError("usage", "--wait-timeout requires execute --wait")
     from . import graph_layout as G
 
+    if args.action != "publish" and any(v is not None for v in (args.remote, args.ref, args.expected_commit)):
+        raise MomoError("usage", "--remote, --ref and --expected-commit require graph publish")
     if args.member is not None and args.action != "research-read":
         raise MomoError("usage", "--member requires research-read")
     if args.action != "research" and (
@@ -182,7 +193,7 @@ def cmd_graph(args):
         or args.okf_now is not None
     ):
         raise MomoError("usage", "OKF options require graph research")
-    if args.action != "observe" and (args.compact or args.expect_run is not None):
+    if args.action != "observe" and (args.snapshot or args.compact or args.expect_run is not None):
         raise MomoError("usage", "--compact and --expect-run require graph observe")
     if args.expect_run is not None and args.run is not None:
         raise MomoError("usage", "--expect-run cannot be combined with --run")
@@ -197,6 +208,34 @@ def cmd_graph(args):
         return E.graph_new(cfg, args.plan, template=Path(args.template) if args.template else None)
     if args.action == "show":
         return {"result": "ok", **G.show(G.locate(cfg, args.plan))}
+    if (
+        args.hard
+        and args.action != "stop"
+        or args.control_generation is not None
+        and args.action != "control-resume"
+    ):
+        raise MomoError("usage", "control flags require the corresponding control action")
+    if args.action in ("stop", "control-resume"):
+        from . import observer_control
+
+        if not args.run:
+            raise MomoError("usage", "explicit --run required")
+        run = G.locate(cfg, args.plan).run(args.run)
+        if args.action == "stop" and args.hard:
+            return observer_control.stop(run)
+        if args.action == "control-resume" and args.control_generation and args.workspace:
+            return observer_control.resume(run, cfg.values, args.control_generation, args.workspace)
+        raise MomoError(
+            "usage", "stop requires --hard and control-resume requires --control-generation and --workspace"
+        )
+    if args.action == "watch":
+        from .observer_watch import watch
+
+        return watch(args, G.locate(cfg, args.plan), cfg.values)
+    if args.action == "observe":
+        from .observer_status import status
+
+        return status(args, G.locate(cfg, args.plan), cfg.values)
     pim = G.binding(cfg.values)
     if args.action == "binding":
         return {"result": "ok", **G.binding_report(cfg.values)}
@@ -263,9 +302,12 @@ def _read_json(path: str | Path, what: str, *, run: Path | None = None) -> Any:
 
 def _planning(args, pd, pim) -> dict:
     """The foreground planning loop on a run's store (the latest run unless --run)."""
+    from . import graph_execute as X
     from . import graph_layout as G
     from . import graph_planning as P
+    from . import graph_record as R
     from . import graph_secrets as secrets
+    from .observer_control import capture_generation, check_generation
 
     selected = args.run
     if args.action == "observe" and args.expect_run is not None:
@@ -279,10 +321,7 @@ def _planning(args, pd, pim) -> dict:
                 "expected_run_id": args.expect_run,
                 "actual_run_id": selected,
             }
-    caps = G.require_capabilities(pim)
     run = pd.run(selected)
-    from . import graph_execute as X
-
     reads = {
         "observe",
         "plan-status",
@@ -292,6 +331,13 @@ def _planning(args, pd, pim) -> dict:
         "policy-why",
         "okf-context",
     }
+    replay = args.action == "worker-reply" and (run.path / R.RESULT_FILE).is_file()
+    if replay:
+        reads.add("worker-reply")
+    # Recorder rechecks the generation under launch exclusion, including sealed retries.
+    deferred = args.action in reads or args.action == "publish"
+    generation = capture_generation(run, read_only=deferred)
+    caps = G.require_capabilities(pim)
     reserved = {"execute", "dispatch", "controller-step", "close", "worker-reply", "publish"}
     guard = (
         contextlib.nullcontext()
@@ -299,8 +345,13 @@ def _planning(args, pd, pim) -> dict:
         else X.manual_guard(run, answer=args.action == "answer")
     )
     audit = contextlib.nullcontext() if args.action in reads else X.denials.capture(run, args.action)
-    with audit, guard, G.open_run_store(pim, run) as store:
+    with audit, G.open_run_store(pim, run) as store, guard:
+        if not deferred:
+            check_generation(run, generation)
+        if args.action == "observe" and store.store_identity()["store_id"] != run.meta["store"]["store_uuid"]:
+            raise MomoError("store-identity-mismatch", "live store identity differs from the recorded run")
         pl = P.Planner(run, pim, store)
+        pl.control_generation = generation
         if args.workspace:
             pl.research_workspace = Path(args.workspace).resolve()
         a = args.action
@@ -356,14 +407,14 @@ def _planning(args, pd, pim) -> dict:
             else:
                 out = pol.seal(args.resolution)
         elif a in EXECUTION:
-            out = _execution(args, pd, run, pl)
+            out = _execution(args, pd, run, pl, replay=replay)
         else:
             out = pl.provenance()
     out.setdefault("result", "ok")
     return {**out, "plan": pd.name, "run_id": run.run_id, "manifest_sha256": caps["manifest_sha256"]}
 
 
-def _execution(args, pd, run, pl) -> dict:
+def _execution(args, pd, run, pl, *, replay=False) -> dict:
     """Execution verbs: the controller loop, the observer, worker replies, revision mounts."""
     from . import graph_execute as X
     from . import graph_policy as Y
@@ -382,6 +433,9 @@ def _execution(args, pd, run, pl) -> dict:
             reason=args.reason,
             refuse_drift=args.refuse_drift,
             allow_secrets=args.allow_secrets,
+            remote=args.remote,
+            ref=args.ref,
+            expected_commit=args.expected_commit,
         )
     if a == "okf-context":
         if not args.workspace or not args.attempt:
@@ -395,6 +449,9 @@ def _execution(args, pd, run, pl) -> dict:
             reply = X.Q.read_reply(path)
         else:
             reply = _read_json(path, "result", run=run.path if not args.result else None)
+        if replay:
+            X._safe_attempt(run, args.attempt)
+            return {"result": "ok", **X._published_worker_reply(pl, args.attempt, reply)}
         return {"result": "ok", **X.submit_worker_reply(pl, args.attempt, reply)}
     workspace = Path(args.workspace) if args.workspace else pd.project_root
     pl.sync_workspace = args.workspace or workspace

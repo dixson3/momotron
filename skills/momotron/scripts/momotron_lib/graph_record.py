@@ -58,6 +58,7 @@ from . import graph_rewrites as rewrites
 from . import graph_secrets as secrets
 from . import graph_tools as T
 from . import ledger as L
+from . import observer_publish as observer
 from . import pim_backend as PB
 from .errors import MomoError
 
@@ -74,6 +75,10 @@ EXCLUDE_TOP = {
     ARCHIVE_FILE,
     "graph.partial.edn",
     X.CONTROLLER_FILE,
+    "control.json",
+    "snapshot.json",
+    "handoffs.json",
+    "owned",
     rewrites.STAGE,
 }
 EVIDENCE_DIRS = ("attempts", "controller", "sessions", "artifacts")
@@ -284,9 +289,10 @@ def read_edn(text: str) -> Any:
             return items
         if tok in ("nil", "true", "false"):
             return {"nil": None, "true": True, "false": False}[tok]
-        if tok.startswith('"'):
+        try:
             return json.loads(tok)
-        return json.loads(tok)
+        except ValueError as exc:
+            raise ValueError("invalid scalar in archive") from exc
 
     out = val(nxt())
     if text[pos:].strip():
@@ -338,7 +344,12 @@ class Recorder:
     """Publish one run of a plan (the live store is open through the planner)."""
 
     def __init__(self, pl: P.Planner, workspace: Path | None = None):
+        from .observer_control import capture_generation
+
         self.pl, self.run = pl, pl.run
+        self.control_generation = getattr(pl, "control_generation", None)
+        if self.control_generation is None:
+            self.control_generation = capture_generation(self.run, read_only=True)
         self.workspace_hint = Path(workspace) if workspace else None
         self.workspace = self.workspace_hint.resolve() if self.workspace_hint else None
         self.pol = Y.Policy(pl)
@@ -459,7 +470,7 @@ class Recorder:
                 shutil.copyfile(source, dest)
         return [entry for entry, _ in specs]
 
-    def _drift(self) -> list[dict] | None:
+    def _drift(self, accepted: set[str] | None = None) -> list[dict] | None:
         """Declared artifacts whose workspace file differs from the digest of the last accepted
         attempt that declared the path (``observed_sha256`` None: the file is gone). A path that
         only differs from an earlier attempt's digest is not drift: a later task rewrote it and
@@ -474,6 +485,8 @@ class Recorder:
             )
             if not arts or (X._read(pf.parent / "ack.json") or {}).get("refused"):
                 continue
+            if accepted is not None and pf.parent.name not in accepted:
+                raise MomoError("checks-incomplete", "artifact declaration lacks an accepted task")
             # runs accepted before accepted_seq existed fall back to time, then to the id
             order = (
                 pending.get("accepted_seq") or 0,
@@ -511,7 +524,12 @@ class Recorder:
         for f in sorted(run.rglob("*")):
             rel = f.relative_to(run)
             key = rel.as_posix()
-            if not f.is_file() or rel.parts[0] in EXCLUDE_TOP or key == INDEX_REL:
+            if (
+                rel.parts[0] in EXCLUDE_TOP
+                or (len(rel.parts) == 3 and rel.match("attempts/*/verification.json"))
+                or key == INDEX_REL
+                or not f.is_file()
+            ):
                 continue
             if key not in named and is_cache(rel):
                 excluded.append({"path": key, "rule": "cache"})
@@ -622,7 +640,9 @@ class Recorder:
         return [{"id": n["id"], **(n.get("props") or {})} for n in self.pl._nodes(RESULT_LABEL)]
 
     def publish(self, **kwargs):
-        with X.launch_guard(self.run):
+        from .observer_control import publication
+
+        with publication(self.run):
             return self._publish(**kwargs)
 
     @PB.read_scope()
@@ -633,9 +653,25 @@ class Recorder:
         reason: str | None = None,
         refuse_drift: bool = False,
         allow_secrets: bool = False,
+        remote: str | None = None,
+        ref: str | None = None,
+        expected_commit: str | None = None,
     ) -> dict:
         secrets.refuse_input("publish", reason=reason)
+        target = observer.request(
+            remote,
+            ref,
+            expected_commit,
+            workspace=self.workspace,
+            refuse_drift=refuse_drift,
+            terminal=terminal,
+            allow_secrets=allow_secrets,
+        )
+        from .observer_control import check_generation
+
         with X._controller_lock(self.run):
+            check_generation(self.run, self.control_generation)
+            self.pl.control_generation = self.control_generation
             doc = X._controller_doc(self.run)
             X._reject_owner(self.run, doc)
             X.guard_dispatch(self.run, doc)
@@ -645,10 +681,13 @@ class Recorder:
             )
         if (self.run.path / RESULT_FILE).is_file():
             verified = self.verify_here()
+            delivery = (verified["result_doc"] or {}).get("delivery")
+            observer.match(target, delivery)
             if not verified["problems"]:
                 (self.run.path / rewrites.STAGE).unlink(missing_ok=True)
             return {
                 "existing": True,
+                **({"delivery": delivery} if delivery else {}),
                 "drift": self._stored_drift(),
                 **verified,
                 "absolute_paths": (verified["result_doc"] or {}).get("absolute_paths", []),
@@ -675,9 +714,11 @@ class Recorder:
             stage = rewrites.RewriteStage(self.run.path)
             matcher = self._path_matcher(stage)
             prior = self.terminal_nodes()
-            # Compare before copying or rewriting. A resumed publish uses its stored report.
-            drift = self._stored_drift() if prior else self._drift()
-            if refuse_drift and drift and not prior:
+            checks = observer.accepted_checks(ctl, st) if target else []
+            accepted = {check["attempt"] for check in checks} if target else None
+            # Verified delivery must also recheck live bytes on an interrupted publication.
+            drift = self._stored_drift() if prior and not target else self._drift(accepted)
+            if refuse_drift and drift and (not prior or target):
                 raise MomoError(
                     "artifacts-drifted",
                     f"{len(drift)} declared artifact(s) changed in the workspace since they were accepted: "
@@ -686,22 +727,29 @@ class Recorder:
                     drift=drift,
                     remedies=["restore the accepted bytes", "publish without --refuse-drift"],
                 )
+            delivery = observer.verify_remote(self.workspace, remote, target) if target else None
             if prior:  # an interrupted publish: the terminal record stands, files must not change
                 rec = prior[-1]
                 idx = self.run.path / INDEX_REL
                 if not idx.is_file() or _sha(idx) != rec["index_sha256"]:
                     raise MomoError("index-changed", "the artifact index changed since the terminal record")
+                if delivery != json.loads(idx.read_bytes()).get("delivery"):
+                    raise MomoError("publication-conflict", "retry with the original delivery options")
+                with ctl._lease_guard():
+                    observer.seal(self.run, None)
             else:
                 planned = self._workspace_snapshot()
                 findings = self._check_secrets(allow_secrets, planned)
                 with ctl._lease_guard():
                     stage.save()  # keep discovered bases through an interruption or a later publish
+                    observed = observer.quiesce(self.run, st, outcome, checks)
                 snapshot = self._snapshot_workspace(planned)
                 kept, exclusion, excluded = self._index_paths(snapshot)
                 redactions = self._redact(stage, matcher, kept)
                 files = self._index(kept)
                 index = {
                     "schema": "momotron-artifact-index/1",
+                    **({"delivery": delivery} if delivery else {}),
                     "run_id": self.run.run_id,
                     "files": files,
                     "redactions": redactions,
@@ -726,6 +774,7 @@ class Recorder:
                     "open": sorted(a for a, o in st.items() if not o["closed"]),
                 }
                 with ctl._lease_guard():
+                    observer.seal(self.run, observed)
                     ph = self.pl._h(self.pl.pns)
                     self.pl._call(
                         "node-create",
@@ -749,6 +798,7 @@ class Recorder:
             absolute = [*(index.get("absolute_paths") or []), *matcher.scan(self.run.path, [GRAPH_FILE])]
             result = {
                 "format": RESULT_FORMAT,
+                **({"delivery": delivery} if delivery else {}),
                 "version": RESULT_VERSION,
                 "plan": self.run.plan.name,
                 "run_id": self.run.run_id,
@@ -782,14 +832,20 @@ class Recorder:
                 "published_at": X._now(),
                 "pim": self.run.meta.get("pim"),
             }
+            if target:
+                # Export can take time. Recheck Git and the workspace before the final guarded write.
+                observer.verify_remote(self.workspace, remote, target)
+                if self._drift(accepted):
+                    raise MomoError("artifacts-drifted", "workspace artifacts changed during publication")
             with ctl._lease_guard():
                 L.atomic_write(self.run.path / RESULT_FILE, (edn(result) + "\n").encode())  # last record
                 stage.file.unlink(missing_ok=True)
-            ctl.release("published")
+                ctl.release("published")
             return {
                 "result": "ok",
                 "outcome": rec["outcome"],
                 "result_file": str(self.run.path / RESULT_FILE),
+                **({"delivery": delivery} if delivery else {}),
                 "head": export["head"],
                 "settled": settled,
                 "redactions": len(index["redactions"]),
@@ -1004,6 +1060,8 @@ def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = Tru
             entries = index["files"]
         elif inventory != _artifact_inventory(res["artifacts"]):
             problems.append({"dsn": index_dsn, "problem": "inventory-mismatch"})
+        elif index.get("delivery") != res.get("delivery"):
+            problems.append({"dsn": index_dsn, "problem": "delivery-mismatch"})
     except (OSError, ValueError, KeyError, TypeError) as e:
         if res is None:
             raise MomoError(
@@ -1028,6 +1086,11 @@ def verify(run_dir: Path, *, offline_pim: Any = None, require_result: bool = Tru
     graph_ok = graph.is_file() and not any(p["dsn"] in (graph_dsn, index_dsn) for p in problems)
     if offline_pim is not None and manifest_ok and graph_ok:
         traced = trace(offline_pim, f"offline:{graph}", run_dir, index=index)
+        if index.get("delivery") and not any(
+            node.get("outcome") == "completed" and node.get("index_sha256") == _sha(index_file)
+            for node in traced["result_nodes"]
+        ):
+            problems.append({"dsn": index_dsn, "problem": "terminal-index-mismatch"})
         for ep in traced["epics"]:
             for hk in ep["hooks"]:
                 ev = hk.get("evidence")
@@ -1057,7 +1120,10 @@ def trace(pim: Any, store_uri: str, run_dir: Path, *, source: Any = None, index:
     ``offline:`` exports and on live (restored) stores alike."""
     run_dir = Path(run_dir).resolve()
     meta, _, run_prefix = _archive_layout(run_dir)
-    manifest = json.loads(_resolve(run_dir, "file:inputs/manifest.json").read_text(encoding="utf-8"))
+    try:
+        manifest = json.loads(_resolve(run_dir, "file:inputs/manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError("unreadable archive manifest") from exc
     plan_ns, pns = meta["plan"]["namespace"], manifest["planning"]["namespace"]
     rewritten = rewrites.indexed_rewrites(run_dir, index)
     handles: dict[str | None, Any] = {}

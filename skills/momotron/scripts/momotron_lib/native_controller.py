@@ -26,12 +26,18 @@ def record(run, doc, receipt):
 
 
 def launch(pl, sessions, workspace, timeout, wait, wait_timeout) -> dict:
+    from .observer_control import capture_generation, check_generation
+
     run = pl.run
+    generation = getattr(pl, "control_generation", None)
+    if generation is None:
+        generation = capture_generation(run)
     launch_id = "native-" + uuid.uuid4().hex
     directory = run.path / "controller" / launch_id
     path = directory / "receipt.json"
     PB.discard_read_view()
     with X.launch_guard(run), X._controller_lock(run):
+        check_generation(run, generation)
         doc = X._controller_doc(run)
         X.select_controller(run, doc, "native")
         X.reject_native(doc)
@@ -46,6 +52,7 @@ def launch(pl, sessions, workspace, timeout, wait, wait_timeout) -> dict:
         directory.mkdir()
         receipt: dict = dict(
             mode="native",
+            control_generation=generation,
             python=entry_argv(os.environ.get("MOMOTRON_PYTHON"))[0],
             protocol=1,
             ttl=LEASE_TTL,
@@ -74,24 +81,31 @@ def launch(pl, sessions, workspace, timeout, wait, wait_timeout) -> dict:
         record(run, doc, receipt)
         try:
             with (directory / "stderr.log").open("wb") as log:
-                proc = subprocess.Popen(
-                    child_argv(
-                        "native_controller",
-                        "child",
-                        receipt["plan"],
-                        run.run_id,
-                        launch_id,
-                        str(Path(pl.pim.__file__).resolve().parents[1]),
-                        receipt["project"],
-                        receipt["plan_given"],
-                        receipt["run_dir"],
-                        receipt["project_given"],
+                from .observer_shutdown import launch
+
+                proc = launch(
+                    run,
+                    "native-controller",
+                    lambda: subprocess.Popen(
+                        child_argv(
+                            "native_controller",
+                            "child",
+                            receipt["plan"],
+                            run.run_id,
+                            launch_id,
+                            str(Path(pl.pim.__file__).resolve().parents[1]),
+                            receipt["project"],
+                            receipt["plan_given"],
+                            receipt["run_dir"],
+                            receipt["project_given"],
+                        ),
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=log,
+                        start_new_session=True,
+                        close_fds=True,
                     ),
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=log,
-                    start_new_session=True,
-                    close_fds=True,
+                    turn=launch_id,
                 )
             receipt.update(pid=proc.pid, tick=X.process_identity(proc.pid), boot=X.boot())
             record(run, doc, receipt)
@@ -182,6 +196,9 @@ def child(plan, run_id, launch_id, site, project=None, given_path=None, run_dir=
     try:
         with X._controller_lock(run):
             receipt = X._controller_doc(run)["native"]
+            from .observer_control import check_generation
+
+            check_generation(run, receipt.get("control_generation", 0))
             if (
                 receipt["launch_id"] != launch_id
                 or receipt["pid"] != os.getpid()
@@ -200,6 +217,7 @@ def child(plan, run_id, launch_id, site, project=None, given_path=None, run_dir=
             ):
                 raise MomoError("store-mismatch", "store identity changed")
             pl = P.Planner(run, pim, store)
+            pl.control_generation = receipt.get("control_generation", 0)
             if pl.validated_subject() != pl.latest()["digest"]:
                 raise MomoError("plan-not-validated", "revision requires validation")
             workspace = Path(receipt["workspace"])

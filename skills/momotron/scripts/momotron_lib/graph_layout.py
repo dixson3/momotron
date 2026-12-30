@@ -129,6 +129,7 @@ BUNDLED_PROCESSES = (
     "plan-docs-sync",
     "plan-task",
     "plan-controller",
+    "plan-observer",
 )
 
 
@@ -373,14 +374,45 @@ def run_backend(pim: Any, run_dir: Path) -> str:
 # ------------------------------------------------------------------------ owners
 
 
+# Each disposable observation process verifies its bundled owner once. Other
+# invocations continue to resolve it at every use.
+_probe_pid: int | None = None
+_probe_owner: tuple[Any, Path] | None = None
+_probe_processes: list[subprocess.Popen] = []
+
+
+@contextlib.contextmanager
+def _probe_session() -> Iterator[None]:
+    """Configure the disposable child and reap idle owners after it drops its handles."""
+    global _probe_pid, _probe_owner
+    _probe_pid, _probe_owner = os.getpid(), None
+    # Both `serve` and a binding auto-start (if an owner disappears during
+    # open) honor this. Only the owner can retire safely after the last client.
+    os.environ["PIM_OWNER_IDLE_TIMEOUT_MS"] = "150"
+    try:
+        yield
+    finally:
+        # A shared owner can outlive the probe. Never stop it by store path,
+        # which may even point at a different generation by now.
+        for proc in _probe_processes:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=0.3)
+
+
 def _owner_exe(pim: Any) -> Path:
+    global _probe_owner
+    if _probe_pid == os.getpid() and _probe_owner and _probe_owner[0] is pim:
+        return _probe_owner[1]
     ident = pim.native_identity()
     owner = ident.get("owner") or {}
     if not owner.get("ok") or not owner.get("path"):
         raise MomoError(
             "pim-owner-unavailable", "the binding's bundled pim-owner is not verified", owner=owner
         )
-    return Path(owner["path"])
+    path = Path(owner["path"])
+    if _probe_pid == os.getpid():
+        _probe_owner = (pim, path)
+    return path
 
 
 def _no_owner_for_edn(store_dir: Path, action: str) -> None:
@@ -912,16 +944,21 @@ def serve_owner(pim: Any, store_dir: Path) -> subprocess.Popen | None:
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        # Other clients may attach as soon as the owner starts listening.
+        # Keep it outside the probe's cancellation group even during startup.
         start_new_session=True,
     )
+    if _probe_pid == os.getpid():
+        _probe_processes.append(proc)
     for _ in range(200):
         if owner_status(pim, store_dir).get("state") == "running":
             return proc
         if proc.poll() is not None:  # lost a race to another owner: use that one
             return None
         time.sleep(0.05)
-    proc.kill()
-    proc.wait()
+    if _probe_pid != os.getpid():
+        proc.kill()
+        proc.wait()
     raise MomoError("pim-owner-failed", f"the owner of {store_dir} did not start")
 
 
@@ -976,26 +1013,28 @@ class LadybugBackend(StoreBackend):
 
     @contextlib.contextmanager
     def session(self, pim: Any, store_dir: Path, create: bool) -> Iterator[None]:
-        """The owner is started by Momotron (``serve_owner``) when none is running, and an owner
-        that was not running before is stopped again on exit, leaving no process behind."""
+        """Start an absent owner and stop it on exit. A disposable observation
+        leaves retirement to the owner's idle timer, even on a successful read."""
         if create:
             _owner(pim, "init", store_dir)
             was_running = False
         else:
             was_running = owner_status(pim, store_dir).get("state") == "running"
         proc = None if was_running else serve_owner(pim, store_dir)
+        if proc is None or _probe_pid == os.getpid():
+            yield
+            return
         try:
             yield
         finally:
-            if proc is not None and proc.poll() is None and store_dir.is_dir():
+            if proc.poll() is None and store_dir.is_dir():
                 with contextlib.suppress(MomoError):
                     owner_stop(pim, store_dir)
-            if proc is not None:
-                try:
-                    proc.wait(timeout=30)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
 
     def discard(self, pim: Any, store_dir: Path) -> None:
         if store_dir.is_dir():
@@ -1380,6 +1419,30 @@ def start(
                 "store_uuid": rerun_of.meta["store"]["store_uuid"],
             },
         }
+        meta["control_version"] = 1
+        project_stat, run_stat = plan.project_root.stat(), run_dir.stat()
+        control = {
+            "directory_identity": [
+                project_stat.st_dev,
+                project_stat.st_ino,
+                run_stat.st_dev,
+                run_stat.st_ino,
+            ],
+            "generation": 1,
+            "run_path": str(run_dir.resolve()),
+            "run_id": run_id,
+            "plan_name": plan.name,
+            "plan_digest": v.digest,
+            "inputs_manifest_sha256": meta["inputs_manifest_sha256"],
+            "project": str(plan.project_root),
+            "backend": b.name,
+            **meta["store"],
+        }
+        L.atomic_write(
+            run_dir / "control.json",
+            (json.dumps(control, sort_keys=True) + "\n").encode(),
+            durable=True,
+        )
         _write_json(run_dir / RUN_FILE, meta)  # last: the run exists only once this is published
     except BaseException:
         b.discard(pim, store_dir)
