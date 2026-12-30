@@ -290,6 +290,9 @@ def resume(run, values, generation, workspace):
         _require_unsealed(doc)
         if not doc.get("stop") or doc["generation"] != generation:
             raise G.MomoError("resume-refused", "stale generation or active run")
+        from .worktree import verify
+
+        verify(run, root)
         before = _empty(run, root)
     pim = G.binding(values)
     G.resume(run.plan, pim, run.run_id)
@@ -314,6 +317,7 @@ def resume(run, values, generation, workspace):
             or Path(workspace).resolve(strict=True) != root
         ):
             raise G.MomoError("resume-refused", "control or inventory changed")
+        verify(reopened, root)
         doc.update(stop=False, generation=generation + 1, decision="unknown", gap=True, workspace=str(root))
         _save(run, doc)
     return _reply(run, doc)

@@ -101,3 +101,10 @@ Independently exercise the changed behavior through its public entry points. Com
 ### Retain a published run before worktree cleanup
 
 Use the reported state base for custom roots and retain historical `runs/` paths. Before removing a delivery worktree, use the reported `run_dir` and retain its whole verified record. For a new default-root plan use the primary project's ignored `.momotron/plans/<plan>/run/<run-id>/`. Check `git check-ignore --no-index` and empty `git ls-files` for the destination before and after copying. Create an exclusive destination, preserve every source file and historical reference, compare contents and run `graph verify` on the destination by explicit path. Keep the worktree if the destination exists or any check fails. Once retention is verified, remove the delivery's clean worktrees and merged branch. Record the verified destination and run ID in the handoff.
+
+
+### Delivery checkout checks
+
+Run `scripts/execute PLAN WORKSPACE` with the delivery link or an existing directory inside it. The helper runs Momotron’s `graph worktree-check --workspace DIR` before looking up Sol. It uses the canonical root for execution and the private Git directory for the per-plan model pin. `graph execute --require-linked-worktree` rechecks after selection and binds the run to the checkout and branch. Subsequent launches enforce the binding automatically.
+
+If refused, inspect the original project and run ID, compare its local `controller.json` root and ref with `git worktree list --porcelain`, and restore the original checkout and branch. Keep the live store available for resume. The archived receipt contains fingerprints for offline verification. Momorun owns branch naming, push and PR decisions, retention and cleanup.

@@ -57,12 +57,23 @@ EXECUTION = (
     "close",
 )
 LAYOUT = ("new", "validate", "start", "resume", "rerun", "rebuild", "show")
-ACTIONS = ("binding", "list", "watch", "stop", "control-resume", *LAYOUT, *PLANNING, *ARCHIVE)
+ACTIONS = (
+    "worktree-check",
+    "binding",
+    "list",
+    "watch",
+    "stop",
+    "control-resume",
+    *LAYOUT,
+    *PLANNING,
+    *ARCHIVE,
+)
 NEEDS_PLAN = ("watch", "stop", "control-resume", *LAYOUT, *PLANNING, *ARCHIVE)
 
 
 def _args(p):
     common(p)
+    p.add_argument("--require-linked-worktree", action="store_true")
     p.add_argument("action", choices=ACTIONS)
     p.add_argument(
         "plan",
@@ -178,6 +189,14 @@ def _pairs(items: list[str]) -> dict[str, str]:
 )
 @PB.read_scope()
 def cmd_graph(args):
+    if args.require_linked_worktree and args.action != "execute":
+        raise MomoError("usage", "--require-linked-worktree requires execute")
+    if args.action == "worktree-check":
+        from .worktree import probe
+
+        if not args.workspace:
+            raise MomoError("usage", "worktree-check requires --workspace")
+        return {"result": "ok", **probe(args.workspace)}
     if args.wait_timeout is not None and (args.action != "execute" or not args.wait):
         raise MomoError("usage", "--wait-timeout requires execute --wait")
     from . import graph_layout as G
@@ -262,7 +281,7 @@ def cmd_graph(args):
             pd, pim, cfg=cfg, revision=args.revision, guidance=guidance, process_dirs=_pairs(args.process_dir)
         )
     elif args.action == "resume":
-        out = G.resume(pd, pim, args.run)
+        out = G.resume(pd, pim, args.run, args.workspace)
     elif args.action == "rebuild":
         from . import graph_execute as X
 
@@ -336,6 +355,10 @@ def _planning(args, pd, pim) -> dict:
         reads.add("worker-reply")
     # Recorder rechecks the generation under launch exclusion, including sealed retries.
     deferred = args.action in reads or args.action == "publish"
+    if args.action == "execute":
+        from .worktree import verify
+
+        verify(run, args.workspace or pd.project_root)
     generation = capture_generation(run, read_only=deferred)
     caps = G.require_capabilities(pim)
     reserved = {"execute", "dispatch", "controller-step", "close", "worker-reply", "publish"}
@@ -454,6 +477,7 @@ def _execution(args, pd, run, pl, *, replay=False) -> dict:
             return {"result": "ok", **X._published_worker_reply(pl, args.attempt, reply)}
         return {"result": "ok", **X.submit_worker_reply(pl, args.attempt, reply)}
     workspace = Path(args.workspace) if args.workspace else pd.project_root
+    pl.require_linked_worktree = args.require_linked_worktree
     pl.sync_workspace = args.workspace or workspace
     sessions = X.Sessions(run, agent=args.acpx_agent, cwd=workspace, model=args.model)
     if a == "sessions":

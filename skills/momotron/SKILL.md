@@ -136,3 +136,23 @@ Use `graph watch PLAN --project PROJECT --run ID --workspace DIR` in a separate 
 `render <plan>` writes `plan.html`. `serve <plan>` runs the loopback review server so each comment save persists to that page. `feedback import <plan>` snapshots comments and their rendered revision under `reviews/`.
 
 Use `graph --help` for the command reference.
+
+
+## Pin a linked checkout
+
+Set `PROJECT` to the directory holding the project configuration, `WS` to a linked checkout on a local branch and `PLAN` to the plan name. Use the run ID from the launch receipt for `RUN`. The local check needs only Git and the directory. The following commands illustrate alternative ways to start or reopen a run.
+
+```sh
+$MOMO graph worktree-check --workspace "$WS"
+$MOMO run "$PLAN" --project "$PROJECT" --workspace "$WS/docs" --require-linked-worktree
+$MOMO graph execute "$PLAN" --project "$PROJECT" --workspace "$WS/docs" --require-linked-worktree --wait
+$MOMO resume "$PLAN" --project "$PROJECT"
+$MOMO graph resume "$PLAN" --project "$PROJECT" --run "$RUN" --workspace "$WS"
+$MOMO graph execute "$PLAN" --project "$PROJECT" --run "$RUN" --workspace "$WS"
+```
+
+The nested directory must exist. The controller and workers use the canonical checkout root. The project selects the plan and store. Omitting `--workspace` at launch selects the project. Resume defaults to the recorded checkout or the current project when it was the checkout. Both controller modes enforce the first binding on subsequent launches even when the flag is omitted. Commits on the same branch are allowed.
+
+Local `controller.json` keeps the checkout root, project relationship and full branch ref. Git registration checks require distinct private and common directories and a filesystem exposing device, inode and birth time for both. The portable launch receipt contains the version, run ID, store UUID and SHA-256 fingerprints of the directory pair, root and ref. Offline `graph verify` checks the indexed receipt digest. The separate remote delivery field records verified remote evidence.
+
+For `worktree-primary` or `worktree-detached`, select a linked checkout on a local branch. For `worktree-mismatch`, `worktree-moved`, `branch-mismatch` or `worktree-unavailable`, inspect the original project, explicit run ID and its controller evidence. Compare `git -C "$WS" worktree list --porcelain` and the local check with the saved root and ref. Restore the original registration, path and branch before retrying. A recreated checkout can have a different identity at the same path. If the live store is missing, an archive can establish recorded evidence only. Live resume requires the original store. Momorun manages branch names, pushes, pull requests, retention and cleanup.

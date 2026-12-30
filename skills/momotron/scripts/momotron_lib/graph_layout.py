@@ -1464,7 +1464,7 @@ def start(
 
 
 @PB.read_scope()
-def resume(plan: PlanDir, pim: Any, run_id: str | None = None) -> dict:
+def resume(plan: PlanDir, pim: Any, run_id: str | None = None, workspace=None) -> dict:
     """Reopen a run's same store (the latest run by default); verify its identity and that the
     pinned plan revision is still mounted; report readiness. Never creates a store."""
     caps = require_capabilities(pim)
@@ -1489,7 +1489,10 @@ def resume(plan: PlanDir, pim: Any, run_id: str | None = None) -> dict:
                 "plan-mount-missing", f"run {run.run_id}'s store has no mount {PLAN_MOUNT}@{pinned}"
             )
         ready = ready_nodes(pim, store, plan, ns)
+    from .worktree import verify
+
     return {
+        **verify(run, workspace),
         "action": "resume",
         **run.summary(),
         "mounts": mounts,
