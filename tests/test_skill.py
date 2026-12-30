@@ -176,6 +176,7 @@ def test_readme_planning_loop(tmp_path, pim_binding):
     assert first["started"] == values["RUN"] and first["attempt"]
     assert invoke(advance, 10)["attempt"] == first["attempt"]
     current = first
+    revision = None
     seen = set()
     for cycle in range(2):
         for role in ("validation:review", "validation:red-team"):
@@ -211,5 +212,6 @@ def test_readme_planning_loop(tmp_path, pim_binding):
             revision = invoke(revise)["revision"]
             assert revision["parent"] == current["subject"]
             current = invoke(again, 10)
+    assert revision is not None
     assert current["result"] == "completed"
     assert current["state"] == "validated" and current["subject"] == revision["digest"]

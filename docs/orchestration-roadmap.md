@@ -47,7 +47,7 @@ A **Casefile** identifies the original request across revised plans, execution r
 2. **Casefile semantics.** Prove that revisions, access grants, decisions, results, receipts and archives survive races and restarts. The [prototype](https://github.com/dixson3/bpim/blob/c7cb878/README.md) at that revision offers a subset of Core reads and its own workflow routes. Its [adapted task fixture](https://github.com/dixson3/bpim/blob/c7cb878/docs/issue-3-definitions.md#momotron-adaptation) omits the original result schema and output projection. Acceptance requires the original behavior.
 3. **Gas City server compatibility.** Test the actual client and provider versions. The [Beads HTTP and BDP surfaces](https://github.com/gastownhall/beads/blob/d021f43ba/engdocs/design/bdp.md) differ. Discover the supported interface when this work starts. Fail early when an operation is missing and never silently create a second issue store.
 
-## Proposed delivery order
+## Delivery order
 
 | Stage | Work and exit condition |
 | --- | --- |
