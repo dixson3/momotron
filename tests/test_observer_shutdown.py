@@ -1,4 +1,5 @@
 # Copyright (c) 2026 James Dixson (dixson3). MIT License.
+import json
 import os
 import subprocess
 import sys
@@ -161,6 +162,20 @@ def test_identity_changes_after_handle_open(setup, monkeypatch):
     reply = C.stop(run)
     assert reused and reply["shutdown"]["unknown"] == [entry["launch"]]
     assert not reply["shutdown"]["complete"]
+
+
+@pytest.mark.parametrize("binding", ["store_uuid", "run_path", "launch"])
+def test_misplaced_receipt_cannot_authorize_signal(setup, monkeypatch, binding):
+    run = setup(backend="edn").run
+    receipt = H.intent(run.path, 1, "adapter", "my-turn")
+    receipt.update(pid=123456, tick=123, phase="spawned")
+    path = run.path / "owned" / (receipt["launch"] + ".json")
+    receipt[binding] = "0" * 32
+    path.write_text(json.dumps(receipt))
+    monkeypatch.setattr(H.W, "process_state", lambda pid, tick: "live" if pid == 123456 else "dead")
+    monkeypatch.setattr(H.os, "pidfd_open", lambda *a: pytest.fail("foreign receipt"), raising=False)
+    report = C.stop(run)["shutdown"]
+    assert report["unknown"] == [path.stem] and not report["complete"]
 
 
 def test_denied_signal(setup, monkeypatch):

@@ -148,6 +148,9 @@ def _args(p):
         action="store_true",
         help="publish: fail when a declared artifact changed in the workspace since it was accepted",
     )
+    p.add_argument("--remote", help="publish: Git remote to verify directly")
+    p.add_argument("--ref", help="publish: full remote branch ref (refs/heads/BRANCH)")
+    p.add_argument("--expected-commit", help="publish: full commit ID required at HEAD and the remote ref")
     p.add_argument("--dest", help="restore or sanitize: destination directory")
     p.add_argument("--values-file", help="sanitize: a UTF-8 file containing one literal per line")
     p.add_argument("--against", help="verify: source archive to compare with a sanitized copy")
@@ -179,6 +182,8 @@ def cmd_graph(args):
         raise MomoError("usage", "--wait-timeout requires execute --wait")
     from . import graph_layout as G
 
+    if args.action != "publish" and any(v is not None for v in (args.remote, args.ref, args.expected_commit)):
+        raise MomoError("usage", "--remote, --ref and --expected-commit require graph publish")
     if args.member is not None and args.action != "research-read":
         raise MomoError("usage", "--member requires research-read")
     if args.action != "research" and (
@@ -297,9 +302,12 @@ def _read_json(path: str | Path, what: str, *, run: Path | None = None) -> Any:
 
 def _planning(args, pd, pim) -> dict:
     """The foreground planning loop on a run's store (the latest run unless --run)."""
+    from . import graph_execute as X
     from . import graph_layout as G
     from . import graph_planning as P
+    from . import graph_record as R
     from . import graph_secrets as secrets
+    from .observer_control import capture_generation, check_generation
 
     selected = args.run
     if args.action == "observe" and args.expect_run is not None:
@@ -314,12 +322,6 @@ def _planning(args, pd, pim) -> dict:
                 "actual_run_id": selected,
             }
     run = pd.run(selected)
-    from .observer_control import capture_generation, check_generation
-
-    generation = capture_generation(run)
-    caps = G.require_capabilities(pim)
-    from . import graph_execute as X
-
     reads = {
         "observe",
         "plan-status",
@@ -329,6 +331,13 @@ def _planning(args, pd, pim) -> dict:
         "policy-why",
         "okf-context",
     }
+    replay = args.action == "worker-reply" and (run.path / R.RESULT_FILE).is_file()
+    if replay:
+        reads.add("worker-reply")
+    # Recorder rechecks the generation under launch exclusion, including sealed retries.
+    deferred = args.action in reads or args.action == "publish"
+    generation = capture_generation(run, read_only=deferred)
+    caps = G.require_capabilities(pim)
     reserved = {"execute", "dispatch", "controller-step", "close", "worker-reply", "publish"}
     guard = (
         contextlib.nullcontext()
@@ -337,8 +346,10 @@ def _planning(args, pd, pim) -> dict:
     )
     audit = contextlib.nullcontext() if args.action in reads else X.denials.capture(run, args.action)
     with audit, G.open_run_store(pim, run) as store, guard:
-        if args.action not in reads:
+        if not deferred:
             check_generation(run, generation)
+        if args.action == "observe" and store.store_identity()["store_id"] != run.meta["store"]["store_uuid"]:
+            raise MomoError("store-identity-mismatch", "live store identity differs from the recorded run")
         pl = P.Planner(run, pim, store)
         pl.control_generation = generation
         if args.workspace:
@@ -396,14 +407,14 @@ def _planning(args, pd, pim) -> dict:
             else:
                 out = pol.seal(args.resolution)
         elif a in EXECUTION:
-            out = _execution(args, pd, run, pl)
+            out = _execution(args, pd, run, pl, replay=replay)
         else:
             out = pl.provenance()
     out.setdefault("result", "ok")
     return {**out, "plan": pd.name, "run_id": run.run_id, "manifest_sha256": caps["manifest_sha256"]}
 
 
-def _execution(args, pd, run, pl) -> dict:
+def _execution(args, pd, run, pl, *, replay=False) -> dict:
     """Execution verbs: the controller loop, the observer, worker replies, revision mounts."""
     from . import graph_execute as X
     from . import graph_policy as Y
@@ -422,6 +433,9 @@ def _execution(args, pd, run, pl) -> dict:
             reason=args.reason,
             refuse_drift=args.refuse_drift,
             allow_secrets=args.allow_secrets,
+            remote=args.remote,
+            ref=args.ref,
+            expected_commit=args.expected_commit,
         )
     if a == "okf-context":
         if not args.workspace or not args.attempt:
@@ -435,6 +449,9 @@ def _execution(args, pd, run, pl) -> dict:
             reply = X.Q.read_reply(path)
         else:
             reply = _read_json(path, "result", run=run.path if not args.result else None)
+        if replay:
+            X._safe_attempt(run, args.attempt)
+            return {"result": "ok", **X._published_worker_reply(pl, args.attempt, reply)}
         return {"result": "ok", **X.submit_worker_reply(pl, args.attempt, reply)}
     workspace = Path(args.workspace) if args.workspace else pd.project_root
     pl.sync_workspace = args.workspace or workspace

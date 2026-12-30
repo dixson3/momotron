@@ -119,12 +119,19 @@ def test_run_start_pins_the_bundled_tools(started):
     m = json.loads((run.inputs_dir / "manifest.json").read_text())
     tools = m["bundled_tools"]["tools"]
     assert "okf-sync" not in m["processes"]
+    observer = m["processes"]["plan-observer"]
+    assert observer["mount"] == observer["namespace"] == "plan-observer"
+    assert observer["files"]["process.edn"] == T.sha256_file(run.inputs_dir / observer["dir"] / "process.edn")
+    assert all(tools[f"observer-{step}"]["mode"] == "read-only" for step in ("observe", "classify", "decide"))
     assert set(tools) == {
         "adr-index-check",
         "index-entry",
         "findings-check",
         "text-metrics",
         "md-link-check",
+        "observer-observe",
+        "observer-classify",
+        "observer-decide",
         "okf-sync-scope",
         "okf-sync-stage",
         "okf-sync-finish",
@@ -136,6 +143,19 @@ def test_run_start_pins_the_bundled_tools(started):
         assert t["script_sha256"] == T.sha256_file(T.REGISTRY_DIR / t["script"])
         assert t["spec_sha256"] == T.spec_digest(T.load_registry()[tid])
     assert m["bundled_tools"]["registry_sha256"] == T.sha256_file(T.REGISTRY_DIR / "registry.json")
+
+
+def test_observer_process_and_tools_are_reserved_for_disposable_probes(started):
+    _, make = started
+    dispatcher = make()
+    before = dispatcher.store.store_identity()["head"]
+    with pytest.raises(MomoError) as error:
+        dispatcher.start_process("plan-observer")
+    assert error.value.code == "process-forbidden"
+    with pytest.raises(MomoError) as error:
+        dispatcher._tool_call("observer-classify", {"input": "result.json"}, None, "user-check")
+    assert error.value.code == "tool-forbidden"
+    assert dispatcher.store.store_identity()["head"] == before
 
 
 # ------------------------------------------------------------- deterministic read-only

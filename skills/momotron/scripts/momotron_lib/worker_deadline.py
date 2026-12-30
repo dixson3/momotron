@@ -387,7 +387,7 @@ class Deadline(PromptClock):
         from .observer_control import capture_generation
 
         # Receipt-only diagnostics can be detached from a run. They cannot launch.
-        self.control_generation = capture_generation(run, read_only=True) if hasattr(run, 'meta') else None
+        self.control_generation = capture_generation(run, read_only=True) if hasattr(run, "meta") else None
         self.path = directory / "worker-deadline.json"
         self.done = directory / "worker-writer.done"
         self.result = directory / "result.json"
@@ -548,9 +548,7 @@ class Deadline(PromptClock):
             != hashlib.sha256(
                 os.fsencode(
                     Path(
-                        _read_mapping(self.path.with_name("packet.json"), 16 * 1024 * 1024)[
-                            "workspace"
-                        ]
+                        _read_mapping(self.path.with_name("packet.json"), 16 * 1024 * 1024)["workspace"]
                     ).resolve()
                 )
             ).hexdigest()
@@ -689,7 +687,9 @@ class Deadline(PromptClock):
 
                 data = self.data
                 check_generation(self.run, self.control_generation)
-                check_generation(self.run, data.get('control_generation', 1 if self.run.meta.get('control_version') else 0))
+                check_generation(
+                    self.run, data.get("control_generation", 1 if self.run.meta.get("control_version") else 0)
+                )
                 writer = self.challenge if self.native or self.agent else uuid.uuid4().hex
                 data.update(writer_id=writer)
                 supervised = self.native or self.agent
@@ -701,8 +701,11 @@ class Deadline(PromptClock):
                     packet = self.path.with_name("packet.json")
                     issued = X._bound_packet(self.run, self.attempt, doc=doc)
                     if issued is None:
-                        blocked('missing issued packet')
-                    check_generation(self.run, issued.get('control_generation', 1 if self.run.meta.get('control_version') else 0))
+                        blocked("missing issued packet")
+                    check_generation(
+                        self.run,
+                        issued.get("control_generation", 1 if self.run.meta.get("control_version") else 0),
+                    )
                     if any(
                         os.path.lexists(packet.with_name(name))
                         for name in ("pending.json", "ack.json", "native-submission.json")
@@ -762,22 +765,27 @@ class Deadline(PromptClock):
                 try:
                     from .observer_shutdown import launch
 
-                    proc = launch(self.run, 'waiter', lambda: subprocess.Popen(
-                        child_argv("worker_deadline", "wait_native", str(self.path.absolute()), *argv)
-                        if supervised
-                        else [sys.executable, "-c", gate, *argv],
-                        cwd=cwd,
-                        env={
-                            **env,
-                            **({"MOMOTRON_WORKER_RPC": "1"} if supervised else {}),
-                            "MOMOTRON_WRITER_ID": writer,
-                            "MOMOTRON_WRITER_DONE": str(self.done.absolute()),
-                        },
-                        stdin=subprocess.PIPE,
-                        stdout=output.fileno(),
-                        stderr=subprocess.DEVNULL,
-                        start_new_session=True,
-                    ), turn=self.attempt)
+                    proc = launch(
+                        self.run,
+                        "waiter",
+                        lambda: subprocess.Popen(
+                            child_argv("worker_deadline", "wait_native", str(self.path.absolute()), *argv)
+                            if supervised
+                            else [sys.executable, "-c", gate, *argv],
+                            cwd=cwd,
+                            env={
+                                **env,
+                                **({"MOMOTRON_WORKER_RPC": "1"} if supervised else {}),
+                                "MOMOTRON_WRITER_ID": writer,
+                                "MOMOTRON_WRITER_DONE": str(self.done.absolute()),
+                            },
+                            stdin=subprocess.PIPE,
+                            stdout=output.fileno(),
+                            stderr=subprocess.DEVNULL,
+                            start_new_session=True,
+                        ),
+                        turn=self.attempt,
+                    )
                 except (OSError, ValueError, subprocess.SubprocessError):
                     blocked("worker launch failed")
                 if proc.stdin is None:
@@ -956,14 +964,21 @@ def wait_native(filename, *argv):
         root = path.parents[2]
         with _exclusive_lock(root):
             meta = _read_mapping(root / "run.json")
-            if meta.get('control_version'):
+            if meta.get("control_version"):
                 control = _read_mapping(root / "control.json")
-                if (control.get('stop') or control.get('run_id') != data['run']
-                        or control.get('generation') != data.get('control_generation')):
+                if (
+                    control.get("stop")
+                    or control.get("run_id") != data["run"]
+                    or control.get("generation") != data.get("control_generation")
+                ):
                     return
             from .observer_shutdown import intent, spawned
 
-            receipt = intent(root, data['control_generation'], 'adapter', data['attempt']) if meta.get('control_version') else None
+            receipt = (
+                intent(root, data["control_generation"], "adapter", data["attempt"])
+                if meta.get("control_version")
+                else None
+            )
             proc = subprocess.Popen(
                 argv,
                 stdin=subprocess.DEVNULL,

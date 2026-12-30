@@ -103,6 +103,13 @@ for line in sys.stdin:
             with Path("transport-receipts").open("a") as log:
                 print("worker", file=log)
         owner = packet["owner"]
+        if "--observe-barrier" in sys.argv and owner == "t1":
+            import time
+
+            Path("observing").touch()
+            until = time.monotonic() + 30
+            while Path("hold-prompt").exists() and time.monotonic() < until:
+                time.sleep(0.05)
         if owner == "t2" and Path("mismatch").exists():
             challenge = "wrong"
         path = Path(packet["result_path"])

@@ -9,33 +9,42 @@ from momotron_lib import observer_delivery as D
 from momotron_lib import observer_watch as watch
 
 
-@pytest.mark.parametrize('backend', ['edn', 'ladybug'])
-@pytest.mark.parametrize('point', ['after-result', 'before-submit', 'after-submit'])
+@pytest.mark.parametrize("backend", ["edn", "ladybug"])
+@pytest.mark.parametrize("point", ["after-result", "before-submit", "after-submit"])
 def test_native_reconciliation(setup, workspace, tmp_path, fake_acpx, backend, point):
-    from test_native_recovery import execute, check_recovered
+    from test_native_recovery import check_recovered, execute
 
     pl = setup(backend=backend)
     run = pl.run
     args = SimpleNamespace(workspace=str(workspace), tick_seconds=30, probe_seconds=5)
     control = watch._claim(run, args)
-    code, out = execute(tmp_path, pl, fake_acpx, workspace, '--timeout', '20',
-                        **{X.CRASH_ENV: f'{point}:do:t1'})
+    code, out = execute(
+        tmp_path, pl, fake_acpx, workspace, "--timeout", "20", **{X.CRASH_ENV: f"{point}:do:t1"}
+    )
     assert code, out
-    directory = next((run.path / 'attempts').glob('*/worker-completion.json')).parent
-    assert not (directory / 'ack.json').exists()
+    directory = next((run.path / "attempts").glob("*/worker-completion.json")).parent
+    assert not (directory / "ack.json").exists()
     doc = X._controller_doc(run)
     events = D.discover(run, doc, [directory.name, directory.name], planner=pl)
     key = f"{control['generation']}:{directory.name}:worker"
     assert key in events
-    view = X.observe(pl)
-    view.update(run_id=run.run_id, handoff_events=events)
-    watch._publish(run, control, (watch.time.time(), view), args, watch._clock())
-    assert key in D._read(run)['events']
+    started = watch._clock()
+    sample = watch._tick(run, control, args, {}, started)
+    assert sample and "recipe" in sample.status, sample
+    if point == "after-result":
+        assert not (directory / "verification.json").exists()
+        assert sample.status["activity"]["worker"] == "released"
+        assert sample.status["recipe"]["route"] == "foreground"
+    assert watch._publish(run, control, sample, args, started)
+    assert key in D._read(run)["events"]
+    if point == "after-result":
+        assert sample.status["continuations"] == [{"key": key, "route": "foreground"}]
+        assert not (directory / "pending.json").exists()
     check_recovered(tmp_path, pl, fake_acpx, workspace, directory)
-    assert D._read(run)['events'][key]['state'] == 'acknowledged'
+    assert D._read(run)["events"][key]["state"] == "acknowledged"
 
 
-@pytest.mark.parametrize('backend', ['edn', 'ladybug'])
+@pytest.mark.parametrize("backend", ["edn", "ladybug"])
 def test_original_verification_budget(setup, workspace, backend):
     import os
     import time
@@ -44,32 +53,90 @@ def test_original_verification_budget(setup, workspace, backend):
     run = pl.run
     args = SimpleNamespace(workspace=str(workspace), tick_seconds=30, probe_seconds=5)
     watch._claim(run, args)
-    attempt = 'd' * 64
-    directory = run.path / 'attempts' / attempt
+    attempt = "d" * 64
+    directory = run.path / "attempts" / attempt
     directory.mkdir()
     start = time.monotonic()
     pin = dict(control_generation=1, start=start, deadline=start + 120, pgid=os.getpgrp())
     with X._controller_lock(run):
         doc = X._controller_doc(run)
-        doc['worker_starts'] = {attempt: pin}
+        doc["worker_starts"] = {attempt: pin}
         X._write_controller_doc(run, doc)
-    test = dict(attempt=attempt, boot=D.W.boot(), pid=os.getpid(), tick=D.W.process_identity(os.getpid()),
-                start=start, deadline=pin['deadline'], checkpoint=1, test='quiet', outcome='running')
-    record = directory / 'verification.json'
+    test = dict(
+        attempt=attempt,
+        boot=D.W.boot(),
+        pid=os.getpid(),
+        tick=D.W.process_identity(os.getpid()),
+        start=start,
+        deadline=pin["deadline"],
+        checkpoint=1,
+        test="quiet",
+        outcome="running",
+    )
+    record = directory / "verification.json"
     record.write_text(json.dumps(test))
-    ctl = X.Controller(pl, workspace, lambda packet: pytest.fail('duplicate prompt'))
+    ctl = X.Controller(pl, workspace, lambda packet: pytest.fail("duplicate prompt"))
     for _ in range(2):
         view = ctl.controller_step()
-        assert view['result'] == 'in-progress'
-        assert view['verification']['deadline'] == pin['deadline']
-        assert not (directory / 'pending.json').exists()
-    for outcome in ('failed', 'stopped'):
-        record.write_text(json.dumps({**test, 'outcome': outcome}))
+        assert view["result"] == "in-progress"
+        assert view["verification"]["deadline"] == pin["deadline"]
+        assert not (directory / "pending.json").exists()
+    for outcome in ("failed", "stopped"):
+        record.write_text(json.dumps({**test, "outcome": outcome}))
         first = ctl.controller_step()
-        assert first['result'] == 'blocked-human'
-        assert first['verification']['outcome'] == outcome
-        assert ctl.controller_step()['verification']['operation'] == first['verification']['operation']
-    assert not (directory / 'ack.json').exists()
+        assert first["result"] == "blocked-human"
+        assert first["verification"]["outcome"] == outcome
+        assert ctl.controller_step()["verification"]["operation"] == first["verification"]["operation"]
+    assert not (directory / "ack.json").exists()
+
+
+@pytest.mark.parametrize("backend", ["edn", "ladybug"])
+def test_stale_result_collision(setup, workspace, tmp_path, fake_acpx, backend):
+    from test_native_recovery import _x, execute, resume
+
+    pl = setup(backend=backend)
+    run = pl.run
+    code, out = execute(
+        tmp_path, pl, fake_acpx, workspace, "--timeout", "30", **{X.CRASH_ENV: "after-result:do:t2"}
+    )
+    assert code, out
+    folders = {}
+    for path in (run.path / "attempts").glob("*/packet.json"):
+        packet = json.loads(path.read_bytes())
+        if "owner" in packet:
+            folders[packet["owner"]] = path.parent
+    earlier, current = folders["t1"], folders["t2"]
+    assert (earlier / "ack.json").exists()
+    with pytest.raises(FileExistsError):
+        (earlier / "result.json").open("x")
+    (current / "worker-completion.json").unlink()
+    (current / "result.json").unlink()
+    target = workspace / "t2.txt"
+    target.write_text("unfinished edits")
+
+    def snapshot():
+        return {
+            path: path.read_bytes()
+            for folder in (earlier, current)
+            for path in folder.iterdir()
+            if path.is_file()
+        }
+
+    before = snapshot()
+    prompts = fake_acpx["log"].read_bytes()
+    for hints in ([earlier.name, earlier.name], [current.name, earlier.name]):
+        D.discover(run, X._controller_doc(run), hints, planner=pl)
+        resume(tmp_path, pl, fake_acpx)
+        code, out = execute(tmp_path, pl, fake_acpx, workspace, "--timeout", "30")
+        assert code == 11, out
+        hold = out["recovery"]
+        assert hold["decision"] == "hold" and hold["reason"] == "missing-completion"
+        assert hold["owner"] == "t2" and hold["attempt"] == current.name
+        assert hold["evidence"]["missing"] and hold["next_action"].startswith("Preserve edits")
+        code, view = _x(tmp_path, pl, fake_acpx, "observe", "--compact")
+        assert code == 0 and view["recovery"] == hold, view
+        assert snapshot() == before and target.read_text() == "unfinished edits"
+        assert fake_acpx["log"].read_bytes() == prompts
 
 
 def fixture(setup, workspace):
@@ -134,6 +201,34 @@ def test_duplicate_and_reordered_delivery(setup, workspace, monkeypatch):
     assert len(X._controller_doc(run)["observer_wakes"]) == 1
     assert next(iter(D._read(run)["events"].values()))["state"] == "acknowledged"
     assert publish() == []
+
+
+@pytest.mark.parametrize("stale", ["expired", "boot", "missing"])
+def test_stale_observer_lease_after_reobservation(setup, workspace, monkeypatch, stale):
+    ctl, control, doc, status, folder = fixture(setup, workspace)
+    run = ctl.run
+    with X._controller_lock(run):
+        assert D.publish(run, control, status, D.discover(run, doc))
+    journal = D._read(run)
+
+    def reobserve(pl):
+        if stale == "expired":
+            monkeypatch.setattr(watch, "_clock", lambda: control["lease"]["expires"])
+        else:
+            lease = dict(control["lease"], boot="previous-boot") if stale == "boot" else None
+            with X._controller_lock(run):
+                watch._write(run, "control.json", dict(control, lease=lease))
+        return status.copy()
+
+    monkeypatch.setattr(X, "observe", reobserve)
+    assert D.boundary(ctl) == []
+    assert not X._controller_doc(run).get("observer_wakes")
+    assert D._read(run) == journal
+    # Even a separately settled event cannot be acknowledged by the stale observer.
+    (folder / "pending.json").write_text(json.dumps(dict(attempt=folder.name, kind="complete")))
+    monkeypatch.setattr(D, "_accepted", lambda pl, pending: True)
+    assert D.boundary(ctl) == []
+    assert D._read(run) == journal
 
 
 def test_stop_between_observation_and_claim(setup, workspace, monkeypatch):

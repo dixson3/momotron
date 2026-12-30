@@ -1463,7 +1463,7 @@ def test_cleanup_expiry_does_not_disclose_adapter_arguments(tmp_path, monkeypatc
     from contextlib import nullcontext
     from types import SimpleNamespace
 
-    run = SimpleNamespace(run_id="run")
+    run = SimpleNamespace(run_id="run", meta={})
     doc = {}
     deadline = WD.Deadline(run, "a", tmp_path, nullcontext, lambda _: doc, lambda *_: None)
     secret = "PRIVATE-CREDENTIAL-SENTINEL"
@@ -1696,8 +1696,10 @@ def test_a_locked_edn_store_is_reported_busy_and_records_no_refusal(setup, works
     pl = setup(backend="edn")
     ctl = X.Controller(pl, workspace, Worker())
     assert ctl.run_loop()["result"] == "completed"
-    acks = sorted((pl.run.path / "attempts").glob("*/ack.json"))
-    lost, conflicting = acks[0], acks[1]
+    # Validation also writes acknowledgements, but has no execution pending record.
+    submissions = X._controller_doc(pl.run)["accepted_submissions"]
+    acks = [pl.run.path / "attempts" / key / "ack.json" for key in sorted(submissions)]
+    lost, conflicting = acks[:2]
     lost.unlink()  # a result pim accepted whose acknowledgement was lost
 
     monkeypatch.setenv("MOMOTRON_STORE_BUSY_BUDGET_MS", "1000")

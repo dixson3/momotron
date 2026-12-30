@@ -191,6 +191,9 @@ class Sessions:
 
     def ensure(self, role: str) -> dict:
         """Reuse the role's session when acpx still has it, else create it; record the receipt."""
+        from .observer_control import capture_generation, check_generation
+
+        generation = capture_generation(self.run)
         if shutil.which(self.exe) is None:
             raise MomoError("adapter-unavailable", f"{self.exe} is not installed")
         name = self.name(role)
@@ -222,7 +225,11 @@ class Sessions:
             "reused": not created,
             "host": platform.node(),
         }
-        L.atomic_write(self.dir / f"{role}.json", (json.dumps(rec, indent=1, sort_keys=True) + "\n").encode())
+        with _controller_lock(self.run):
+            check_generation(self.run, generation)
+            L.atomic_write(
+                self.dir / f"{role}.json", (json.dumps(rec, indent=1, sort_keys=True) + "\n").encode()
+            )
         return rec
 
     def _prompt_argv(self, role: str, prompt_file: Path, timeout: int) -> list[str]:
@@ -1185,10 +1192,10 @@ def _check_launch(pl, attempt, packet):
     _current_worker(pl, attempt, packet)
 
 
-def verify_submission(pl, pending):
+def verify_submission(pl, pending, *, stopped=False):
     attempt = _require_attempt(pending["attempt"])
     adir = pl.run.path / "attempts" / attempt
-    doc = _controller_doc(pl.run)
+    doc = _controller_doc(pl.run, allow_stopped=stopped)
     pin = doc.get("worker_starts", {}).get(attempt, {})
     claim = doc.get("dispatch_claim") or {}
     if (
@@ -1211,8 +1218,8 @@ def verify_submission(pl, pending):
         and not (adir / "native-submission.json").exists()
     ):
         return
-    # Check the original packet and release on pending-only recovery paths too.
-    timing = Deadline(pl.run, attempt, adir, contextlib.nullcontext, _controller_doc, _write_controller_doc)
+    # Use the same read-only controller snapshot for the timing and submission checks.
+    timing = Deadline(pl.run, attempt, adir, contextlib.nullcontext, lambda _: doc, _write_controller_doc)
     if not timing.data:
         raise MomoError("controller-busy", "missing dispatch timing", attempt=attempt)
     if (
@@ -2020,7 +2027,7 @@ class Controller:
             from .observer_delivery import verification_gate
 
             if parked := verification_gate(self.pl, _controller_doc(self.run)):
-                self.release(parked['result'])
+                self.release(parked["result"])
                 return parked
             if self.sessions:
                 for role in ROLES:
@@ -2089,7 +2096,7 @@ class Controller:
         from .observer_delivery import verification_gate
 
         if parked := verification_gate(self.pl, _controller_doc(self.run)):
-            self.finish_step(parked['result'])
+            self.finish_step(parked["result"])
             return parked
         settled = self.settle()
         from .observer_delivery import boundary
@@ -2603,6 +2610,11 @@ def _controller_doc(run: G.Run, *, allow_stopped=False) -> dict:
 
 def _write_controller_doc(run: G.Run, doc: dict) -> None:
     """Replace the controller document while holding the run's controller lock."""
+    if getattr(run, "meta", {}).get("control_version") and not (run.path / CONTROLLER_FILE).exists():
+        from .observer_control import _save, control
+
+        # Pin any verified pre-launch EDN directory rename before the first launch.
+        _save(run, control(run))
     L.atomic_write(run.path / CONTROLLER_FILE, (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode())
 
 
@@ -3143,7 +3155,7 @@ def launch_controller(
         return launch(pl, sessions, workspace, timeout, wait, wait_timeout)
     controller_timeout = 1800 if controller_timeout is None else controller_timeout
     with _prepared_launch(pl, sessions, controller) as records:
-        if 'result' in records:
+        if "result" in records:
             return records
         select_controller(run, _controller_doc(run), controller)
         doc = _controller_doc(run)
@@ -3180,9 +3192,12 @@ def launch_controller(
     receipt.update(exit=rc, ended_at=_now())
     if rc and _controller_expired(pdir / "acpx.log"):
         receipt["controller_expiry"] = "controller-timeout"
-    T._write_json(pdir / "receipt.json", receipt)
     with _controller_lock(run):
+        from .observer_control import check_generation
+
+        check_generation(run, receipt.get("control_generation", 0))
         doc = _controller_doc(run)
+        T._write_json(pdir / "receipt.json", receipt)
         if (doc.get("prompt") or {}).get("prompt_id") == receipt["prompt_id"]:
             doc["prompt"] = receipt
             _write_controller_doc(run, doc)

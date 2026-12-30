@@ -4,11 +4,12 @@
 import hashlib
 import json
 import os
+import runpy
 import sys
 import time
 from pathlib import Path
 
-from . import ledger
+from . import ledger, skill_root
 from . import worker_deadline as W
 
 
@@ -22,7 +23,38 @@ def _record(path):
     return record
 
 
-def verify(directory, tests):
+def _register(directory, pin, record):
+    """A dedicated CLI verifier opts in to cancellation by its own run."""
+    from . import graph_execute as X
+    from . import observer_shutdown as owned
+
+    root = directory.parents[1]
+    with X._exclusive_lock(root):
+        current = _record(root / "control.json")
+        if (
+            directory.parent.name != "attempts"
+            or pin.get("run") != root.name
+            or current["run_id"] != root.name
+            or current["run_path"] != str(root)
+            or current["store_uuid"] != pin.get("store_uuid")
+            or current.get("stop")
+            or current.get("sealed")
+            or current["generation"] != pin.get("control_generation")
+            or pin != _record(directory / "worker-deadline.json")
+            or pin.get("released")
+            or pin.get("exit") is not None
+            or pin["deadline"] <= time.monotonic()
+            or W.process_state(pin.get("adapter_pid"), pin.get("adapter_tick")) != "live"
+            or os.path.lexists(directory / "verification.json")
+        ):
+            raise ValueError("verification needs a live, unused worker attempt")
+        entry = owned.intent(root, current["generation"], "verification", directory.name)
+        owned.spawned(root, entry, os.getpid())
+        record["launch"] = entry["launch"]
+        ledger.atomic_write(directory / "verification.json", json.dumps(record).encode(), durable=True)
+
+
+def verify(directory, tests, *, standalone=False):
     """Run with python -m momotron_lib.observer_classify ATTEMPT_DIR TEST..."""
     import pytest
 
@@ -54,7 +86,10 @@ def verify(directory, tests):
                 record.update(checkpoint=record["checkpoint"] + 1, last_outcome=report.outcome)
                 save()
 
-    save()
+    if standalone:
+        _register(directory, pin, record)
+    else:
+        save()
     try:
         code = pytest.main(tests, plugins=[Checkpoints()])
         record["outcome"] = "passed" if code == 0 else "failed"
@@ -111,7 +146,14 @@ def evidence(run, doc, status):
     if (directory / "ack.json").exists():
         return facts
     try:
-        test = json.loads(W.read_record(directory / "verification.json", 4096))
+        try:
+            raw = W.read_record(directory / "verification.json", 4096)
+        except FileNotFoundError:
+            # Only activity() can establish a released worker from its completion proof.
+            if status["activity"].get("worker") in ("live", "released"):
+                return facts
+            raise
+        test = json.loads(raw)
         pin = doc["worker_starts"][attempt]
         if (
             test["attempt"] != attempt
@@ -124,59 +166,36 @@ def evidence(run, doc, status):
         ):
             raise ValueError("invalid verification")
         test["identity"] = W.process_state(test["pid"], test["tick"])
-        if test["identity"] == "live" and os.getpgid(test["pid"]) != pin["pgid"]:
+        if "launch" in test:
+            from .observer_shutdown import inventory
+
+            receipt = inventory(run, pin["control_generation"])[test["launch"]]
+            if (
+                receipt.get("run") != run.run_id
+                or receipt.get("role") != "verification"
+                or receipt.get("turn") != attempt
+                or receipt.get("generation") != pin["control_generation"]
+                or receipt.get("pid") != test["pid"]
+                or receipt.get("tick") != test["tick"]
+                or receipt.get("boot") != test["boot"]
+                or receipt.get("phase") != "spawned"
+            ):
+                raise ValueError("verification receipt mismatch")
+        elif test["identity"] == "live" and os.getpgid(test["pid"]) != pin["pgid"]:
             raise ValueError("unowned test")
         if test["identity"] == "dead" and test["outcome"] == "running":
             test["outcome"] = "stopped"
         facts["verification"] = test
-    except FileNotFoundError:
-        if status["activity"].get("worker") != "live":
-            facts["identity"] = "unknown"
     except (OSError, ValueError, KeyError, TypeError):
         facts["identity"] = "unknown"
     return facts
 
 
+# Direct callers and the pinned classify step use the same standalone implementation.
 def classify(previous, facts, now, silence=300, checks=3) -> dict:
-    state = dict(previous)
-    state.pop("reason", None)
-    state.pop("deadline", None)
-    test = facts.get("verification")
-    if test:
-        prior = previous.get("verification", {})
-        if prior.get("attempt") != test["attempt"]:
-            state["checkpoint"] = 0
-        elif prior.get("deadline") != test["deadline"] or test["checkpoint"] < prior["checkpoint"]:
-            return dict(state, decision="unknown", intervention="foreground inspection required")
-        state["verification"] = dict(test)
-    if facts.get("identity") == "unknown" or (
-        test and (test["identity"] == "unknown" or now >= test["deadline"])
-    ):
-        return dict(state, decision="unknown", intervention="foreground inspection required")
-    signals = {key: facts[key] for key in ("frontier", "outcome", "artifacts") if facts.get(key)}
-    if test and test["identity"] == "live" and test["checkpoint"] > state.get("checkpoint", 0):
-        state["checkpoint"] = test["checkpoint"]
-        signals["checkpoint"] = test["checkpoint"]
-    seen = dict(previous.get("seen", {}))
-    for key, value in signals.items():
-        digest = hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
-        if seen.get(key) != digest:
-            seen[key] = digest
-            state.update(last_progress=dict(source=key, time=now, evidence=digest), checks=0)
-            state.pop("intervention", None)
-    state["seen"] = seen
-    state.setdefault("started", now)
-    last = state.get("last_progress", {}).get("time", state["started"])
-    if now - last < silence:
-        return dict(state, decision="working" if seen else "unknown")
-    count = state.get("checks", 0) + 1
-    state.update(checks=count, decision="checking")
-    if test and test["identity"] == "live" and test["outcome"] == "running" and count < checks:
-        state.update(decision="waiting", reason=test["test"], deadline=test["deadline"])
-    elif count >= checks:
-        state.update(decision="suspected_stall", intervention="foreground inspection required")
-    return state
+    rules = runpy.run_path(str(skill_root() / "tools/scripts/plan_observer.py"))
+    return rules["classify"](previous, facts, now, silence, checks)
 
 
 if __name__ == "__main__":
-    sys.exit(verify(Path(sys.argv[1]).resolve(strict=True), sys.argv[2:]))
+    sys.exit(verify(Path(sys.argv[1]).resolve(strict=True), sys.argv[2:], standalone=True))

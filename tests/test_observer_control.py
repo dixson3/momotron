@@ -72,6 +72,8 @@ def test_stalled_answer(setup, workspace, monkeypatch, backend):
         with pytest.raises(C.G.MomoError, match="stop"):
             answer.result(timeout=4)
     assert request in pl.interventions()
+    C.resume(pl.run, {}, 2, workspace)
+    assert request in pl.interventions()
 
 
 @pytest.mark.parametrize("backend", ["edn", "ladybug"])
@@ -235,6 +237,30 @@ def test_stopped_automatic_effect(setup, workspace, monkeypatch):
     folder = pl.run.path / "attempts" / attempts[0]
     assert not (folder / "pending.json").exists()
     assert not (folder / "ack.json").exists()
+
+
+def test_tool_spawn_after_controller_replacement(setup, workspace, monkeypatch):
+    from test_graph_execute import Worker
+
+    pl = setup(backend="edn")
+    ctl = X.Controller(pl, workspace, Worker())
+    original = X.T.Dispatcher._invoke
+    entered = []
+
+    def replace(driver, call, argv):
+        with X._controller_lock(pl.run):
+            doc = X._controller_doc(pl.run)
+            doc["token"] += 1
+            doc["lease"]["token"] = doc["token"]
+            X._write_controller_doc(pl.run, doc)
+        entered.append(call)
+        monkeypatch.setattr(X.T.subprocess, "Popen", lambda *a, **kw: pytest.fail("stale spawn"))
+        return original(driver, call, argv)
+
+    monkeypatch.setattr(X.T.Dispatcher, "_invoke", replace)
+    with pytest.raises(C.G.MomoError) as denied:
+        ctl.run_loop()
+    assert entered and denied.value.code == "controller-fenced"
 
 
 def test_publish_stale_reservation(setup, workspace, monkeypatch):

@@ -102,6 +102,8 @@ After completion, `graph publish <plan> --workspace <checkout>` records the run.
 
 Use the reported `run_dir` from `graph start` or `graph resume` for `graph verify`. New runs use `run/` under the source’s state base. Historical runs under `runs/` retain their references. `init` ignores whole run directories and preserves existing tracked history. Keep new run files local. A verified published record can be copied to a new directory and checked by explicit path. Before removing a delivery worktree, retain and verify the copy in the surviving checkout. A `secret-in-record` refusal requires an operator decision to use `--allow-secrets` or start again with `graph rerun`. Keep a published archive with credential findings private. For a published EDN run, use `graph sanitize <plan> --dest DIR --values-file FILE` to prepare a separate copy for sharing. Verify the copy with `graph verify DIR --against SOURCE`.
 
+Use `graph watch PLAN --run ID --workspace DIR` in a separate job for finite probes. Read `graph observe PLAN --run ID --snapshot` for immediate status. Treat stale samples as history. For an authorized hard stop use `graph stop PLAN --run ID --hard` and inspect live and unknown receipts. Only explicit `graph control-resume PLAN --run ID --workspace DIR --control-generation G` can lift the fence after reconciliation. It does not launch work. For remote verification add `--remote origin --ref refs/heads/main --expected-commit FULL_OID` to publication with `--workspace DIR --refuse-drift`.
+
 ## Render and review
 
 `render <plan>` writes `plan.html`. `serve <plan>` runs the loopback review server so each comment save persists to that page. `feedback import <plan>` snapshots comments and their rendered revision under `reviews/`.

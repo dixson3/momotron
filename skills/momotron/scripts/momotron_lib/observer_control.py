@@ -3,6 +3,9 @@
 
 import json
 import os
+import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -10,23 +13,46 @@ from . import graph_layout as G
 from . import ledger
 from .observer_status import _control
 
+_publisher = ContextVar("publishing_run", default=None)
+
+
+@contextmanager
+def publication(run):
+    """Only the publisher holding launch exclusion may finish or retry a sealed commit."""
+    from . import graph_execute as X
+
+    with X.launch_guard(run):
+        token = _publisher.set(run)
+        try:
+            yield
+        finally:
+            _publisher.reset(token)
+
 
 def control(run):
     try:
         doc = _control(run)
-        if not doc or ("stop" in doc and type(doc["stop"]) is not bool):
-            raise ValueError("invalid stop state")
+        if not doc or any(type(doc.get(key, False)) is not bool for key in ("stop", "sealed")):
+            raise ValueError("invalid control state")
         return doc
     except (OSError, ValueError, TypeError, RecursionError) as exc:
         raise G.MomoError("invalid-control", "cannot verify required run control") from exc
+
+
+def _require_unsealed(doc):
+    if doc.get("sealed"):
+        raise G.MomoError("run-sealed", "run is sealed for publication")
 
 
 def capture_generation(run, *, read_only=False):
     if not run.meta.get("control_version"):
         return 0
     doc = control(run)
-    if doc.get("stop") and not read_only:
-        raise G.MomoError("run-stopped", "run is fenced by hard stop")
+    if not read_only:
+        if doc.get("stop"):
+            raise G.MomoError("run-stopped", "run is fenced by hard stop")
+        if _publisher.get() is not run:
+            _require_unsealed(doc)
     return doc["generation"]
 
 
@@ -36,8 +62,7 @@ def check_generation(run, expected):
 
 
 def require_active(run):
-    if run.meta.get("control_version") and control(run).get("stop"):
-        raise G.MomoError("run-stopped", "run is fenced by hard stop")
+    capture_generation(run)
 
 
 def _save(run, doc):
@@ -53,6 +78,7 @@ def stop(run):
 
     with X._controller_lock(run):
         doc = control(run)
+        _require_unsealed(doc)
         if not doc.get("stop"):
             if doc.get("lease"):
                 doc["workspace"] = doc["lease"]["workspace"]
@@ -90,16 +116,28 @@ def _finished_review(directory):
 
     try:
         if directory.is_symlink() or {p.name for p in directory.iterdir()} - {
-            "packet.json", "result.json", "ack.json", "attempt.json", "prompt.md", "stderr-1.txt", "stdout-1.txt"
+            "packet.json",
+            "result.json",
+            "ack.json",
+            "attempt.json",
+            "prompt.md",
+            "stderr-1.txt",
+            "stdout-1.txt",
         }:
             return False
         packet = _read_mapping(directory / "packet.json")
         record = _read_mapping(directory / "attempt.json")
         ack = _read_mapping(directory / "ack.json")["ack"]
         return (
-            ((packet["kind"] == "agent" and packet["pid"] == "plan-validation"
-              and packet["element"] in ("plan-validation#round/review", "plan-validation#round/red-team"))
-             or (packet["kind"] == "tool" and packet["element"] == "plan-validation#round/check"))
+            (
+                (
+                    packet["kind"] == "agent"
+                    and packet["pid"] == "plan-validation"
+                    and packet["element"]
+                    in ("plan-validation#round/review", "plan-validation#round/red-team")
+                )
+                or (packet["kind"] == "tool" and packet["element"] == "plan-validation#round/check")
+            )
             and packet["element"] == record["element"] == ack["element"]
             and directory.name == packet["attempt"] == record["attempt"] == ack["attempt"]
             and record["kind"] == ack["kind"] == "complete"
@@ -107,6 +145,87 @@ def _finished_review(directory):
         )
     except (OSError, ValueError, KeyError, TypeError):
         return False
+
+
+def _receipts(run, doc):
+    """Bind each completed execution attempt to its on-disk acknowledgement."""
+    from .worker_deadline import _read_mapping
+
+    pending = {}
+    try:
+        for folder in (run.path / "attempts").iterdir():
+            if _finished_review(folder):
+                continue
+            if folder.is_symlink():
+                raise ValueError
+            row = _read_mapping(folder / "pending.json", 16 * 1024 * 1024)
+            ack = _read_mapping(folder / "ack.json")["ack"]
+            if (
+                row["attempt"] != folder.name
+                or row["process_run"] != ack["run"]
+                or any(
+                    row[k] != ack[k] for k in ("attempt", "kind", "result_sha256", "occurrence", "element")
+                )
+            ):
+                raise ValueError
+            pending[folder.name] = row
+        for key in ("worker_starts", "issued_packets", "accepted_submissions"):
+            if not set(doc.get(key) or {}).issubset(pending):
+                raise ValueError
+    except (ValueError, OSError, TypeError, KeyError, RecursionError) as exc:
+        raise G.MomoError("resume-refused", "unresolved attempt inventory") from exc
+    return pending
+
+
+def _prompt_workspace(run, doc):
+    from .worker_deadline import _read_mapping
+
+    prompt = doc["prompt"]
+    identity = prompt["prompt_id"]
+    if not re.fullmatch(r"prompt-[0-9]{3,}", identity) or (doc.get("prompts") or [identity])[-1] != identity:
+        raise ValueError("invalid prompt")
+    # Derive the path from the run. A receipt cannot redirect us to a different packet.
+    path = G.state_path(run.path, Path("controller") / identity / "packet.json", file=True)
+    if prompt["packet"] != str(path):
+        raise ValueError("unexpected prompt packet")
+    packet = _read_mapping(path, 16 * 1024 * 1024)
+    if packet["run_id"] != run.run_id or packet["prompt_id"] != identity:
+        raise ValueError("unrelated prompt packet")
+    return packet["workspace"]
+
+
+def check_workspace(run, doc, workspace: Path) -> None:
+    """Check the canonical directory against each available launch and session binding."""
+    from . import graph_execute as X
+    from .worker_deadline import _read_mapping
+
+    def require(value):
+        if value != str(workspace):
+            raise ValueError("workspace mismatch")
+
+    try:
+        if (
+            not isinstance(workspace, Path)
+            or not workspace.is_dir()
+            or workspace.resolve(strict=True) != workspace
+        ):
+            raise ValueError("invalid workspace")
+        if not isinstance(doc, dict) or doc.get("mode") not in (None, "native", "agent"):
+            raise ValueError("invalid controller")
+        if "workspace" in doc:
+            require(doc["workspace"])
+        if doc.get("mode") == "native" or "native" in doc:
+            require(doc["native"]["workspace"])
+        if doc.get("mode") == "agent" or "prompt" in doc or doc.get("prompts"):
+            require(_prompt_workspace(run, doc))
+        elif "native" not in doc and any((run.path / "controller").glob("*/receipt.json")):
+            raise ValueError("missing launch binding")
+        for role in X.ROLES:
+            path = G.state_path(run.path, Path("sessions") / f"{role}.json", file=True)
+            if path.exists():
+                require(_read_mapping(path)["cwd"])
+    except (G.MomoError, OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+        raise G.MomoError("workspace-mismatch", "cannot verify the launch or session workspace") from exc
 
 
 def _empty(run, workspace):
@@ -121,23 +240,19 @@ def _empty(run, workspace):
     doc = X._controller_doc(run, allow_stopped=True)
     if run.plan.latest_run_id() != run.run_id or os.path.lexists(run.path / archive.RESULT_FILE):
         raise G.MomoError("resume-refused", "superseded or sealed run")
-    pinned = control(run).get("workspace") or (control(run).get("lease") or {}).get("workspace")
-    if pinned and Path(pinned).resolve(strict=True) != workspace:
+    pinned = fence.get("workspace") or (fence.get("lease") or {}).get("workspace")
+    if pinned is not None and pinned != str(workspace):
         raise G.MomoError("resume-refused", "control workspace mismatch")
-    if doc.get("workspace") and Path(doc["workspace"]).resolve(strict=True) != workspace:
-        raise G.MomoError("resume-refused", "workspace mismatch")
+    try:
+        check_workspace(run, doc, workspace)
+    except G.MomoError as exc:
+        raise G.MomoError("resume-refused", exc.message) from exc
     if (
         any(
             doc.get(k)
             for k in (
                 "lease",
-                "native",
-                "prompt",
                 "turn",
-                "dispatch_attempt",
-                "dispatch_claim",
-                "worker_starts",
-                "current",
                 "launch",
                 "recovery",
             )
@@ -145,10 +260,19 @@ def _empty(run, workspace):
         or doc.get("phase") in ("completed", "failed", "closed")
         or X.recovery.held(run, doc)
         or (run.path / "attempts").is_symlink()
-        or any(not _finished_review(path) for path in (run.path / "attempts").iterdir())
+        or (doc.get("native") and doc["native"].get("phase") != "blocked-human")
+        or (doc.get("prompt") and doc["prompt"].get("exit") is None)
+        or (doc.get("current") and doc.get("phase") != "blocked-human")
+        or not fence.get("shutdown", {}).get("complete")
     ):
         raise G.MomoError("resume-refused", "cannot prove empty execution inventory")
-    return doc
+    pending = _receipts(run, doc)
+    # Completed tools can leave the last claim in controller.json. Require
+    # that both references identify accepted submissions before resuming.
+    for attempt in (doc.get("dispatch_attempt"), (doc.get("dispatch_claim") or {}).get("attempt")):
+        if attempt is not None and attempt not in pending:
+            raise G.MomoError("resume-refused", "unresolved dispatch claim")
+    return doc, pending
 
 
 def resume(run, values, generation, workspace):
@@ -163,6 +287,7 @@ def resume(run, values, generation, workspace):
         raise G.MomoError("resume-refused", "canonical workspace required")
     with X._controller_lock(run):
         doc = control(run)
+        _require_unsealed(doc)
         if not doc.get("stop") or doc["generation"] != generation:
             raise G.MomoError("resume-refused", "stale generation or active run")
         before = _empty(run, root)
@@ -171,7 +296,13 @@ def resume(run, values, generation, workspace):
     with G.open_run_store(pim, run) as store:
         if store.store_identity()["store_id"] != run.meta["store"]["store_uuid"]:
             raise G.MomoError("resume-refused", "store identity changed")
-        graph = X.observe(P.Planner(run, pim, store))["graph"]
+        from .observer_delivery import _accepted
+
+        planner = P.Planner(run, pim, store)
+        for row in before[1].values():
+            if not _accepted(planner, row, stopped=True):
+                raise G.MomoError("resume-refused", "PIM does not confirm settled attempt")
+        graph = X.observe(planner)["graph"]
         if not graph or all(node["closed"] for node in graph.values()):
             raise G.MomoError("resume-refused", "terminal or unknown frontier")
     with X._controller_lock(run):

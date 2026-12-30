@@ -580,6 +580,76 @@ return before opening a store. For historical observation use `--run ID`. Combin
 The Momorun `progress WORKTREE PLAN RUN_ID` helper passes through the compact JSON with the
 expected-run check, maps status 11 to success, and preserves error and supersession statuses.
 
+### Watch a single run
+
+Start the timer in its own terminal or host job. Supply the canonical workspace and the
+run ID from the launch receipt. Use a second terminal for the observation commands.
+
+```sh
+momotron graph watch "$plan" --run "$run" --workspace "$workspace" \
+  --tick-seconds 30 --probe-seconds 5 --silence-seconds 300
+
+momotron graph observe "$plan" --run "$run" --snapshot
+momotron graph observe "$plan" --compact --expect-run "$run"
+momotron graph interventions "$plan" --run "$run"
+```
+
+Each tick reads fresh graph state and runs the pinned `plan-observer` process in
+disposable storage. The watcher records decisions and handoffs. Only the controller can
+dispatch and accept work. If the timer dies, restart the same watch command after lease
+expiry. A new observer epoch fences the predecessor and preserves the execution generation
+and cursor. A missed heartbeat records a gap. Fresh reconciliation precedes another wake.
+The per-run timer does not install a background service.
+
+`--snapshot` never opens PIM. Watched full and compact reads use the saved sample.
+For an unwatched run the CLI gives a live reader 760 ms plus bounded cleanup. Missing or
+stale observations report unknown and exit 2. A sample under `historical` is evidence only.
+Check `source`, `freshness`, `age_ms`, `next_check`, `last_progress`, `decision`,
+`pending_requests` and `continuations`. Heartbeats indicate liveness. Changes to the
+graph frontier, accepted outcomes, artifact digests or test checkpoints establish progress.
+An open but silent turn triggers inspection after the silence interval. Repeated silence
+can require operator inspection. Running tests retain the original worker deadline.
+
+With the skill scripts directory on its Python path, a worker can record pytest progress
+with `uv run --frozen python -m momotron_lib.observer_classify "$attempt_dir" tests/test_example.py`.
+Use the current worker attempt directory. Inspect stopped or ambiguous effects before
+rework. A wake is keyed by control generation, attempt and event kind. Duplicate notifications
+do not grant retries. Answer only an open request using its own generation and a listed choice.
+
+```sh
+momotron graph answer "$plan" --run "$run" --request "$request" \
+  --generation "$request_generation" --choice "$choice" --actor "$actor"
+```
+
+### Hard stop and explicit restart
+
+```sh
+momotron graph stop "$plan" --run "$run" --hard
+momotron graph observe "$plan" --run "$run" --snapshot
+```
+
+Stop persists a new generation and revokes queued work before cleanup. Inspect
+`shutdown.complete` and the `gone`, `live` and `unknown` receipt IDs against the run's
+private `owned/` records. Repeat stop for a fresh inventory without advancing the generation.
+A stopped observation returns exit 2. The inventory covers registered processes. The runtime
+checks host, boot, process start and local process handles before signaling. Shared callers
+and independent sessions retain control of their processes. On hosts without safe process
+handles, wait for cooperative shutdown and inspect survivors. Unregistered shell descendants
+and external effects still require operator inspection. Stop cannot undo earlier writes.
+
+Use the stopped generation from the report. A stale generation, uncertain inventory,
+unsettled results, terminal graph, changed workspace or superseded run prevents restart.
+
+```sh
+momotron graph control-resume "$plan" --run "$run" --workspace "$workspace" \
+  --control-generation "$stopped_generation"
+momotron graph execute "$plan" --run "$run" --workspace "$workspace"
+```
+
+The first command only enables a new generation. Human decisions, holds and original
+attempt deadlines remain binding. Use the original launch settings for execution. Ordinary
+`graph resume` verifies the store and cannot lift a hard stop.
+
 ### Controller selection and operator flow
 
 `momotron run PLAN` and `momotron graph execute PLAN --wait` use one launcher. `graph execute` also accepts `--run ID` to select a historical run. `--controller native` is the first-launch default. A local Python process calls the bounded step, dispatches only the requested agent attempt and closes only the owner named by a close decision. Only the worker uses acpx. Select `--controller agent` at first execution for a separate acpx controller prompt. Momorun selects agent mode to retain both pi sessions on its pinned Sol ID. The agent's packet and receipt identify both sessions.
@@ -733,6 +803,19 @@ worker saves under a run's `evidence/`, is never formatted, so an editor that fo
 publish still breaks that file's digest and `graph verify` names it.
 
 ## Record: results and replayable provenance
+
+For verified delivery, supply the full branch ref and commit ID.
+
+```sh
+momotron graph publish "$plan" --run "$run" --workspace "$workspace" --refuse-drift \
+  --remote origin --ref refs/heads/main --expected-commit "$commit"
+momotron graph verify "$run_dir" --project "$project"
+```
+
+Publication checks workspace HEAD and queries the remote directly. It never pushes.
+The expected revision must already be at that branch. Omit the three remote options for
+offline publication. Keep the private control files local. Offline verification checks the
+sealed observer evidence.
 
 [`graph_record`](../skills/momotron/scripts/momotron_lib/graph_record.py) publishes a finished
 run and verifies it anywhere.

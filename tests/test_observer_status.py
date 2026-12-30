@@ -77,6 +77,7 @@ def test_watched_lock(setup, monkeypatch, backend):
 @pytest.mark.parametrize("backend", ["edn", "ladybug"])
 def test_store_deadline(setup, tmp_path, backend):
     from contextlib import nullcontext
+
     from momotron_lib import graph_execute, ledger
 
     pl = setup(backend=backend)
@@ -102,6 +103,12 @@ def test_store_deadline(setup, tmp_path, backend):
         return proc.returncode, json.loads(proc.stdout)
 
     wrapper = [str(progress), str(plan.project_root), str(plan.path), pl.run.run_id]
+    # Provision the script environment before timing observation. A first uv
+    # dependency resolution may need the network and is not a store read.
+    cold = subprocess.run(
+        [*wrapper[:-1], "previous"], cwd=plan.project_root, env=env, capture_output=True, timeout=60
+    )
+    assert cold.returncode == 13
     commands = [base, [*base, "--compact"], [*base, "--compact", "--expect-run", pl.run.run_id], wrapper]
     if backend == "ladybug":
         (tmp_path / "sitecustomize.py").write_text("""
@@ -151,6 +158,55 @@ sys.setprofile(stall)
             assert code == (0 if command == wrapper else 11) and view["source"] == "snapshot"
 
 
+def test_probe_timeout_reaps_only_temporary_owner(pim_binding, tmp_path):
+    from test_graph_layout import _owners
+
+    plan = observer.G.create_plan(tmp_path, "probe-owner")
+    run = plan.run(observer.G.start(plan, pim_binding, backend="ladybug")["run_id"])
+    marker = tmp_path / "opened"
+
+    def hang(sender, *_):
+        os.setsid()
+        with observer.G.open_run_store(pim_binding, run):
+            marker.touch()
+            time.sleep(10)
+
+    def timeout():
+        marker.unlink(missing_ok=True)
+        assert observer._live(None, plan, {}, time.monotonic() + 1.5, target=hang) is None
+        assert marker.exists()
+
+    timeout()
+    limit = time.monotonic() + 3
+    while _owners(str(tmp_path.resolve())) and time.monotonic() < limit:
+        time.sleep(0.05)
+    assert not _owners(str(tmp_path.resolve()))
+    with observer.G.open_run_store(pim_binding, run):
+        owners = _owners(str(tmp_path.resolve()))
+        assert len(owners) == 1
+        timeout()
+        assert _owners(str(tmp_path.resolve())) == owners
+
+
+def test_manifest_fifo_is_never_opened_for_read(setup):
+    pl = setup(backend="edn")
+    manifest = pl.run.path / "inputs/manifest.json"
+    manifest.unlink()
+    os.mkfifo(manifest)
+    command = [
+        sys.executable,
+        str(Path(observer.__file__).parents[1] / "momotron.py"),
+        "graph",
+        "observe",
+        str(pl.run.plan.path),
+        "--project",
+        str(pl.run.plan.project_root),
+        "--snapshot",
+    ]
+    proc = subprocess.run(command, timeout=1, capture_output=True)
+    assert proc.returncode == 2 and json.loads(proc.stdout)["reason"] == "invalid-control"
+
+
 def test_saved_status(tmp_path, monkeypatch):
     run = SimpleNamespace(path=tmp_path)
     control = dict(generation=1, watched=True, fresh_seconds=5, backend="edn", run_id="test")
@@ -166,6 +222,10 @@ def test_saved_status(tmp_path, monkeypatch):
     path.write_text(json.dumps(sample))
     monkeypatch.setattr(observer.time, "time", lambda: 101)
     assert observer._saved(run, control, unknown)["age_ms"] == 1000
+    failed = observer._saved(run, dict(control, failure=True, gap=True, decision="unknown"), unknown)
+    assert failed["historical"]["phase"] == "completed" and failed["age_ms"] == 1000
+    assert failed["result"] == "error" and failed["decision"] == "unknown"
+    assert "historical" not in observer._saved(run, dict(control, store_uuid="different"), unknown)
     historic = observer._saved(run, control, unknown, "observation-timeout")
     assert historic["status"] == "unknown" and historic["historical"]["phase"] == "completed"
     monkeypatch.setattr(observer.time, "time", lambda: 106)

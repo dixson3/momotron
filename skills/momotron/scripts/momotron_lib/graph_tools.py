@@ -287,6 +287,8 @@ class Dispatcher:
 
     planner: Planner
     sync_owner: str | None
+    observer_deadline: float | None = None
+    observer_control: dict | None = None
 
     def __init__(
         self,
@@ -360,6 +362,8 @@ class Dispatcher:
         entry = (self.manifest.get("processes") or {}).get(pid)
         if not entry:
             raise MomoError("process-not-pinned", f"run {self.run.run_id} pinned no process {pid!r}")
+        if pid == "plan-observer" and self.observer_deadline is None:
+            raise MomoError("process-forbidden", "plan-observer requires a disposable probe store")
         ns = entry["namespace"]
         h = self._h(ns)
         procs = [
@@ -472,6 +476,16 @@ class Dispatcher:
     def _tool_call(
         self, tid: Any, raw_args: dict, limits: dict | None, where: str, pid: str | None = None
     ) -> ToolCall:
+        if (
+            isinstance(tid, str)
+            and tid.startswith("observer-")
+            and (
+                self.observer_deadline is None
+                or pid != "plan-observer"
+                or where != "plan-observer#probe/" + tid.removeprefix("observer-")
+            )
+        ):
+            raise MomoError("tool-forbidden", "observer tools require the disposable observer process")
         if (
             isinstance(tid, str)
             and tid.startswith("okf-sync-")
@@ -623,9 +637,16 @@ class Dispatcher:
         return out
 
     def _invoke(self, call: ToolCall, argv: list[str]) -> dict:
-        """Run the pinned script with uv, structured argv and no shell; enforce the limits."""
-        env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONPATH")}
-        cmd = ["uv", "run", "--no-project", "--quiet", "--offline", "--script", str(call.script), *argv]
+        """Run the pinned script with structured argv and no shell, enforcing its limits."""
+        if self.observer_deadline is not None:
+            # A probe runs the verified stdlib script directly, with no uv grandchild or ambient secrets.
+            from . import observer_recipe
+
+            cmd = observer_recipe.command(self.workspace, call, argv)
+            env = {}
+        else:
+            env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONPATH")}
+            cmd = ["uv", "run", "--no-project", "--quiet", "--offline", "--script", str(call.script), *argv]
         t0 = time.monotonic()
         PB.discard_read_view()
         from . import graph_execute as X
@@ -635,9 +656,16 @@ class Dispatcher:
         if generation is None:
             generation = self.control_generation
         try:
-            with X._controller_lock(self.run):
+            with self.effect_guard(), X._controller_lock(self.run):
                 check_generation(self.run, generation)
                 X._recheck(self.run)
+                if self.observer_deadline is not None:
+                    from .observer_watch import _current
+
+                    if not self.observer_control or not _current(self.run, self.observer_control):
+                        raise MomoError("watch-inactive", "observer lease no longer current")
+                    if time.monotonic() >= self.observer_deadline:
+                        raise TimeoutError("observer deadline expired before launch")
                 from .observer_shutdown import launch
 
                 proc = launch(
@@ -650,7 +678,12 @@ class Dispatcher:
                 )
             with proc:
                 try:
-                    out, err = proc.communicate(timeout=call.limits["timeout"])
+                    if self.observer_deadline is None:
+                        out, err = proc.communicate(timeout=call.limits["timeout"])
+                    else:
+                        from .observer_recipe import read_output
+
+                        out, err = read_output(proc, call.limits, self.observer_deadline)
                 except BaseException:
                     proc.kill()
                     proc.wait()

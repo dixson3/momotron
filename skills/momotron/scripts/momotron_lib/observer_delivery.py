@@ -30,12 +30,12 @@ def _utc():
     return datetime.now(UTC).isoformat()
 
 
-def _accepted(pl, pending):
+def _accepted(pl, pending, *, stopped=False):
     from . import graph_execute as X
 
     if pl is None:
         return False
-    X.verify_submission(pl, pending)
+    X.verify_submission(pl, pending, stopped=stopped)
     proc = X.T.ProcRun(pending["pid"], pending["process_run"], pending["namespace"])
     occurrence = pl._disp(pending["claimant"]).occurrence(proc, pending["occurrence"])
     accepted = next((item for item in occurrence["attempts"] if item["attempt"] == pending["attempt"]), {})
@@ -164,42 +164,61 @@ def publish(run, control, status, events):
     ]
 
 
-def verification_gate(pl, doc):
+def verification_gate(pl, doc) -> dict | None:
     """Reconcile a pinned verification without ever starting the test or extending its budget."""
     from .observer_classify import evidence
 
     run = pl.run
-    if not run.meta.get('control_version') or not _control(run).get('watched'):
+    if not run.meta.get("control_version") or not _control(run).get("watched"):
         return None
-    starts = doc.get('worker_starts') or {}
+    starts = doc.get("worker_starts") or {}
     for attempt, pin in starts.items():
-        if len(attempt) != 64 or any(c not in '0123456789abcdef' for c in attempt):
+        if len(attempt) != 64 or any(c not in "0123456789abcdef" for c in attempt):
             continue
-        directory = run.path / 'attempts' / attempt
-        if not (directory / 'verification.json').exists() or (directory / 'ack.json').exists():
+        directory = run.path / "attempts" / attempt
+        if not (directory / "verification.json").exists() or (directory / "ack.json").exists():
             continue
-        facts = evidence(run, doc, {'graph': {}, 'activity': {'attempt': attempt}})
-        test = facts.get('verification') or {}
+        facts = evidence(run, doc, {"graph": {}, "activity": {"attempt": attempt}})
+        test = facts.get("verification") or {}
         operation = f"{pin.get('control_generation', 1)}:{attempt}:verification"
-        info = dict(attempt=attempt, operation=operation, deadline=pin.get('deadline'),
-                    checkpoint=test.get('checkpoint'), test=test.get('test'), outcome=test.get('outcome'))
-        if (test.get('identity') == 'live' and test.get('outcome') == 'running'
-                and time.monotonic() < pin['deadline']):
-            return dict(result='in-progress', reason='verification-running', verification=info)
-        if test.get('identity') in ('live', 'dead') and test.get('outcome') in ('passed', 'failed'):
+        info = dict(
+            attempt=attempt,
+            operation=operation,
+            deadline=pin.get("deadline"),
+            checkpoint=test.get("checkpoint"),
+            test=test.get("test"),
+            outcome=test.get("outcome"),
+        )
+        if (
+            test.get("identity") == "live"
+            and test.get("outcome") == "running"
+            and time.monotonic() < pin["deadline"]
+        ):
+            return dict(result="in-progress", reason="verification-running", verification=info)
+        if test.get("identity") in ("live", "dead") and test.get("outcome") in ("passed", "failed"):
             # Only the normal writer's independently proven result can authorize settlement.
             # The same attempt cannot earn a second effect from another notification.
-            if (directory / 'pending.json').is_file() or (directory / 'worker-completion.json').is_file():
+            if (directory / "pending.json").is_file() or (directory / "worker-completion.json").is_file():
                 continue
-        return dict(result='blocked-human', reason='verification-needs-inspection', verification=info,
-                    interventions=[dict(reason='verification-needs-inspection', operation=operation,
-                                        next_action='inspect original verification before rework')])
+        return dict(
+            result="blocked-human",
+            reason="verification-needs-inspection",
+            verification=info,
+            interventions=[
+                dict(
+                    reason="verification-needs-inspection",
+                    operation=operation,
+                    next_action="inspect original verification before rework",
+                )
+            ],
+        )
     return None
 
 
 def boundary(controller):
     """Claim only at an already authorized controller boundary, never from a timer."""
     from . import graph_execute as X
+    from .observer_watch import _current
 
     run = controller.run
     if not (run.path / "handoffs.json").exists():
@@ -231,7 +250,8 @@ def boundary(controller):
             return []
         status["activity"] = W.activity(run, doc, bool(X._active_prompt(doc)))
         status["work"] = control.get("work") or {}
-        if _blocked(status) or X.recovery.held(run, doc) or run.plan.latest_run_id() != run.run_id:
+        # Recheck the observer lease under the controller guard before any claim or acknowledgement.
+        if _blocked(status) or X.recovery.held(run, doc) or not _current(run, control):
             return []
         receipt = doc.setdefault("observer_wakes", {})
         claimed = []

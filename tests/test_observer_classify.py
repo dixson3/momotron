@@ -71,6 +71,24 @@ def test_silent_turn():
     assert state["decision"] == "unknown" and state["intervention"]
 
 
+def test_missing_verification_only_optional_for_live_or_released_workers(tmp_path):
+    attempt = "a" * 64
+    directory = tmp_path / "attempts" / attempt
+    directory.mkdir(parents=True)
+    run = SimpleNamespace(path=tmp_path)
+    doc = {"worker_starts": {attempt: {}}}
+
+    def facts(worker):
+        return C.evidence(run, doc, {"activity": {"attempt": attempt, "worker": worker}})
+
+    for worker in ("dead", "unknown", None):
+        assert facts(worker)["identity"] == "unknown"
+    for worker in ("live", "released"):
+        assert "identity" not in facts(worker)
+    (directory / "verification.json").write_text("{}")
+    assert facts("released")["identity"] == "unknown"
+
+
 def test_verification(tmp_path, monkeypatch):
     name = "a" * 64
     directory = tmp_path / "attempts" / name

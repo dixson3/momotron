@@ -29,8 +29,11 @@ def intent(root, generation, role, turn=None) -> dict:
     directory.mkdir(mode=0o700, exist_ok=True)
     if directory.is_symlink():
         raise ValueError("redirected process inventory")
+    meta = W._read_mapping(root / "run.json")
     entry = dict(
         run=root.name,
+        run_path=str(root.resolve(strict=True)),
+        store_uuid=meta["store"]["store_uuid"],
         generation=generation,
         role=role,
         turn=turn,
@@ -90,9 +93,21 @@ def dispatcher(run, attempt, generation):
             _save(run.path, entry)
 
 
+def _bound(entry, run):
+    launch = entry.get("launch")
+    return (
+        isinstance(launch, str)
+        and len(launch) == 32
+        and all(c in "0123456789abcdef" for c in launch)
+        and entry.get("run") == run.run_id
+        and entry.get("run_path") == str(run.path.resolve())
+        and entry.get("store_uuid") == run.meta["store"]["store_uuid"]
+    )
+
+
 def _state(entry, run, generation):
     if (
-        entry.get("run") != run.run_id
+        not _bound(entry, run)
         or entry.get("host") != platform.node()
         or not entry.get("boot")
         or entry["boot"] != W.boot()
@@ -115,13 +130,14 @@ def _state(entry, run, generation):
 
 
 def _signal(entry, run, generation, sig):
-    if entry.get("role") not in {
+    if not _bound(entry, run) or entry.get("role") not in {
         "controller-prompt",
         "native-controller",
         "waiter",
         "adapter",
         "watch-probe",
         "formatter",
+        "verification",
         "tool",
         "poller",
     }:
@@ -132,7 +148,12 @@ def _signal(entry, run, generation, sig):
         return False
     try:
         with os.fdopen(os.pidfd_open(entry["pid"]), "rb", buffering=0) as handle:
-            if _state(entry, run, generation) != "live":
+            path = run.path / "owned" / (entry["launch"] + ".json")
+            if (
+                path.parent.is_symlink()
+                or W._read_mapping(path, 16384) != entry
+                or _state(entry, run, generation) != "live"
+            ):
                 return False
             signal.pidfd_send_signal(handle.fileno(), sig)
             return True
@@ -148,7 +169,7 @@ def inventory(run, generation):
     for path in directory.glob("*.json"):
         try:
             doc = json.loads(W.read_record(path, 16384))
-            if not isinstance(doc, dict) or doc.get("launch") != path.stem:
+            if not isinstance(doc, dict) or doc.get("launch") != path.stem or not _bound(doc, run):
                 raise ValueError("invalid receipt")
             records[path.stem] = doc
         except (OSError, ValueError, RecursionError):
