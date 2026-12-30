@@ -203,6 +203,8 @@ def test_competing_resume(setup, workspace, monkeypatch):
 def test_unknown_inventory_and_supersession(setup, workspace):
     pl = setup(backend="edn")
     run = pl.run
+    # Settled plan reviews are quiescent. An unidentified attempt is not.
+    (run.path / "attempts" / ("f" * 64)).mkdir()
     C.stop(run)
     with pytest.raises(C.G.MomoError, match="inventory"):
         C.resume(run, {}, 2, workspace)
