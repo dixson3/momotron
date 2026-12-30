@@ -57,8 +57,8 @@ EXECUTION = (
     "close",
 )
 LAYOUT = ("new", "validate", "start", "resume", "rerun", "rebuild", "show")
-ACTIONS = ("binding", "list", *LAYOUT, *PLANNING, *ARCHIVE)
-NEEDS_PLAN = (*LAYOUT, *PLANNING, *ARCHIVE)
+ACTIONS = ("binding", "list", "watch", "stop", "control-resume", *LAYOUT, *PLANNING, *ARCHIVE)
+NEEDS_PLAN = ("watch", "stop", "control-resume", *LAYOUT, *PLANNING, *ARCHIVE)
 
 
 def _args(p):
@@ -71,6 +71,12 @@ def _args(p):
         "archive verbs also accept a run directory",
     )
     p.add_argument("--run", help="select the run to act on (default: the latest)")
+    p.add_argument("--hard", action="store_true", help="stop: fence the selected run")
+    p.add_argument("--control-generation", type=int, help="control-resume: stopped generation")
+    p.add_argument("--silence-seconds", type=float, default=300, help="watch: work silence threshold")
+    p.add_argument("--tick-seconds", type=float, default=30, help="watch: sampling interval")
+    p.add_argument("--probe-seconds", type=float, default=5, help="watch: probe timeout")
+    p.add_argument("--snapshot", action="store_true", help="observe: read only saved status")
     p.add_argument("--compact", action="store_true", help="observe: return compact progress")
     p.add_argument("--expect-run", metavar="ID", help="observe: require the latest ready run to be ID")
     p.add_argument(
@@ -182,7 +188,7 @@ def cmd_graph(args):
         or args.okf_now is not None
     ):
         raise MomoError("usage", "OKF options require graph research")
-    if args.action != "observe" and (args.compact or args.expect_run is not None):
+    if args.action != "observe" and (args.snapshot or args.compact or args.expect_run is not None):
         raise MomoError("usage", "--compact and --expect-run require graph observe")
     if args.expect_run is not None and args.run is not None:
         raise MomoError("usage", "--expect-run cannot be combined with --run")
@@ -197,6 +203,34 @@ def cmd_graph(args):
         return E.graph_new(cfg, args.plan, template=Path(args.template) if args.template else None)
     if args.action == "show":
         return {"result": "ok", **G.show(G.locate(cfg, args.plan))}
+    if (
+        args.hard
+        and args.action != "stop"
+        or args.control_generation is not None
+        and args.action != "control-resume"
+    ):
+        raise MomoError("usage", "control flags require the corresponding control action")
+    if args.action in ("stop", "control-resume"):
+        from . import observer_control
+
+        if not args.run:
+            raise MomoError("usage", "explicit --run required")
+        run = G.locate(cfg, args.plan).run(args.run)
+        if args.action == "stop" and args.hard:
+            return observer_control.stop(run)
+        if args.action == "control-resume" and args.control_generation and args.workspace:
+            return observer_control.resume(run, cfg.values, args.control_generation, args.workspace)
+        raise MomoError(
+            "usage", "stop requires --hard and control-resume requires --control-generation and --workspace"
+        )
+    if args.action == "watch":
+        from .observer_watch import watch
+
+        return watch(args, G.locate(cfg, args.plan), cfg.values)
+    if args.action == "observe":
+        from .observer_status import status
+
+        return status(args, G.locate(cfg, args.plan), cfg.values)
     pim = G.binding(cfg.values)
     if args.action == "binding":
         return {"result": "ok", **G.binding_report(cfg.values)}
@@ -279,8 +313,11 @@ def _planning(args, pd, pim) -> dict:
                 "expected_run_id": args.expect_run,
                 "actual_run_id": selected,
             }
-    caps = G.require_capabilities(pim)
     run = pd.run(selected)
+    from .observer_control import capture_generation, check_generation
+
+    generation = capture_generation(run)
+    caps = G.require_capabilities(pim)
     from . import graph_execute as X
 
     reads = {
@@ -299,8 +336,11 @@ def _planning(args, pd, pim) -> dict:
         else X.manual_guard(run, answer=args.action == "answer")
     )
     audit = contextlib.nullcontext() if args.action in reads else X.denials.capture(run, args.action)
-    with audit, guard, G.open_run_store(pim, run) as store:
+    with audit, G.open_run_store(pim, run) as store, guard:
+        if args.action not in reads:
+            check_generation(run, generation)
         pl = P.Planner(run, pim, store)
+        pl.control_generation = generation
         if args.workspace:
             pl.research_workspace = Path(args.workspace).resolve()
         a = args.action

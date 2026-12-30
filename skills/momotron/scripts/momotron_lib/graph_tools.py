@@ -124,7 +124,10 @@ def check_shape(values: Any, shape: dict, where: str) -> list[str]:
 def load_registry(root: Path = REGISTRY_DIR) -> dict[str, dict]:
     """The bundled registry's tools, validated structurally."""
     f = Path(root) / REGISTRY_FILE
-    doc = json.loads(f.read_text(encoding="utf-8"))
+    try:
+        doc = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise MomoError("tool-registry-invalid", f"{f}: unreadable registry") from exc
     if doc.get("schema") != REGISTRY_SCHEMA:
         raise MomoError("tool-registry-invalid", f"{f}: unknown schema {doc.get('schema')!r}")
     tools = doc.get("tools") or {}
@@ -298,6 +301,9 @@ class Dispatcher:
         handles: dict | None = None,
     ):
         self.run, self.pim, self.store = run, pim, store
+        from .observer_control import capture_generation
+
+        self.control_generation = capture_generation(run, read_only=True)
         self.raw_workspace = workspace
         self.sync_context: dict[str, str | int] | None = None
         self.sync_inputs = None
@@ -310,7 +316,10 @@ class Dispatcher:
         mf = run.inputs_dir / "manifest.json"
         if sha256_file(mf) != run.meta.get("inputs_manifest_sha256"):
             raise MomoError("inputs-tampered", f"{mf} no longer matches the digest recorded in run.json")
-        self.manifest = json.loads(mf.read_text(encoding="utf-8"))
+        try:
+            self.manifest = json.loads(mf.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise MomoError("inputs-tampered", f"{mf}: unreadable manifest") from exc
         if "okf" in self.manifest.get("bundled_tools", {}):
             from . import okf_pins
 
@@ -619,11 +628,34 @@ class Dispatcher:
         cmd = ["uv", "run", "--no-project", "--quiet", "--offline", "--script", str(call.script), *argv]
         t0 = time.monotonic()
         PB.discard_read_view()
+        from . import graph_execute as X
+        from .observer_control import check_generation
+
+        generation = getattr(getattr(self, "planner", None), "control_generation", None)
+        if generation is None:
+            generation = self.control_generation
         try:
-            p = subprocess.run(
-                cmd, cwd=self.workspace, capture_output=True, timeout=call.limits["timeout"], env=env
-            )
-            code, out, err, why = p.returncode, p.stdout, p.stderr, None
+            with X._controller_lock(self.run):
+                check_generation(self.run, generation)
+                X._recheck(self.run)
+                from .observer_shutdown import launch
+
+                proc = launch(
+                    self.run,
+                    "tool",
+                    lambda: subprocess.Popen(
+                        cmd, cwd=self.workspace, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env
+                    ),
+                    turn=call.script.name,
+                )
+            with proc:
+                try:
+                    out, err = proc.communicate(timeout=call.limits["timeout"])
+                except BaseException:
+                    proc.kill()
+                    proc.wait()
+                    raise
+            code, why = proc.returncode, None
         except subprocess.TimeoutExpired as e:
             code, out, err, why = (
                 None,

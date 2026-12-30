@@ -199,7 +199,7 @@ def test_old_waiter_does_not_overwrite_new_prompt(planner, monkeypatch):
     monkeypatch.setattr(X, "controller_packet", lambda *args: {"sessions": {r: r for r in X.ROLES}})
     grants = {}
 
-    def publish(path, proof, proc, timeout):
+    def publish(path, proof, proc, timeout, run, prompt_id):
         grants[proc.pid] = proof
         path.parent.rmdir()
 

@@ -284,9 +284,10 @@ def read_edn(text: str) -> Any:
             return items
         if tok in ("nil", "true", "false"):
             return {"nil": None, "true": True, "false": False}[tok]
-        if tok.startswith('"'):
+        try:
             return json.loads(tok)
-        return json.loads(tok)
+        except ValueError as exc:
+            raise ValueError("invalid scalar in archive") from exc
 
     out = val(nxt())
     if text[pos:].strip():
@@ -338,7 +339,12 @@ class Recorder:
     """Publish one run of a plan (the live store is open through the planner)."""
 
     def __init__(self, pl: P.Planner, workspace: Path | None = None):
+        from .observer_control import capture_generation
+
         self.pl, self.run = pl, pl.run
+        self.control_generation = getattr(pl, 'control_generation', None)
+        if self.control_generation is None:
+            self.control_generation = capture_generation(self.run, read_only=True)
         self.workspace_hint = Path(workspace) if workspace else None
         self.workspace = self.workspace_hint.resolve() if self.workspace_hint else None
         self.pol = Y.Policy(pl)
@@ -635,7 +641,11 @@ class Recorder:
         allow_secrets: bool = False,
     ) -> dict:
         secrets.refuse_input("publish", reason=reason)
+        from .observer_control import check_generation
+
         with X._controller_lock(self.run):
+            check_generation(self.run, self.control_generation)
+            self.pl.control_generation = self.control_generation
             doc = X._controller_doc(self.run)
             X._reject_owner(self.run, doc)
             X.guard_dispatch(self.run, doc)
@@ -1057,7 +1067,10 @@ def trace(pim: Any, store_uri: str, run_dir: Path, *, source: Any = None, index:
     ``offline:`` exports and on live (restored) stores alike."""
     run_dir = Path(run_dir).resolve()
     meta, _, run_prefix = _archive_layout(run_dir)
-    manifest = json.loads(_resolve(run_dir, "file:inputs/manifest.json").read_text(encoding="utf-8"))
+    try:
+        manifest = json.loads(_resolve(run_dir, "file:inputs/manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError("unreadable archive manifest") from exc
     plan_ns, pns = meta["plan"]["namespace"], manifest["planning"]["namespace"]
     rewritten = rewrites.indexed_rewrites(run_dir, index)
     handles: dict[str | None, Any] = {}

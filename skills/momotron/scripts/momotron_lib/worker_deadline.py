@@ -7,7 +7,6 @@ import json
 import math
 import os
 import platform
-import signal
 import socket
 import stat
 import struct
@@ -169,8 +168,18 @@ def explicit_release(directory, data):
     )
 
 
+def _read_mapping(path, limit=1024 * 1024) -> dict:
+    try:
+        value = json.loads(read_record(path, limit))
+    except ValueError as exc:
+        raise ValueError("invalid worker evidence") from exc
+    if not isinstance(value, dict):
+        raise ValueError("expected worker evidence object")
+    return value
+
+
 def ownership(path, data):
-    reply = json.loads(read_record(path, 16 * 1024 * 1024))
+    reply = _read_mapping(path, 16 * 1024 * 1024)
     if (
         not isinstance(reply, dict)
         or type(reply.get("worker_version")) is not int
@@ -315,11 +324,9 @@ def ended_turn(tail: bytearray) -> bool:
 
 def stop(proc: subprocess.Popen, data: dict) -> int:
     """Bound cleanup even on a launch or evidence-write error. Never expose adapter arguments."""
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    except OSError:
+    # Only this unreaped direct child is proven here. A new session or process
+    # group does not transfer ownership of all its members to the dispatcher.
+    if proc.poll() is None:
         proc.kill()
     try:
         return proc.wait(timeout=GRACE)
@@ -377,6 +384,10 @@ class Deadline(PromptClock):
     def __init__(self, run, attempt, directory: Path, guard, read, write):
         self.run = run
         self.attempt = attempt
+        from .observer_control import capture_generation
+
+        # Receipt-only diagnostics can be detached from a run. They cannot launch.
+        self.control_generation = capture_generation(run, read_only=True) if hasattr(run, 'meta') else None
         self.path = directory / "worker-deadline.json"
         self.done = directory / "worker-writer.done"
         self.result = directory / "result.json"
@@ -537,7 +548,7 @@ class Deadline(PromptClock):
             != hashlib.sha256(
                 os.fsencode(
                     Path(
-                        json.loads(read_record(self.path.with_name("packet.json"), 16 * 1024 * 1024))[
+                        _read_mapping(self.path.with_name("packet.json"), 16 * 1024 * 1024)[
                             "workspace"
                         ]
                     ).resolve()
@@ -662,6 +673,7 @@ class Deadline(PromptClock):
                     start = time.monotonic()
                     utc = now()
                     self.data = dict(
+                        control_generation=self.control_generation,
                         run=self.run.run_id,
                         attempt=self.attempt,
                         prompt_id=(doc.get("prompt") or {}).get("prompt_id"),
@@ -673,7 +685,11 @@ class Deadline(PromptClock):
                         started_at=utc.isoformat(),
                         deadline_at=(utc + timedelta(seconds=seconds)).isoformat(),
                     )
+                from .observer_control import check_generation
+
                 data = self.data
+                check_generation(self.run, self.control_generation)
+                check_generation(self.run, data.get('control_generation', 1 if self.run.meta.get('control_version') else 0))
                 writer = self.challenge if self.native or self.agent else uuid.uuid4().hex
                 data.update(writer_id=writer)
                 supervised = self.native or self.agent
@@ -683,7 +699,10 @@ class Deadline(PromptClock):
                     from . import graph_execute as X
 
                     packet = self.path.with_name("packet.json")
-                    X._bound_packet(self.run, self.attempt, doc=doc)
+                    issued = X._bound_packet(self.run, self.attempt, doc=doc)
+                    if issued is None:
+                        blocked('missing issued packet')
+                    check_generation(self.run, issued.get('control_generation', 1 if self.run.meta.get('control_version') else 0))
                     if any(
                         os.path.lexists(packet.with_name(name))
                         for name in ("pending.json", "ack.json", "native-submission.json")
@@ -741,7 +760,9 @@ class Deadline(PromptClock):
                 argv_seconds = max(1, math.ceil(self.remaining()))
                 argv[argv.index("--timeout") + 1] = str(argv_seconds)
                 try:
-                    proc = subprocess.Popen(
+                    from .observer_shutdown import launch
+
+                    proc = launch(self.run, 'waiter', lambda: subprocess.Popen(
                         child_argv("worker_deadline", "wait_native", str(self.path.absolute()), *argv)
                         if supervised
                         else [sys.executable, "-c", gate, *argv],
@@ -756,7 +777,7 @@ class Deadline(PromptClock):
                         stdout=output.fileno(),
                         stderr=subprocess.DEVNULL,
                         start_new_session=True,
-                    )
+                    ), turn=self.attempt)
                 except (OSError, ValueError, subprocess.SubprocessError):
                     blocked("worker launch failed")
                 if proc.stdin is None:
@@ -929,17 +950,32 @@ def wait_native(filename, *argv):
     if deadline.remaining() <= 0:
         return
     turn = Turn(data)
+    from .graph_execute import _exclusive_lock
+
     with prompt_output(turn) as (output, _):
-        proc = subprocess.Popen(
-            argv,
-            stdin=subprocess.DEVNULL,
-            stdout=output.fileno(),
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-            env=os.environ,
-        )
-        data.update(adapter_pid=proc.pid, adapter_tick=process_identity(proc.pid))
-        deadline.save()
+        root = path.parents[2]
+        with _exclusive_lock(root):
+            meta = _read_mapping(root / "run.json")
+            if meta.get('control_version'):
+                control = _read_mapping(root / "control.json")
+                if (control.get('stop') or control.get('run_id') != data['run']
+                        or control.get('generation') != data.get('control_generation')):
+                    return
+            from .observer_shutdown import intent, spawned
+
+            receipt = intent(root, data['control_generation'], 'adapter', data['attempt']) if meta.get('control_version') else None
+            proc = subprocess.Popen(
+                argv,
+                stdin=subprocess.DEVNULL,
+                stdout=output.fileno(),
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                env=os.environ,
+            )
+            if receipt:
+                spawned(root, receipt, proc.pid)
+            data.update(adapter_pid=proc.pid, adapter_tick=process_identity(proc.pid))
+            deadline.save()
         rc = deadline._wait(proc, data)
         data.update(exit=rc, terminated_at=now().isoformat(), finished=time.monotonic())
         if deadline.remaining() <= 0:

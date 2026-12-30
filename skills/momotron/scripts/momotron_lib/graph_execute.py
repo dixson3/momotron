@@ -290,14 +290,21 @@ class Sessions:
         except OSError as exc:
             raise MomoError("prompt-record-error", "cannot open controller log") from exc
         try:
-            proc = subprocess.Popen(
-                self._prompt_argv(role, prompt_file, timeout),
-                cwd=str(self.cwd),
-                stdin=subprocess.DEVNULL,
-                stdout=fh,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-                env=self._env(role, parent),
+            from .observer_shutdown import launch
+
+            proc = launch(
+                self.run,
+                "controller-prompt",
+                lambda: subprocess.Popen(
+                    self._prompt_argv(role, prompt_file, timeout),
+                    cwd=str(self.cwd),
+                    stdin=subprocess.DEVNULL,
+                    stdout=fh,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                    env=self._env(role, parent),
+                ),
+                turn=prompt_file.parent.name,
             )
         finally:
             fh.close()
@@ -650,6 +657,11 @@ class Driver:
                 raise MomoError("result-conflict", "missing native worker packet")
         else:
             packet = ad.agent_packet(step, attempt)
+            from .observer_control import capture_generation
+
+            packet["control_generation"] = getattr(self.pl, "control_generation", None)
+            if packet["control_generation"] is None:
+                packet["control_generation"] = capture_generation(self.pl.run)
             packet.update(
                 pid=pr.pid,
                 namespace=pr.namespace,
@@ -712,13 +724,31 @@ def format_artifacts(pl: P.Planner, ws: Path, rels: list[str]) -> list[dict]:
         argv = [*entry["command"], *files]
         PB.discard_read_view()
         try:
-            proc = subprocess.run(
-                argv,
-                cwd=str(ws),
-                capture_output=True,
-                text=True,
-                timeout=entry.get("timeout", Y.FORMAT_TIMEOUT),
-            )
+            from .observer_control import check_generation
+
+            with _controller_lock(pl.run):
+                check_generation(pl.run, pl.control_generation)
+                _recheck(pl.run)
+                from .observer_shutdown import launch
+
+                proc = launch(
+                    pl.run,
+                    "formatter",
+                    lambda argv=argv: subprocess.Popen(
+                        argv, cwd=str(ws), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+                    ),
+                    turn=f"format-{i}",
+                )
+            with proc:
+                try:
+                    stdout, stderr = proc.communicate(timeout=entry.get("timeout", Y.FORMAT_TIMEOUT))
+                except BaseException:
+                    proc.kill()
+                    proc.wait()
+                    raise
+            with _controller_lock(pl.run):
+                check_generation(pl.run, pl.control_generation)
+                _recheck(pl.run)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise MomoError(
                 "formatter-unavailable",
@@ -727,7 +757,7 @@ def format_artifacts(pl: P.Planner, ws: Path, rels: list[str]) -> list[dict]:
                 entry=i,
                 command=entry["command"],
             ) from exc
-        output = (proc.stdout + proc.stderr).strip().splitlines()
+        output = (stdout + stderr).strip().splitlines()
         records.append(
             {
                 "entry": i,
@@ -823,8 +853,12 @@ def _reject_owner(run, doc):
 
 @contextlib.contextmanager
 def manual_guard(run, *, attempt=None, answer=False):
+    from .observer_control import capture_generation, check_generation
+
+    generation = capture_generation(run)
     # Competing answers should observe the winning decision after serialization.
     with launch_guard(run, wait_seconds=2 if answer else 0), _controller_lock(run):
+        check_generation(run, generation)
         doc = _controller_doc(run)
         manual_decision = (
             not doc.get("mode")
@@ -984,6 +1018,12 @@ def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | No
     packet = _bound_packet(pl.run, attempt)
     if packet is None:
         raise MomoError("unknown-attempt", f"no packet for attempt {attempt}", attempt=attempt)
+    if not (adir / "ack.json").exists():
+        from .observer_control import check_generation
+
+        check_generation(
+            pl.run, packet.get("control_generation", 1 if pl.run.meta.get("control_version") else 0)
+        )
     doc = _controller_doc(pl.run)
     if attempt in doc.get("issued_packets", {}) and doc.get("mode") and not (adir / "pending.json").exists():
         pin = doc.get("worker_starts", {}).get(attempt, {})
@@ -1102,6 +1142,7 @@ def submit(
             oc,
             claimant,
         )
+        pending["control_generation"] = pl.control_generation
         pending["persisted_at"] = _now()
         # the order in which results were accepted in this run (publish needs "the last attempt
         # that declared a path"; timestamps have one-second resolution and ids are hashes)
@@ -1333,6 +1374,18 @@ def _check_formatted_artifacts(packet, outcome, attempt):
         ) from exc
 
 
+@contextlib.contextmanager
+def _submission_guard(pl, pending):
+    from .observer_control import check_generation
+
+    with _controller_lock(pl.run):
+        check_generation(pl.run, pl.control_generation)
+        expected = pending.get("control_generation", 1 if pl.run.meta.get("control_version") else 0)
+        check_generation(pl.run, expected)
+        _recheck(pl.run)
+        yield
+
+
 def _send_verified(pl, pending, *, owner, persist_ack):
     h = pl._h(pending["namespace"])
     if pending["attempt"] in _controller_doc(pl.run).get("issued_packets", {}):
@@ -1343,38 +1396,38 @@ def _send_verified(pl, pending, *, owner, persist_ack):
         Q.verify_pending(pl, pending)
     else:
         _check_worker_acceptance(pl, pending)
-    _recheck(pl.run)
-    if pending["kind"] == "complete":
-        ack = pl._call(
-            "run-complete",
-            h.run_complete,
-            pending["occurrence"],
-            attempt=pending["attempt"],
-            outputs=pending["outputs"] or {},
-            result=pending["result"],
-            result_sha256=pending["result_sha256"],
-            by=pending["claimant"],
-        )
-    else:
-        ack = pl._call(
-            "run-fail",
-            h.run_fail,
-            pending["occurrence"],
-            attempt=pending["attempt"],
-            reason=pending["reason"],
-            result_sha256=pending["result_sha256"],
-            by=pending["claimant"],
-        )
+    with _submission_guard(pl, pending):
+        if pending["kind"] == "complete":
+            ack = pl._call(
+                "run-complete",
+                h.run_complete,
+                pending["occurrence"],
+                attempt=pending["attempt"],
+                outputs=pending["outputs"] or {},
+                result=pending["result"],
+                result_sha256=pending["result_sha256"],
+                by=pending["claimant"],
+            )
+        else:
+            ack = pl._call(
+                "run-fail",
+                h.run_fail,
+                pending["occurrence"],
+                attempt=pending["attempt"],
+                reason=pending["reason"],
+                result_sha256=pending["result_sha256"],
+                by=pending["claimant"],
+            )
     _crash("after-submit", pending["element"], owner)
     rec = {"ack": ack.get("ack"), "replayed": bool(ack.get("replayed")), "kind": pending["kind"]}
     adir = pl.run.path / "attempts" / pending["attempt"]
     if persist_ack:
-        _recheck(pl.run)
-        prior = _read(adir / "ack.json")
-        if prior is None:
-            T._write_json(adir / "ack.json", {**rec, "acked_at": _now()})
-        elif rec["replayed"]:
-            T._write_json(adir / "ack.json", {**prior, "replays": int(prior.get("replays", 0)) + 1})
+        with _submission_guard(pl, pending):
+            prior = _read(adir / "ack.json")
+            if prior is None:
+                T._write_json(adir / "ack.json", {**rec, "acked_at": _now()})
+            elif rec["replayed"]:
+                T._write_json(adir / "ack.json", {**prior, "replays": int(prior.get("replays", 0)) + 1})
     return {
         "attempt": pending["attempt"],
         **rec,
@@ -1462,6 +1515,11 @@ class Controller:
         lease_pid: int | None = None,
     ):
         self.pl, self.run = pl, pl.run
+        from .observer_control import capture_generation
+
+        self.control_generation = getattr(pl, "control_generation", None)
+        if self.control_generation is None:
+            self.control_generation = capture_generation(self.run, read_only=True)
         self.pol = Y.Policy(pl)
         self.raw_workspace = getattr(pl, "sync_workspace", workspace)
         if "okf-sync" in getattr(pl, "manifest", {}).get("processes", {}):
@@ -1491,7 +1549,10 @@ class Controller:
     def acquire(self) -> dict:
         """Take the run's controller lease: free, expired, held by a dead process, or ours. Each
         new holder gets a higher fencing token; a fenced controller stops mutating."""
+        from .observer_control import check_generation
+
         with _controller_lock(self.run):
+            check_generation(self.run, self.control_generation)
             cur = _controller_doc(self.run)
             if self.native_id is None:
                 reject_native(cur)
@@ -1542,6 +1603,7 @@ class Controller:
                 cur.update(
                     token=token,
                     lease={
+                        "control_generation": self.control_generation,
                         "owner": self.owner,
                         "token": token,
                         "pid": self.lease_pid,
@@ -1567,6 +1629,7 @@ class Controller:
         return (
             self.token is not None
             and (self.native_id is None or cur.get("native", {}).get("launch_id") == self.native_id)
+            and lease.get("control_generation", self.control_generation) == self.control_generation
             and cur.get("token") == lease.get("token") == self.token
             and lease.get("owner") == self.owner
             and lease.get("pid") == self.lease_pid
@@ -1575,6 +1638,9 @@ class Controller:
         )
 
     def _require_lease(self, cur: dict, now: float) -> dict:
+        from .observer_control import check_generation
+
+        check_generation(self.run, self.control_generation)
         if self.native_id:
             native = cur.get("native") or {}
             if (
@@ -1608,7 +1674,14 @@ class Controller:
             launch = (doc.get("native") or {}).get("launch_id") or (doc.get("prompt") or {}).get("prompt_id")
             doc.update(
                 dispatch_attempt=attempt,
-                dispatch_claim=dict(attempt=attempt, owner=owner, launch=launch, token=self.token, tool=tool),
+                dispatch_claim=dict(
+                    attempt=attempt,
+                    owner=owner,
+                    launch=launch,
+                    token=self.token,
+                    tool=tool,
+                    control_generation=self.control_generation,
+                ),
             )
             _write_controller_doc(self.run, doc)
 
@@ -1627,6 +1700,8 @@ class Controller:
             self._require_lease(cur, now)["expires"] = now + self.ttl
             cur.update(heartbeat=now, heartbeat_at=_now())
             if phase is not None:
+                if info:
+                    info["control_generation"] = self.control_generation
                 cur.update(phase=phase, current=info or None)
             _write_controller_doc(self.run, cur)
 
@@ -1942,6 +2017,11 @@ class Controller:
     def run_loop(self, max_steps: int = 500) -> dict:
         self.acquire()
         try:
+            from .observer_delivery import verification_gate
+
+            if parked := verification_gate(self.pl, _controller_doc(self.run)):
+                self.release(parked['result'])
+                return parked
             if self.sessions:
                 for role in ROLES:
                     if role == WORKER and Q.PID in getattr(self.pl, "manifest", {}).get("processes", {}):
@@ -1949,6 +2029,9 @@ class Controller:
                     self.sessions.ensure(role)
             self.beat("settling")
             settled = self.settle()
+            from .observer_delivery import boundary
+
+            boundary(self)
             blocked = self.prepare()
             if blocked:
                 self.release("blocked")
@@ -2003,7 +2086,15 @@ class Controller:
         ``blocked-human`` with the open requests, ``in-progress``)."""
         self.acquire()
         self.beat("step")
+        from .observer_delivery import verification_gate
+
+        if parked := verification_gate(self.pl, _controller_doc(self.run)):
+            self.finish_step(parked['result'])
+            return parked
         settled = self.settle()
+        from .observer_delivery import boundary
+
+        boundary(self)
         blocked = self.prepare()
         if blocked:
             self.finish_step("blocked-human")
@@ -2042,6 +2133,10 @@ class Controller:
         with _controller_lock(self.run):
             # A rejected manual dispatch must not take the lease needed by a foreground reply.
             doc = _controller_doc(self.run)
+            from .observer_delivery import verification_gate
+
+            if parked := verification_gate(self.pl, doc):
+                return parked
             if not doc.get("mode"):
                 Q.reject_dispatch(_bound_packet(self.run, attempt, doc=doc))
             self.acquire()
@@ -2060,7 +2155,10 @@ class Controller:
             if isinstance(self.worker, AcpxWorker):
                 with _controller_lock(self.run):
                     self.worker.timeout = _dispatch_timeout(self.run, launch_prompt_id, self.worker.timeout)
-            return self._dispatch_packet(attempt, adir, packet)
+            from .observer_shutdown import dispatcher
+
+            with dispatcher(self.run, attempt, self.control_generation):
+                return self._dispatch_packet(attempt, adir, packet)
 
     def _dispatch_packet(self, attempt: str, adir: Path, packet: dict) -> dict:
         Q.reject_dispatch(packet)
@@ -2495,7 +2593,11 @@ def _alive(pid: int | None) -> bool:
 # ---------------------------------------------------------------------- the launcher
 
 
-def _controller_doc(run: G.Run) -> dict:
+def _controller_doc(run: G.Run, *, allow_stopped=False) -> dict:
+    if not allow_stopped:
+        from .observer_control import require_active
+
+        require_active(run)
     return _read(run.path / CONTROLLER_FILE) or {"schema": CONTROLLER_SCHEMA, "token": 0}
 
 
@@ -2589,7 +2691,13 @@ def _turn_digest(run, prompt, sessions, proof, expires):
 
 
 def _check_turn(ctl, doc, proof):
+    from .observer_control import check_generation
+
     p = _active_prompt(doc)
+    if p:
+        check_generation(
+            ctl.run, p.get("control_generation", 1 if ctl.run.meta.get("control_version") else 0)
+        )
     turn = doc.get("turn") or {}
     if not p or not proof or len(proof) != 32 or not p.get("tick") or not p.get("boot"):
         _deny_turn()
@@ -2987,6 +3095,32 @@ def _final_observation(pl, pinned, pdir):
         PB.discard_read_view()
 
 
+@contextlib.contextmanager
+def _prepared_launch(pl, sessions, controller):
+    from .observer_control import capture_generation, check_generation
+
+    run = pl.run
+    generation = getattr(pl, "control_generation", None)
+    if generation is None:
+        generation = capture_generation(run)
+    with launch_guard(run):
+        with _controller_lock(run):
+            check_generation(run, generation)
+            doc = _controller_doc(run)
+            select_controller(run, doc, controller)
+            reject_native(doc)
+            if _active_prompt(doc):
+                raise MomoError("controller-busy", "controller prompt still active")
+            # A surviving writer or a recovery hold must not touch either session.
+            if refusal := recovery_gate(pl, doc):
+                yield refusal
+                return
+        records = {role: sessions.ensure(role) for role in ROLES}
+        with _controller_lock(run):
+            check_generation(run, generation)
+            yield records
+
+
 def launch_controller(
     pl: P.Planner,
     sessions: Sessions,
@@ -3008,7 +3142,9 @@ def launch_controller(
             raise MomoError("usage", "native accepts only a caller timeout with wait")
         return launch(pl, sessions, workspace, timeout, wait, wait_timeout)
     controller_timeout = 1800 if controller_timeout is None else controller_timeout
-    with launch_guard(run), _controller_lock(run):
+    with _prepared_launch(pl, sessions, controller) as records:
+        if 'result' in records:
+            return records
         select_controller(run, _controller_doc(run), controller)
         doc = _controller_doc(run)
         reject_native(doc)
@@ -3018,7 +3154,7 @@ def launch_controller(
         if wait and pl.store.store_identity()["store_id"] != pinned.uuid:
             raise MomoError("store-identity-mismatch", "The launch store differs from the recorded run")
         proc, receipt, pdir = _launch_prompt(
-            pl, sessions, workspace, timeout, controller_timeout, wait_timeout, wait
+            pl, sessions, workspace, timeout, controller_timeout, wait_timeout, wait, records
         )
     if not wait:
         return {"result": "ok", "action": "launched", "receipt": receipt}
@@ -3083,7 +3219,9 @@ def recovery_gate(pl, doc):
     """Check interrupted effects under launch and controller exclusion before reserving work."""
     if _active_prompt(doc):
         return None
-    return recovery.preflight(pl, doc)
+    from .observer_delivery import verification_gate
+
+    return verification_gate(pl, doc) or recovery.preflight(pl, doc)
 
 
 def guard_dispatch(run, doc):
@@ -3096,7 +3234,7 @@ def guard_dispatch(run, doc):
 
 
 def _launch_prompt(
-    pl: P.Planner, sessions: Sessions, workspace: Path, timeout, controller_timeout, wait_timeout, wait
+    pl: P.Planner, sessions: Sessions, workspace: Path, timeout, controller_timeout, wait_timeout, wait, recs
 ) -> tuple[subprocess.Popen, dict, Path]:
     """Launch and register one prompt while the caller holds the controller lock."""
     run = pl.run
@@ -3113,10 +3251,12 @@ def _launch_prompt(
             f"controller prompt {busy['prompt_id']} (pid {busy['pid']}) is still running",
             **busy,
         )
-    recs = {r: sessions.ensure(r) for r in ROLES}
     if not doc.get("prompts"):
         doc["prompts"] = _prompt_history(run)
     n = len(doc.get("prompts") or []) + 1
+    from .observer_control import capture_generation
+
+    generation = capture_generation(run)
     prompt_id = f"prompt-{n:03d}"
     previous = _launch_timeout(run, doc)
     pdir = run.path / "controller" / prompt_id
@@ -3155,6 +3295,7 @@ def _launch_prompt(
     receipt = {
         "mode": "agent",
         "protocol": 1,
+        "control_generation": generation,
         **budgets,
         "prompt_id": prompt_id,
         "pid": proc.pid,
@@ -3188,11 +3329,11 @@ def _launch_prompt(
         sessions=packet["sessions"],
     )
     _write_controller_doc(run, doc)
-    _publish_grant(grant, proof, proc, controller_timeout)
+    _publish_grant(grant, proof, proc, controller_timeout, run, prompt_id)
     return proc, receipt, pdir
 
 
-def _publish_grant(grant, proof, proc, timeout):
+def _publish_grant(grant, proof, proc, timeout, run, prompt_id):
     # The launcher can exit immediately. A detached janitor owns just this private
     # directory, never a path supplied by the run document or a reused session.
     try:
@@ -3200,14 +3341,29 @@ def _publish_grant(grant, proof, proc, timeout):
             os.fchmod(stream.fileno(), 0o600)
             stream.write(proof)
         grant.with_suffix(".new").rename(grant)
-        subprocess.Popen(
-            [sys.executable, "-I", "-S", "-c", _REAP_TURN, str(proc.pid), str(timeout)],
-            cwd=grant.parent,
-            start_new_session=True,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        from .observer_shutdown import launch
+
+        def start_poller():
+            return subprocess.Popen(
+                [
+                    sys.executable,
+                    "-I",
+                    "-S",
+                    "-c",
+                    _REAP_TURN,
+                    str(proc.pid),
+                    str(timeout),
+                    str(run.path / "control.json"),
+                    str(run.run_id),
+                ],
+                cwd=grant.parent,
+                start_new_session=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+
+        launch(run, "turn-poller", start_poller, turn=prompt_id)
     except OSError:
         proc.terminate()
         grant.unlink(missing_ok=True)
@@ -3217,11 +3373,17 @@ def _publish_grant(grant, proof, proc, timeout):
 
 
 _REAP_TURN = """
-import os, sys, time
+import json, os, signal, sys, time
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 pid = int(sys.argv[1])
 end = time.monotonic() + int(sys.argv[2])
 try:
     while time.monotonic() < end:
+        if os.path.isfile(sys.argv[3]):
+            with open(sys.argv[3]) as stream:
+                control = json.load(stream)
+            if control.get('run_id') != sys.argv[4] or control.get('stop'):
+                break
         os.kill(pid, 0)
         if sys.platform.startswith('linux'):
             with open(f'/proc/{pid}/stat') as stat:

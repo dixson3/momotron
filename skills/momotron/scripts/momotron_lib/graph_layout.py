@@ -1380,6 +1380,23 @@ def start(
                 "store_uuid": rerun_of.meta["store"]["store_uuid"],
             },
         }
+        meta["control_version"] = 1
+        control = {
+            "generation": 1,
+            "run_path": str(run_dir.resolve()),
+            "run_id": run_id,
+            "plan_name": plan.name,
+            "plan_digest": v.digest,
+            "inputs_manifest_sha256": meta["inputs_manifest_sha256"],
+            "project": str(plan.project_root),
+            "backend": b.name,
+            **meta["store"],
+        }
+        L.atomic_write(
+            run_dir / "control.json",
+            (json.dumps(control, sort_keys=True) + "\n").encode(),
+            durable=True,
+        )
         _write_json(run_dir / RUN_FILE, meta)  # last: the run exists only once this is published
     except BaseException:
         b.discard(pim, store_dir)
