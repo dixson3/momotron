@@ -399,13 +399,22 @@ def accept(pl, attempt, reply, owner=None):
                 raise MomoError("pim-result-conflict", "Different proposal already submitted")
             check(
                 {k: v for k, v in pending.items() if k not in ("persisted_at", "accepted_seq")}
-                == X._pending(packet, attempt, oc, d.claimant)
+                == _expected_pending(pl, pending, packet, attempt, oc, d.claimant)
             )
         return X.submit(
             pl, pr, packet["occurrence"], attempt, oc, d.claimant, packet["owner"], packet["element"]
         )
     except (ValueError, OSError, TypeError, KeyError, IndexError, RecursionError, AttributeError):
         raise MomoError("okf-proposal-invalid", "Invalid or stale proposal") from None
+
+
+def _expected_pending(pl, pending, packet, attempt, outcome, claimant):
+    from . import graph_execute as X
+
+    expected = X._pending(packet, attempt, outcome, claimant)
+    if pl.run.meta.get("control_version") or "control_generation" in pending:
+        expected["control_generation"] = pl.control_generation
+    return expected
 
 
 def verify_pending(pl, pending):
@@ -422,5 +431,5 @@ def verify_pending(pl, pending):
     check(oc.kind == "complete" and not oc.evidence["redactions"] and oc.outputs == reply["outputs"])
     check(
         {k: v for k, v in pending.items() if k not in ("persisted_at", "accepted_seq")}
-        == X._pending(packet, attempt, oc, d.claimant)
+        == _expected_pending(pl, pending, packet, attempt, oc, d.claimant)
     )

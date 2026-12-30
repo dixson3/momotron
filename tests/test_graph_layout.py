@@ -599,6 +599,14 @@ def test_historical_run_reopens_and_reserves_its_id(
     with monkeypatch.context() as patch:
         patch.setattr(plan, "_allocate_run_dir", allocate_legacy)
         original = G.start(plan, pim_binding, backend=backend)
+    # Historical runs predate the location-bound generation control record.
+    # Model that format before copying the portable EDN fixture.
+    old_root = plan.run(original["run_id"]).path
+    meta_path = old_root / G.RUN_FILE
+    old_meta = json.loads(meta_path.read_text())
+    del old_meta["control_version"]
+    G._write_json(meta_path, old_meta)
+    (old_root / "control.json").unlink()
     reopen_project = project
     if backend == "edn":
         reopen_project = tmp_path / "copy"
