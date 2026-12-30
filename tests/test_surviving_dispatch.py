@@ -1,11 +1,14 @@
 """Interrupt real CLI processes only in the disposable graph fixture."""
 
+import base64
 import ctypes
 import errno
 import json
 import os
+import shutil
 import signal
 import struct
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -24,9 +27,97 @@ pytestmark = [
 ]
 
 
+def _instrument_adapter(home, server, config, request):
+    # A unique HOME and adapter marker keep cleanup inside this fixture, even on timeout.
+    marker = home / "server-processes"
+    # Record exec arguments separately from acpx's own logs. No environment dump.
+    capture = home / "capture"
+    capture.mkdir()
+    argv_log = capture / "launched.jsonl"
+    (capture / "sitecustomize.py").write_text(
+        "import json, os, sys\n"
+        "def note(event, items):\n"
+        '    if event in ("subprocess.Popen", "os.exec"):\n'
+        f'        with open({str(argv_log)!r}, "a") as out:\n'
+        "            print(json.dumps(items[1], default=str), file=out)\n"
+        "sys.addaudithook(note)\n"
+    )
+
+    def stop_fixture():
+        if not marker.exists():
+            return
+        deadline = time.monotonic() + 7
+        pids = [int(pid) for pid in marker.read_text().splitlines()]
+        while time.monotonic() < deadline and any(wd.process_identity(pid) for pid in pids):
+            time.sleep(0.1)
+        for pid in pids:
+            if wd.process_identity(pid):
+                command = subprocess.run(
+                    ["ps", "-o", "args=", "-p", str(pid)], text=True, capture_output=True, timeout=5
+                )
+                if str(marker) in command.stdout and str(server) in command.stdout:
+                    os.kill(pid, signal.SIGTERM)
+
+    request.addfinalizer(stop_fixture)
+    cfg = json.loads(config.read_bytes())
+    cfg["agents"]["local"]["command"] += f' --process-log "{marker}"'
+    config.write_text(json.dumps(cfg))
+    return capture, argv_log
+
+
+def _verify_actor_receipts(
+    tmp_path, pl, fake_acpx, workspace, home, argv_log, isolated, proofs, attempts, out, reply
+):
+    first, second = (workspace / "controller-sessions").read_text().splitlines()
+    assert first == second and first != proofs[0]["acp_session_id"]
+    report = (workspace / "private-probe-report").read_text().splitlines()
+    assert report == ["worker 2"] * 3 + ["stale 2"], report
+    assert reply["result"] == out["result"] == "completed", reply
+    events = [
+        json.loads(line) for line in (pl.run.path / "sessions/write-denials.jsonl").read_bytes().splitlines()
+    ]
+    assert {event["attempt"] for event in events if event["claimed"] == "worker"} == {
+        p["attempt"] for p in proofs
+    }
+    assert all(evt["actor"] == "unknown" for evt in events)
+    assert events[-1]["launch"] == reply["receipt"]["prompt_id"] and events[-1]["attempt"] is None
+    from test_graph_record import _archive_cli
+
+    saved = home / ".controller-test-proof"
+    token = saved.read_bytes()
+    saved.unlink()
+    assert len(token) == 32
+    args_log = argv_log.read_bytes()
+    assert b"--controller-fd" in args_log and b"--timeout" in args_log
+    assert b"controller-step" in args_log and b"dispatch" in args_log
+    sealed, result = _x(tmp_path, pl, fake_acpx, "publish", "--workspace", workspace, env=isolated)
+    assert sealed == 0, result
+    moved = tmp_path / "published"
+    shutil.copytree(pl.run.path, moved, ignore=shutil.ignore_patterns("store"))
+    assert _archive_cli(tmp_path, pl, "verify", moved)[0] == 0
+    private = (token, token.hex().encode(), base64.b64encode(token))
+    assert not any(value in json.dumps([out, reply, result]).encode() for value in private)
+    for path in tmp_path.rglob("*"):
+        if path.is_file() and not path.is_symlink():
+            data = path.read_bytes()
+            assert not any(s in data for s in private), path
+    assert (workspace / "transport-receipts").read_text().splitlines() == ["worker"] * 3
+    for launch in (out["receipt"], reply["receipt"]):
+        assert (
+            launch["worker_timeout"] == 37
+            and launch["controller_timeout"] == 85
+            and launch["wait_timeout"] == 100
+        )
+    assert all(
+        json.loads(path.read_bytes())["seconds"] == 37 for path in attempts.glob("*/worker-deadline.json")
+    )
+
+
 @pytest.mark.parametrize("wrapped", [False, True])
-@pytest.mark.parametrize("mismatch", [False, True])
-def test_local_acpx_worker(setup, workspace, tmp_path, fake_acpx, wrapped, mismatch):
+@pytest.mark.parametrize(("mode", "mismatch"), [("native", False), ("native", True), ("agent", False)])
+def test_local_acpx_worker(
+    setup, workspace, tmp_path, fake_acpx, wrapped, mismatch, mode, request, monkeypatch
+):
     real = os.getenv("MOMOTRON_TEST_ACPX")
     if not real:
         pytest.skip("set MOMOTRON_TEST_ACPX to the acpx 0.27.4 executable")
@@ -39,32 +130,63 @@ def test_local_acpx_worker(setup, workspace, tmp_path, fake_acpx, wrapped, misma
     config = home / ".acpx/config.json"
     config.parent.mkdir(parents=True)
     server = Path(__file__).with_name("scripted_acp.py").resolve()
-    config.write_text(
-        json.dumps({"agents": {"local": {"command": f'{sys.executable} "{server}"'}}, "ttl": 3})
-    )
+    command = f'{sys.executable} "{server}"'
+    if mode == "agent":
+        command += " --unique-sessions"
+    config.write_text(json.dumps({"agents": {"local": {"command": command}}, "ttl": 3}))
+    capture, argv_log = _instrument_adapter(home, server, config, request)
     (fake_acpx["bin"] / "acpx").unlink()
     (fake_acpx["bin"] / "acpx").symlink_to(transport if wrapped else real)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("MOMORUN_ACPX", real)
+    isolated = {"HOME": str(home), "MOMORUN_ACPX": real, "PYTHONPATH": str(capture)}
     if mismatch:
         (workspace / "mismatch").touch()
+    bounded = (
+        ("--controller-timeout", "85", "--wait-timeout", "100", "--timeout", "37") if mode == "agent" else ()
+    )
     code, out = _x(
         tmp_path,
         pl,
         fake_acpx,
         "execute",
         "--controller",
-        "native",
+        mode,
+        *bounded,
         "--workspace",
         workspace,
         "--acpx-agent",
         "local",
         "--wait",
-        env={"HOME": str(home), "MOMORUN_ACPX": real},
+        env=isolated,
     )
     attempts = pl.run.path / "attempts"
     proofs = [json.loads(p.read_bytes()) for p in attempts.glob("*/worker-completion.json")]
     assert proofs, out
     assert len({p["acpx_record_id"] for p in proofs}) == 1
-    assert all(p["acp_session_id"] == "local-test" and p["ownership"] == "delegated" for p in proofs)
+    assert len({p["acp_session_id"] for p in proofs}) == 1
+    if mode == "native":
+        assert all(p["acp_session_id"] == "local-test" for p in proofs)
+    assert all(p["ownership"] == "delegated" for p in proofs)
+    if mode == "agent":
+        assert code == 0, out
+        again, reply = _x(
+            tmp_path,
+            pl,
+            fake_acpx,
+            "execute",
+            *bounded,
+            "--workspace",
+            workspace,
+            "--acpx-agent",
+            "local",
+            "--wait",
+            env=isolated,
+        )
+        assert again == 0, reply
+        _verify_actor_receipts(
+            tmp_path, pl, fake_acpx, workspace, home, argv_log, isolated, proofs, attempts, out, reply
+        )
     assert len(proofs) == (1 if mismatch else 3), out
     assert bool(code) == mismatch, out
     if mismatch:
@@ -465,8 +587,6 @@ def check_parked(pl, workspace, tmp_path, fake, directory, reason, controller="a
 
 
 def verify_delivery(pl, workspace, tmp_path, fake, directory):
-    import shutil
-
     from test_graph_record import _archive_cli, _cli
 
     attempt = directory.name

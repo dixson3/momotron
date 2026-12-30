@@ -29,6 +29,17 @@ def planner(tmp_path) -> Any:
     return SimpleNamespace(pim=None, run=run, store=store)
 
 
+def launch_sessions(planner, launch):
+    return SimpleNamespace(
+        cwd=planner.run.path,
+        agent="fake",
+        model=None,
+        name=lambda r: r,
+        ensure=lambda r: {"session_name": r, "native": {}},
+        launch=launch,
+    )
+
+
 def controller(planner, owner="owner", **kwargs):
     return X.Controller(planner, planner.run.path, kwargs.pop("worker", None), owner=owner, **kwargs)
 
@@ -165,7 +176,7 @@ def test_launch_serializes_prompt_registration(planner, monkeypatch):
         assert can_register.wait(timeout=5)
         return SimpleNamespace(pid=os.getpid())
 
-    sessions: Any = SimpleNamespace(ensure=lambda r: {"session_name": r, "native": {}}, launch=launch)
+    sessions: Any = launch_sessions(planner, launch)
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(X.launch_controller, planner, sessions, planner.run.path, controller="agent")
         try:
@@ -184,7 +195,15 @@ def test_old_waiter_does_not_overwrite_new_prompt(planner, monkeypatch):
     pid = os.getpid()
     alive = {pid}
     monkeypatch.setattr(X, "_alive", lambda p: p in alive)
-    monkeypatch.setattr(X, "controller_packet", lambda *args: {"sessions": {}})
+    monkeypatch.setattr(X, "process_identity", lambda p: str(p))
+    monkeypatch.setattr(X, "controller_packet", lambda *args: {"sessions": {r: r for r in X.ROLES}})
+    grants = {}
+
+    def publish(path, proof, proc, timeout):
+        grants[proc.pid] = proof
+        path.parent.rmdir()
+
+    monkeypatch.setattr(X, "_publish_grant", publish)
 
     def final_observation(pl, pinned, directory):
         assert pinned.uuid == "lease-test" and directory.name == "prompt-001"
@@ -202,13 +221,28 @@ def test_old_waiter_does_not_overwrite_new_prompt(planner, monkeypatch):
             X.launch_controller(planner, sessions, workspace, controller="agent")["receipt"]["prompt_id"]
             == "prompt-002"
         )
-        controller(planner, lease_pid=pid + 1).acquire()
+        sessions.receipt = sessions.ensure
+        ctl = controller(planner, owner=X.CONTROLLER, sessions=sessions)
+        ctl.request = (
+            SimpleNamespace(
+                action="controller-step",
+                controller=None,
+                controller_timeout=None,
+                wait_timeout=None,
+                wait=False,
+                timeout=None,
+                launch_prompt_id=None,
+                max_steps=500,
+            ),
+            grants[pid + 1],
+        )
+        ctl.acquire()
         return 0
 
     def launch(*args, **kwargs):
         return SimpleNamespace(pid=pid if pid in alive else pid + 1, wait=wait)
 
-    sessions: Any = SimpleNamespace(ensure=lambda r: {"session_name": r, "native": {}}, launch=launch)
+    sessions: Any = launch_sessions(planner, launch)
     out = X.launch_controller(planner, sessions, workspace, wait=True, controller="agent")
     assert out["receipt"]["prompt_id"] == "prompt-001" and out["receipt"]["exit"] == 0
     doc = X._controller_doc(run)

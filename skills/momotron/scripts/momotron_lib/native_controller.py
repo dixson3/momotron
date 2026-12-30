@@ -223,6 +223,13 @@ def child(plan, run_id, launch_id, site, project=None, given_path=None, run_dir=
                 ctl.recover_native(sessions)
                 outcome = drive(ctl, sessions, receipt)
     except Exception as exc:
+        if (
+            isinstance(exc, MomoError)
+            and exc.code in ("controller-fenced", "result-conflict", "controller-busy")
+            and ctl
+            and ctl.token is not None
+        ):
+            X.denials.record(run, "execute", exc.code, native=launch_id)
         outcome = {
             "result": "blocked-human"
             if isinstance(exc, MomoError) and exc.code == "controller-busy"
@@ -249,7 +256,9 @@ def finish(run, launch_id, ctl, outcome):
             and current["phase"] in ("starting", "running")
         ):
             if ctl and ctl.token is not None:
-                if not ctl._owns_lease(doc) or doc["lease"]["expires"] <= time.time():
+                try:
+                    ctl._require_lease(doc, time.time())
+                except MomoError:
                     return
                 doc["lease"] = None
             current.update(

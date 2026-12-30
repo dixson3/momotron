@@ -45,7 +45,9 @@ import contextlib
 import datetime as _dt
 import fcntl
 import fnmatch
+import functools
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -54,6 +56,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -62,6 +65,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, NoReturn
 
 from . import entry_argv
+from . import graph_denials as denials
 from . import graph_layout as G
 from . import graph_planning as P
 from . import graph_policy as Y
@@ -314,38 +318,43 @@ class AcpxWorker:
         Q.reject_dispatch(packet)
         adir = Path(packet["result_path"]).parent
         pf = adir / "packet.json"
-        packet = rewrites.live_packet(self.sessions.run, pf) or packet
-        Q.reject_dispatch(packet)
+        if _bound_packet(self.sessions.run, packet["attempt"]) != packet:
+            raise MomoError("result-conflict", "packet changed before worker prompt")
         receipt = self.sessions.ensure(WORKER)
         challenge = uuid.uuid4().hex
-        if _read(pf) != packet:
-            T._write_json(pf, packet)
-        prompt = adir / "prompt.md"
-        prompt.write_text(
-            "You are the worker session of a Momotron graph run.\n"
-            f"Read the context packet at: {adir / 'packet.json'}\n"
-            "Follow its role or instructions, work only in its workspace, and when you are done "
-            f"write the result JSON to: {packet['result_path']}\n"
-            f"Include these top-level fields outside outputs: worker_version=1 (integer), "
-            f"attempt={packet['attempt']}, challenge={challenge}. "
-            "For synchronous work set ownership=direct to attest you used no delegates, closed all "
-            "artifact writes and publish this reply as your final write. For delegated work set "
-            "ownership=delegated and have the last writer close all writes and write the exact "
-            f"token {challenge} without newline to {adir / 'worker-writer.done'} after the reply.",
-            encoding="utf-8",
-        )
         deadline = self.deadline
+        with deadline.guard() if deadline else contextlib.nullcontext():
+            if _bound_packet(self.sessions.run, packet["attempt"]) != packet:
+                raise MomoError("result-conflict", "worker packet changed during session setup")
+            if _read(pf) != packet:
+                T._write_json(pf, packet)
+            prompt = adir / "prompt.md"
+            prompt.write_text(
+                "You are the worker session of a Momotron graph run.\n"
+                f"Read the context packet at: {adir / 'packet.json'}\n"
+                "Follow its role or instructions, work only in its workspace, and when you are done "
+                f"write the result JSON to: {packet['result_path']}\n"
+                f"Include these top-level fields outside outputs: worker_version=1 (integer), "
+                f"attempt={packet['attempt']}, challenge={challenge}. "
+                "For synchronous work set ownership=direct to attest you used no delegates, closed all "
+                "artifact writes and publish this reply as your final write. For delegated work set "
+                "ownership=delegated and have the last writer close all writes and write the exact "
+                f"token {challenge} without newline to {adir / 'worker-writer.done'} after the reply.",
+                encoding="utf-8",
+            )
         if deadline:
             deadline.session = receipt
             deadline.challenge = challenge
         p = self.sessions.prompt(
             WORKER, prompt, self.timeout, parent=f"dispatch:{packet['attempt']}", deadline=deadline
         )
+        _safe_attempt(self.sessions.run, packet["attempt"])
         if deadline and deadline.expired():
             deadline.observe_result(Path(packet["result_path"]))
             if deadline.expired():
                 return deadline.failure()
-        (adir / "worker.log").write_text(f"acpx exit {p.returncode}\n", encoding="utf-8")
+        with deadline.guard() if deadline else contextlib.nullcontext():
+            (adir / "worker.log").write_text(f"acpx exit {p.returncode}\n", encoding="utf-8")
         try:
             reply = rewrites.live_json(self.sessions.run.path, Path(packet["result_path"]))
             if reply is not None:
@@ -356,6 +365,74 @@ class AcpxWorker:
 
 
 # --------------------------------------------------------------------------- driver
+
+
+def _packet_identity(packet):
+    return hashlib.sha256(T.canonical(packet)).hexdigest()
+
+
+def _safe_attempt(run, attempt):
+    directory = run.path / "attempts" / _require_attempt(attempt)
+    if directory.resolve() != run.path.resolve() / "attempts" / attempt:
+        raise MomoError("result-conflict", "attempt directory redirected", attempt=attempt)
+    for name in (
+        "packet.json",
+        "result.json",
+        "pending.json",
+        "ack.json",
+        "worker-writer.done",
+        "worker-deadline.json",
+        "worker-completion.json",
+        "native-submission.json",
+        "attempt.json",
+        "prompt.md",
+        "worker.log",
+    ):
+        path = directory / name
+        if os.path.lexists(path) and (path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1):
+            raise MomoError("result-conflict", "unsafe attempt destination", attempt=attempt)
+    return directory
+
+
+def _bound_packet(run, attempt, *, doc=None):
+    directory = _safe_attempt(run, attempt)
+    doc = _controller_doc(run) if doc is None else doc
+    try:
+        packet = rewrites.live_packet(run, directory / "packet.json")
+    except (OSError, ValueError, RecursionError) as exc:
+        raise MomoError("result-conflict", "unreadable dispatch packet", attempt=attempt) from exc
+    if packet is not None and not isinstance(packet, dict):
+        raise MomoError("result-conflict", "invalid dispatch packet", attempt=attempt)
+    digest = (doc.get("issued_packets") or {}).get(attempt)
+    if not digest:
+        if doc.get("mode") in ("agent", "native") and not Q.protected(packet):
+            raise MomoError("controller-busy", "worker packet has no issuance proof", attempt=attempt)
+        return packet
+    if (
+        not packet
+        or _packet_identity(packet) != digest
+        or packet.get("attempt") != attempt
+        or packet.get("run_id") != run.run_id
+        or packet.get("result_path") != str(directory / "result.json")
+    ):
+        raise MomoError("result-conflict", "issued packet changed", attempt=attempt)
+    return packet
+
+
+def _current_worker(pl, attempt, packet):
+    PB.discard_read_view()
+    actor = packet.get("actor") or WORKER
+    pr = T.ProcRun(packet["pid"], packet["process_run"], packet["namespace"])
+    row = pl._disp(actor).require_current(pr, packet["occurrence"], attempt)
+    claim = row["attempts"][-1]
+    if (
+        packet["namespace"] != pl._ns(pr.pid)
+        or row["element"] != packet["element"]
+        or claim.get("actor") != actor
+        or claim.get("status") != "running"
+        or row["status"] != "running"
+    ):
+        raise MomoError("result-conflict", "worker claim changed", attempt=attempt)
 
 
 class Driver:
@@ -423,7 +500,48 @@ class Driver:
             steps += 1
         return {"steps": steps}
 
-    def _step(
+    def _step(self, pr, row, attempt, params, extra, agent_actor):
+        ctl = getattr(self, "controller", None)
+        with ctl._lease_guard() if ctl else contextlib.nullcontext():
+            issued = self._issue(pr, row, attempt, params, extra, agent_actor)
+        if callable(issued):
+            with ctl._keepalive() if ctl else contextlib.nullcontext():
+                issued()
+        elif issued is not None:
+            attempt, packet = issued
+            assert self.deliver is not None
+            self.deliver(attempt, packet, self.owner)
+
+    def _deliver_agent(self, packet, attempt):
+        ctl = getattr(self, "controller", None)
+        assert self.agent is not None
+        reply = self.agent(packet)
+        with ctl._lease_guard() if ctl else contextlib.nullcontext():
+            accept_reply(self.pl, attempt, reply, self.owner)
+
+    def _run_tool(self, dispatcher, step, attempt):
+        ctl = getattr(self, "controller", None)
+        if ctl:
+            with ctl._lease_guard():
+                dispatcher.require_current(step.pr, step.occurrence, attempt)
+            dispatcher.effect_guard = ctl._lease_guard
+        execute_tool = dispatcher.execute
+        outcome = execute_tool(step, attempt)
+        with ctl._lease_guard() if ctl else contextlib.nullcontext():
+            _crash("after-effect", step.element, self.owner)
+            submit(
+                self.pl,
+                step.pr,
+                step.occurrence,
+                attempt,
+                outcome,
+                dispatcher.claimant,
+                self.owner,
+                step.element,
+                workspace=dispatcher.raw_workspace if step.pr.pid == Q.PID else None,
+            )
+
+    def _issue(
         self,
         pr: T.ProcRun,
         row: dict,
@@ -431,7 +549,7 @@ class Driver:
         params: dict,
         extra: dict | None,
         agent_actor: str,
-    ) -> None:
+    ) -> tuple[str, dict] | Callable[[], None] | None:
         d = self.pl._disp(P.MOMOTRON, self.workspace, params)
         if pr.pid == "okf-sync":
             d.sync_context = getattr(self, "sync_context", None)
@@ -440,7 +558,9 @@ class Driver:
             d.raw_workspace = getattr(self, "raw_workspace", self.workspace)
         if row.get("kind") not in (None, "task"):  # a gateway: pim routes on the previous outputs
             if attempt is None:
+                _recheck(self.pl.run)
                 d.claim(pr, row["occurrence"])
+            _recheck(self.pl.run)
             self.pl._call(
                 "run-complete",
                 d._h(pr.namespace).run,
@@ -487,53 +607,36 @@ class Driver:
                     "controller-busy", f"inspect attempt {attempt}: tool effects unconfirmed", attempt=attempt
                 )
             if attempt is None:
+                _recheck(self.pl.run)
                 attempt = str(d.claim(pr, step.occurrence)["attempt"])
                 _crash("after-claim", step.element, self.owner)
-            with contextlib.ExitStack() as fence:
-                if step.element == "okf-sync#sync/finish":
-                    fence.enter_context(self.controller._keepalive())
-                    fence.enter_context(self.controller._lease_guard())
-                if (
-                    getattr(self, "controller", None)
-                    and self.controller.native_id
-                    and step.element != "okf-sync#sync/finish"
-                ):
-                    directory = self.pl.run.path / "attempts" / attempt
-                    directory.mkdir(exist_ok=True, parents=True)
-                    self.controller.pin_claim(attempt, self.owner, tool=True)
-                    with self.controller._lease_guard():
-                        (directory / "native-effect").touch(exist_ok=False)
-                dispatch = d.execute
-                oc = dispatch(step, attempt)
-                if (
-                    getattr(self, "controller", None)
-                    and self.controller.native_id
-                    and step.element != "okf-sync#sync/finish"
-                ):
-                    fence.enter_context(self.controller._lease_guard())
-                _crash("after-effect", step.element, self.owner)
-                submit(
-                    self.pl,
-                    pr,
-                    step.occurrence,
-                    attempt,
-                    oc,
-                    d.claimant,
-                    self.owner,
-                    step.element,
-                    workspace=d.raw_workspace if pr.pid == Q.PID else None,
-                )
+            ctl = getattr(self, "controller", None)
+            finishing = step.element == "okf-sync#sync/finish"
+            if ctl and not finishing and _controller_doc(self.pl.run).get("mode") in ("native", "agent"):
+                directory = _safe_attempt(self.pl.run, attempt)
+                if (directory / "native-effect").exists():
+                    raise MomoError("controller-busy", "inspect incomplete tool effect", attempt=attempt)
+                directory.mkdir(exist_ok=True, parents=True)
+                ctl.pin_claim(attempt, self.owner, tool=True)
+                (directory / "native-effect").touch(exist_ok=False)
+            if ctl and not finishing:
+                return functools.partial(self._run_tool, d, step, attempt)
+            self._run_tool(d, step, attempt)
             return
         ad = self.pl._disp(agent_actor, self.workspace, params)
         if attempt is None:
+            _recheck(self.pl.run)
             attempt = str(ad.claim(pr, step.occurrence)["attempt"])
             if pr.pid != Q.PID and getattr(self, "controller", None):
                 self.controller.pin_claim(attempt, self.owner)
             _crash("after-claim", step.element, self.owner)
         if pr.pid == Q.PID:
             raise Deferred(Q.pause(ad, step, attempt, self.owner))
-        packet_path = ad.attempt_dir(attempt) / "packet.json"
-        if (
+        packet_path = _safe_attempt(self.pl.run, attempt) / "packet.json"
+        doc = _controller_doc(self.pl.run)
+        if attempt in doc.get("issued_packets", {}):
+            packet = _bound_packet(self.pl.run, attempt, doc=doc)
+        elif (
             packet_path.with_name("agent-worker").exists()
             or packet_path.with_name("native-worker").exists()
             or (_controller_doc(self.pl.run).get("worker_starts", {}).get(attempt) or {}).get("native_launch")
@@ -560,7 +663,12 @@ class Driver:
                 plan_notes=self.pl.revision_notes(),  # nonblocking findings kept at plan acceptance
                 **(extra or {}),
             )
+            if getattr(self, "controller", None):
+                self.controller.pin_packet(attempt, packet)
+            _recheck(self.pl.run)
             T._write_json(packet_path, packet)
+        if packet is None:
+            raise MomoError("result-conflict", "missing worker packet")
         if self.agent is None:  # the controller agent dispatches it (`graph dispatch`)
             raise Deferred(
                 {
@@ -574,9 +682,8 @@ class Driver:
             )
         if self.deliver is None:
             PB.discard_read_view()
-            accept_reply(self.pl, attempt, self.agent(packet), self.owner)
-        else:
-            self.deliver(attempt, packet, self.owner)
+            return functools.partial(self._deliver_agent, packet, attempt)
+        return attempt, packet
 
 
 def formatter_matches(entry, rels):
@@ -658,6 +765,15 @@ def _outcome(
             ]
 
         rels = [str(rel) for rel in (oc.outputs or {})["artifacts"]]
+        if any(
+            (ws / rel).resolve().is_relative_to(pl.run.path.resolve())
+            or (ws / rel).is_file()
+            and (ws / rel).stat().st_nlink != 1
+            for rel in rels
+        ):
+            raise MomoError(
+                "result-conflict", "artifact targets protected run data", attempt=packet["attempt"]
+            )
         missing = missing_artifacts(rels)
         if not missing and not legacy_artifacts:
             rels = [
@@ -671,6 +787,10 @@ def _outcome(
         fmt = {"format": ran} if ran else {}
         if ran and not failed:  # a formatter may have removed a file
             missing = missing_artifacts(rels)
+        if any((ws / rel).resolve().is_relative_to(pl.run.path.resolve()) for rel in rels):
+            raise MomoError(
+                "result-conflict", "artifact changed to protected data", attempt=packet["attempt"]
+            )
         if missing or failed:
             ev = oc.evidence
             if failed:
@@ -691,20 +811,48 @@ def _outcome(
     return T.scan_outcome(oc)
 
 
+def _reject_owner(run, doc):
+    reject_native(doc)
+    lease = doc.get("lease") or {}
+    if _active_prompt(doc) or (
+        lease.get("expires", 0) > time.time()
+        and (lease.get("host") != platform.node() or _alive(lease.get("pid")))
+    ):
+        raise MomoError("controller-busy", "controller owns this run")
+
+
+@contextlib.contextmanager
+def manual_guard(run, *, attempt=None, answer=False):
+    # Competing answers should observe the winning decision after serialization.
+    with launch_guard(run, wait_seconds=2 if answer else 0), _controller_lock(run):
+        doc = _controller_doc(run)
+        manual_decision = (
+            not doc.get("mode")
+            and doc.get("phase") == "decided"
+            and (doc.get("current") or {}).get("attempt") == attempt
+            and attempt
+        )
+        if not manual_decision:
+            _reject_owner(run, doc)
+        if not attempt or doc.get("dispatch_attempt") != attempt or recovery.held(run, doc):
+            guard_dispatch(run, doc)
+        if not attempt and (
+            doc.get("phase") == "decided" and doc.get("current") or activity(run, doc, False)
+        ):
+            raise MomoError("controller-busy", "unresolved controller decision")
+        yield
+
+
 @PB.read_scope()
 def submit_worker_reply(pl, attempt, reply):
-    with launch_guard(pl.run):
-        doc = _controller_doc(pl.run)
-        reject_native(doc)
-        if doc.get("dispatch_attempt") and (doc["dispatch_attempt"] != attempt or recovery.held(pl.run, doc)):
-            guard_dispatch(pl.run, doc)
+    with manual_guard(pl.run, attempt=_require_attempt(attempt)):
         return _submit_worker_reply(pl, attempt, reply)
 
 
 def _submit_worker_reply(pl, attempt, reply):
     """Fence manual submissions with the same attempt lock as dispatch."""
     attempt = _require_attempt(attempt)
-    directory = pl.run.path / "attempts" / attempt
+    directory = _safe_attempt(pl.run, attempt)
     if not directory.is_dir():
         raise MomoError("unknown-attempt", "attempt directory unavailable")
     with contextlib.ExitStack() as stack:
@@ -718,7 +866,7 @@ def _submit_worker_reply(pl, attempt, reply):
             return _published_worker_reply(pl, attempt, reply)
         # Foreground proposals are authenticated by their guarded comparison verb.
         # These attempts have no adapter prompt or supervised writer launch.
-        if Q.protected(rewrites.live_packet(pl.run, directory / "packet.json")):
+        if Q.protected(_bound_packet(pl.run, attempt)):
             return accept_reply(pl, attempt, reply)
         controller = _controller_doc(pl.run)
         pin = controller.get("worker_starts", {}).get(attempt) or {}
@@ -833,10 +981,28 @@ def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | No
     attempt already accepted is refused (``pim-result-conflict``)."""
     attempt = _require_attempt(attempt)
     adir = pl.run.path / "attempts" / attempt
-    pf = adir / "packet.json"
-    packet = rewrites.live_packet(pl.run, pf)
+    packet = _bound_packet(pl.run, attempt)
     if packet is None:
         raise MomoError("unknown-attempt", f"no packet for attempt {attempt}", attempt=attempt)
+    doc = _controller_doc(pl.run)
+    if attempt in doc.get("issued_packets", {}) and doc.get("mode") and not (adir / "pending.json").exists():
+        pin = doc.get("worker_starts", {}).get(attempt, {})
+        if not independent(pin):
+            raise MomoError("controller-busy", "missing launch evidence", attempt=attempt)
+        if reply == {"status": "failed", "summary": "worker-timeout"}:
+            timing = Deadline(
+                pl.run, attempt, adir, contextlib.nullcontext, _controller_doc, _write_controller_doc
+            )
+            if (
+                not timing.data
+                or timing.data.get("native_launch")
+                or not timing.data.get("retry_released")
+                or timing.data.get("expiry") != "worker-timeout"
+                or not timing.data.get("writer_stopped_at")
+            ):
+                raise MomoError("controller-busy", "worker timeout unconfirmed", attempt=attempt)
+        else:
+            _verify_native_reply(pl, attempt, reply)
     if Q.protected(packet) or Q.is_attempt(pl, attempt):
         return Q.accept(pl, attempt, reply, owner)
     pr = T.ProcRun(packet["pid"], packet["process_run"], packet["namespace"])
@@ -869,7 +1035,13 @@ def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | No
             f"attempt {attempt} of {occ['element']} was superseded by {ids[-1]}",
             attempt=attempt,
         )
+    _current_worker(pl, attempt, packet)
+    _recheck(pl.run)
     oc = _outcome(pl, packet, reply, formatting=True)
+    _current_worker(pl, attempt, packet)
+    _recheck(pl.run)
+    if _bound_packet(pl.run, attempt) != packet:
+        raise MomoError("result-conflict", "packet changed during formatting", attempt=attempt)
     T.persist_agent(adir, oc)
     return submit(pl, pr, packet["occurrence"], attempt, oc, d.claimant, owner, packet["element"])
 
@@ -934,21 +1106,62 @@ def submit(
         # the order in which results were accepted in this run (publish needs "the last attempt
         # that declared a path"; timestamps have one-second resolution and ids are hashes)
         pending["accepted_seq"] = sum(1 for _ in (pl.run.path / "attempts").glob("*/pending.json")) + 1
-        pin = _controller_doc(pl.run).get("worker_starts", {}).get(attempt, {})
+        doc = _controller_doc(pl.run)
+        pin = doc.get("worker_starts", {}).get(attempt, {})
         if independent(pin):
+            _recheck(pl.run)
             pending["native_writer"] = pin["writer_id"]
             T._write_json(
                 adir / "native-submission.json", {"sha256": hashlib.sha256(T.canonical(pending)).hexdigest()}
             )
-        T._write_json(adir / "pending.json", pending)
+        with _controller_lock(pl.run):
+            _recheck(pl.run)
+            if (
+                attempt in doc.get("issued_packets", {})
+                or (doc.get("dispatch_claim") or {}).get("attempt") == attempt
+            ):
+                # A worker can write in the attempt directory. Retain the dispatcher's
+                # first validated submission independently of its replay files.
+                doc = _controller_doc(pl.run)
+                digest = hashlib.sha256(T.canonical(pending)).hexdigest()
+                expected = doc.setdefault("accepted_submissions", {}).setdefault(attempt, digest)
+                if digest != expected:
+                    raise MomoError("result-conflict", "submission was replaced", attempt=attempt)
+                _write_controller_doc(pl.run, doc)
+            T._write_json(adir / "pending.json", pending)
     _crash("before-submit", element, owner)
     return _send(pl, pending, owner=owner, workspace=workspace)
+
+
+def _check_launch(pl, attempt, packet):
+    directory = _safe_attempt(pl.run, attempt)
+    if _bound_packet(pl.run, attempt) != packet:
+        raise MomoError("result-conflict", "dispatch packet changed", attempt=attempt)
+    if any(
+        os.path.lexists(directory / name) for name in ("pending.json", "ack.json", "native-submission.json")
+    ):
+        raise MomoError("result-conflict", "submission predates worker launch", attempt=attempt)
+    _current_worker(pl, attempt, packet)
 
 
 def verify_submission(pl, pending):
     attempt = _require_attempt(pending["attempt"])
     adir = pl.run.path / "attempts" / attempt
-    pin = _controller_doc(pl.run).get("worker_starts", {}).get(attempt, {})
+    doc = _controller_doc(pl.run)
+    pin = doc.get("worker_starts", {}).get(attempt, {})
+    claim = doc.get("dispatch_claim") or {}
+    if (
+        attempt in doc.get("issued_packets", {})
+        or attempt in doc.get("accepted_submissions", {})
+        or claim.get("attempt") == attempt
+    ):
+        expected = doc.get("accepted_submissions", {}).get(attempt)
+        if expected != hashlib.sha256(T.canonical(pending)).hexdigest():
+            raise MomoError("result-conflict", "unverified pending submission", attempt=attempt)
+    if attempt in doc.get("issued_packets", {}):
+        _bound_packet(pl.run, attempt, doc=doc)
+        if doc.get("mode") in ("agent", "native") and not independent(pin):
+            raise MomoError("controller-busy", "submission lacks worker launch proof", attempt=attempt)
     if (
         not independent(pin)
         and not pending.get("native_writer")
@@ -958,8 +1171,22 @@ def verify_submission(pl, pending):
     ):
         return
     # Check the original packet and release on pending-only recovery paths too.
-    if pending.get("kind") == "complete":
-        Deadline(pl.run, attempt, adir, contextlib.nullcontext, _controller_doc, _write_controller_doc)
+    timing = Deadline(pl.run, attempt, adir, contextlib.nullcontext, _controller_doc, _write_controller_doc)
+    if not timing.data:
+        raise MomoError("controller-busy", "missing dispatch timing", attempt=attempt)
+    if (
+        independent(pin)
+        and not timing.data.get("released")
+        and not (
+            timing.data.get("retry_released")
+            and timing.data.get("expiry") == "worker-timeout"
+            and timing.data.get("writer_stopped_at")
+            and pending.get("kind") == "fail"
+        )
+    ):
+        raise MomoError("controller-busy", "writer release unconfirmed", attempt=attempt)
+    if timing.data.get("expiry") and pending.get("kind") != "fail":
+        raise MomoError("result-conflict", "expired worker cannot complete", attempt=attempt)
     proof = _read(adir / "native-submission.json") or {}
     if (
         not independent(pin)
@@ -996,14 +1223,44 @@ def _send(
     return _send_verified(pl, pending, owner=owner, persist_ack=persist_ack)
 
 
+def _check_tool_acceptance(pl, pending, packet):
+    attempt = pending["attempt"]
+    if (
+        pending.get("claimant") != P.MOMOTRON
+        or pending["namespace"] != pl._ns(pending["pid"])
+        or any(
+            pending.get(key) != packet.get(key) for key in ("attempt", "process_run", "occurrence", "element")
+        )
+    ):
+        raise MomoError("result-conflict", "tool claim changed", attempt=attempt)
+    pr = T.ProcRun(pending["pid"], pending["process_run"], pending["namespace"])
+    PB.discard_read_view()
+    row = pl._disp(P.MOMOTRON).require_current(pr, pending["occurrence"], attempt)
+    current = row["attempts"][-1]
+    if row["element"] != pending["element"] or current.get("actor") != P.MOMOTRON:
+        raise MomoError("result-conflict", "tool identity changed", attempt=attempt)
+    if current.get("status") == "running" and row["status"] != "running":
+        raise MomoError("result-conflict", "tool occurrence stopped", attempt=attempt)
+    if current.get("status") != "running" and _accepted_digest(pl, current) != pending["result_sha256"]:
+        raise MomoError("pim-result-conflict", "accepted tool digest differs", attempt=attempt)
+
+
 def _check_worker_acceptance(pl, pending):
     """Only a first worker completion consumes the current workspace bytes."""
     attempt = _require_attempt(pending["attempt"])
     directory = pl.run.path / "attempts" / attempt
+    _safe_attempt(pl.run, attempt)
     packet = rewrites.live_packet(pl.run, directory / "packet.json")
+    doc = _controller_doc(pl.run)
+    if attempt in doc.get("issued_packets", {}) or pending.get("claimant") in (WORKER, "hook-agent"):
+        packet = _bound_packet(pl.run, attempt, doc=doc)
     if not packet or packet.get("kind") != "agent":
         if pending.get("native_writer") or pending.get("claimant") in (WORKER, "hook-agent"):
             raise MomoError("result-conflict", "worker packet unavailable", attempt=attempt)
+        if packet and packet.get("kind") == "tool":
+            _check_tool_acceptance(pl, pending, packet)
+        elif doc.get("mode"):
+            raise MomoError("result-conflict", "attempt lacks its original packet", attempt=attempt)
         return
     actor = packet.get("actor") or WORKER
     if (
@@ -1017,12 +1274,20 @@ def _check_worker_acceptance(pl, pending):
         raise MomoError("result-conflict", "worker journal identity changed", attempt=attempt)
     pr = T.ProcRun(packet["pid"], packet["process_run"], packet["namespace"])
     PB.discard_read_view()
-    row = pl._disp(actor).require_current(pr, packet["occurrence"], attempt)
-    current = row["attempts"][-1]
-    if current.get("actor") != actor or row.get("element") != packet["element"]:
+    dispatcher = pl._disp(actor)
+    row = dispatcher.occurrence(pr, packet["occurrence"])
+    current = next((a for a in row.get("attempts", []) if a.get("attempt") == attempt), {})
+    if current.get("status") not in ("succeeded", "failed"):
+        row = dispatcher.require_current(pr, packet["occurrence"], attempt)
+        current = row["attempts"][-1]
+    if (
+        current.get("actor") != actor
+        or row.get("element") != packet["element"]
+        or packet["namespace"] != pl._ns(packet["pid"])
+    ):
         raise MomoError("result-conflict", "worker claim changed", attempt=attempt)
     outcome = T.Outcome(pending["kind"], pending["outputs"], pending["result"], pending["reason"])
-    if current.get("status") == "succeeded":
+    if current.get("status") in ("succeeded", "failed"):
         if _accepted_digest(pl, current) != outcome.digest:
             raise MomoError("pim-result-conflict", "accepted worker digest differs", attempt=attempt)
         # For a manual journal with a bad supplied digest but identical accepted
@@ -1034,7 +1299,8 @@ def _check_worker_acceptance(pl, pending):
     # A journal records intent. Only the PIM read above establishes acceptance.
     if outcome.digest != pending["result_sha256"]:
         raise MomoError("result-conflict", "pending digest changed", attempt=attempt)
-    _check_formatted_artifacts(packet, outcome, attempt)
+    if pending["kind"] == "complete":
+        _check_formatted_artifacts(packet, outcome, attempt)
 
 
 def _check_formatted_artifacts(packet, outcome, attempt):
@@ -1069,12 +1335,15 @@ def _check_formatted_artifacts(packet, outcome, attempt):
 
 def _send_verified(pl, pending, *, owner, persist_ack):
     h = pl._h(pending["namespace"])
-    if pending.get("element") == Q.COMPARE or (
+    if pending["attempt"] in _controller_doc(pl.run).get("issued_packets", {}):
+        _check_worker_acceptance(pl, pending)
+    elif pending.get("element") == Q.COMPARE or (
         pending.get("claimant") == WORKER and Q.is_attempt(pl, pending["attempt"])
     ):
         Q.verify_pending(pl, pending)
-    elif pending["kind"] == "complete":
+    else:
         _check_worker_acceptance(pl, pending)
+    _recheck(pl.run)
     if pending["kind"] == "complete":
         ack = pl._call(
             "run-complete",
@@ -1100,6 +1369,7 @@ def _send_verified(pl, pending, *, owner, persist_ack):
     rec = {"ack": ack.get("ack"), "replayed": bool(ack.get("replayed")), "kind": pending["kind"]}
     adir = pl.run.path / "attempts" / pending["attempt"]
     if persist_ack:
+        _recheck(pl.run)
         prior = _read(adir / "ack.json")
         if prior is None:
             T._write_json(adir / "ack.json", {**rec, "acked_at": _now()})
@@ -1143,9 +1413,38 @@ def _recovery_lock(directory: Path):
         yield
 
 
+_held_controller = threading.local()
+
+
+@contextlib.contextmanager
 def _controller_lock(run: G.Run):
-    # The run directory has a stable inode across atomic replacements of controller.json.
-    return _exclusive_lock(run.path)
+    # Nested effects on this thread share exclusion, but still revalidate their lease.
+    key = run.path.resolve()
+    if getattr(_held_controller, "path", None) == key:
+        yield
+        return
+    with _exclusive_lock(run.path):
+        previous = getattr(_held_controller, "path", None)
+        _held_controller.path = key
+        try:
+            yield
+        finally:
+            _held_controller.path = previous
+
+
+def _recheck(run):
+    ctl = getattr(_held_controller, "owner", None)
+    if ctl is not None and ctl.run.path == run.path:
+        ctl._require_lease(_controller_doc(run), time.time())
+
+
+def _fenced(effect):
+    @functools.wraps(effect)
+    def checked(self, *args, **kwargs):
+        with self._lease_guard():
+            return effect(self, *args, **kwargs)
+
+    return checked
 
 
 class Controller:
@@ -1175,7 +1474,11 @@ class Controller:
         self.ttl = ttl
         self.token: int | None = None
         self.lease_pid = lease_pid or os.getpid()
+        self.request: tuple[Any, bytes | None] | None = None
+        self.publishing = False
         self.native_id = None
+        if isinstance(pl, P.Planner):
+            pl.check_effect = _recheck
         self.paused: dict[str, str] = {}
         self.log: list[dict] = []
 
@@ -1192,7 +1495,17 @@ class Controller:
             cur = _controller_doc(self.run)
             if self.native_id is None:
                 reject_native(cur)
+                if self.request is not None:
+                    _authorize_turn(self, cur, *self.request)
+                elif _active_prompt(cur):
+                    raise MomoError("controller-busy", "agent prompt owns this run")
                 if self.token is None:
+                    if (
+                        self.request is None
+                        and not self.publishing
+                        and (cur.get("mode") or _prompt_history(self.run))
+                    ):
+                        raise MomoError("controller-busy", "reserved launch required")
                     guard_dispatch(self.run, cur)
             elif self.token is None and (
                 cur["native"]["phase"] != "starting"
@@ -1242,6 +1555,9 @@ class Controller:
                     else cur.get("sessions"),
                     restarts=int(cur.get("restarts", 0)) + (1 if lease else 0),
                 )
+            if self.request and cur.get("turn"):
+                cur["turn"]["fence"] = cur["token"]
+                cur.update(phase="executing", current=None)
             _write_controller_doc(self.run, cur)
             self.token = int(cur["token"])
             return cur
@@ -1259,6 +1575,25 @@ class Controller:
         )
 
     def _require_lease(self, cur: dict, now: float) -> dict:
+        if self.native_id:
+            native = cur.get("native") or {}
+            if (
+                native.get("phase") not in ("starting", "running")
+                or native.get("pid") != os.getpid()
+                or native.get("owner") != self.owner
+                or native.get("host") != platform.node()
+                or native.get("boot") != boot()
+                or native.get("tick") != process_identity(self.lease_pid)
+                or native.get("run_id") != self.run.run_id
+                or native.get("store_uuid") != self.run.meta["store"]["store_uuid"]
+                or (native.get("phase") == "starting" and native.get("deadline", 0) <= now)
+                or native.get("token", self.token) != self.token
+            ):
+                raise MomoError("controller-fenced", "native launch expired or replaced")
+        if self.request and self.request[1] is not None:
+            _check_turn(self, cur, self.request[1])
+        elif self.native_id is None and (_active_prompt(cur) or (cur.get("mode") and not self.publishing)):
+            raise MomoError("controller-fenced", "controller reservation changed")
         if not self._owns_lease(cur) or cur["lease"]["expires"] <= now or not _alive(self.lease_pid):
             raise MomoError("controller-fenced", f"lease token {self.token} is no longer current")
         return cur["lease"]
@@ -1277,6 +1612,14 @@ class Controller:
             )
             _write_controller_doc(self.run, doc)
 
+    def pin_packet(self, attempt, packet):
+        with self._lease_guard():
+            doc = _controller_doc(self.run)
+            identity = _packet_identity(packet)
+            if doc.setdefault("issued_packets", {}).setdefault(attempt, identity) != identity:
+                raise MomoError("result-conflict", "attempt already has a different packet", attempt=attempt)
+            _write_controller_doc(self.run, doc)
+
     def beat(self, phase: str | None = None, **info: Any) -> None:
         with _controller_lock(self.run):
             cur = _controller_doc(self.run)
@@ -1290,6 +1633,9 @@ class Controller:
     @contextlib.contextmanager
     def _keepalive(self):
         """Renew during blocking work. The caller must still fence its result commit."""
+        if getattr(_held_controller, "path", None) == self.run.path.resolve():
+            yield
+            return
         stopped = threading.Event()
 
         def renew() -> None:
@@ -1312,7 +1658,12 @@ class Controller:
         """Validate the token and exclude takeover until the mutation completes."""
         with _controller_lock(self.run):
             self._require_lease(_controller_doc(self.run), time.time())
-            yield
+            previous = getattr(_held_controller, "owner", None)
+            _held_controller.owner = self
+            try:
+                yield
+            finally:
+                _held_controller.owner = previous
 
     def finish_step(self, phase):
         if self.native_id is None:
@@ -1323,21 +1674,28 @@ class Controller:
             cur = _controller_doc(self.run)
             now = time.time()
             if self._owns_lease(cur) and cur["lease"]["expires"] > now and _alive(self.lease_pid):
+                try:
+                    self._require_lease(cur, now)
+                except MomoError:
+                    return
                 cur.update(lease=None, phase=phase, heartbeat=now, heartbeat_at=_now())
                 _write_controller_doc(self.run, cur)
                 self.token = None
 
     # -- preparation ---------------------------------------------------------------------
 
+    @_fenced
     def prepare(self) -> dict | None:
         """Mount the validated revision, resolve and seal the policy (automatic, no approvals);
         returns an envelope when execution cannot start."""
         rev = self.pl.latest()
         if self.pl.validated_subject() != rev["digest"]:
             raise MomoError("plan-not-validated", f"plan revision {rev['n']} has not passed validation")
+        _recheck(self.run)
         self.pol.mount_revision()
         res = self.pol.resolutions()
         if not res or res[-1]["revision"] != rev["digest"]:
+            _recheck(self.run)
             out = self.pol.resolve()
             if out["result"] == "blocked-human":
                 return {
@@ -1348,6 +1706,7 @@ class Controller:
         r = self.pol.resolutions()[-1]
         if r.get("sealed") is None:
             try:
+                _recheck(self.run)
                 self.pol.seal()
             except MomoError as e:
                 if e.code == "policy-conflict":
@@ -1473,7 +1832,7 @@ class Controller:
                     if not timing.data or not timing.data.get("native_launch"):
                         raise MomoError("controller-busy", "native launch proof missing")
                     pending = rewrites.live_json(self.run.path, directory / "pending.json")
-                    packet = rewrites.live_packet(self.run, directory / "packet.json")
+                    packet = _bound_packet(self.run, attempt)
                     if packet is None:
                         raise MomoError("result-conflict", "missing recovery packet")
                     if pending is not None:
@@ -1533,9 +1892,14 @@ class Controller:
 
     def _settle_pending(self, pending: dict, ack: Path) -> dict:
         terminal = {"stale_attempt", "unknown_attempt", "result_conflict", "not_running"}
+        verify_submission(self.pl, pending)
         rejected_payload = {"result_digest_mismatch", "output_contract_violation"}
         recovery = ack.with_name("refusal.json")
         refusal = rewrites.live_json(self.run.path, recovery)
+        if refusal is not None:
+            expected = _controller_doc(self.run).get("refusals", {}).get(pending["attempt"])
+            if expected != hashlib.sha256(T.canonical(refusal)).hexdigest():
+                raise MomoError("result-conflict", "unverified refusal marker", attempt=pending["attempt"])
         if refusal is None:
             try:
                 return _send(self.pl, pending, workspace=self.raw_workspace)
@@ -1547,6 +1911,13 @@ class Controller:
                 refusal = {"refused": e.code, "contract_code": code, "message": answer["message"]}
                 if code in rejected_payload:
                     # Keep the original refusal across a crash before or after submitting the failure.
+                    _recheck(self.run)
+                    doc = _controller_doc(self.run)
+                    doc.setdefault("refusals", {})[pending["attempt"]] = hashlib.sha256(
+                        T.canonical(refusal)
+                    ).hexdigest()
+                    _write_controller_doc(self.run, doc)
+                    _recheck(self.run)
                     T._write_json(recovery, refusal)
         if refusal["contract_code"] in rejected_payload:
             reason = f"{refusal['contract_code']}: {refusal['message']}"
@@ -1563,6 +1934,7 @@ class Controller:
                 if not answer.get("contract_code"):
                     raise
                 refusal["failure_refused"] = {"code": answer["contract_code"], "message": answer["message"]}
+        _recheck(self.run)
         T._write_json(ack, refusal)
         return {"attempt": pending["attempt"], "refused": refusal["refused"]}
 
@@ -1666,12 +2038,18 @@ class Controller:
         attempt already persisted is settled, a reply the worker already wrote is accepted
         without prompting again)."""
         attempt = _require_attempt(attempt)
-        self.acquire()
         adir = self.run.path / "attempts" / attempt
-        packet = rewrites.live_packet(self.run, adir / "packet.json")
-        Q.reject_dispatch(packet)
-        if packet is None or packet.get("kind") != "agent":
-            raise MomoError("unknown-attempt", f"no agent packet for attempt {attempt}", attempt=attempt)
+        with _controller_lock(self.run):
+            # A rejected manual dispatch must not take the lease needed by a foreground reply.
+            doc = _controller_doc(self.run)
+            if not doc.get("mode"):
+                Q.reject_dispatch(_bound_packet(self.run, attempt, doc=doc))
+            self.acquire()
+            with self._lease_guard():
+                packet = _bound_packet(self.run, attempt)
+            Q.reject_dispatch(packet)
+            if packet is None or packet.get("kind") != "agent":
+                raise MomoError("unknown-attempt", f"no agent packet for attempt {attempt}", attempt=attempt)
         # Verbs from one prompt share a token. Exclude duplicate workers for this attempt,
         # including after a takeover, until a previous dispatch has stopped writing its files.
         with contextlib.ExitStack() as locks:
@@ -1689,6 +2067,9 @@ class Controller:
         Q.check(not Q.is_attempt(self.pl, attempt))
         Q.check(packet.get("attempt", attempt) == attempt)
         self.beat("dispatch", attempt=attempt, owner=packet.get("owner"))
+        with self._lease_guard():
+            if _bound_packet(self.run, attempt) != packet:
+                raise MomoError("result-conflict", "packet changed while waiting", attempt=attempt)
         pending = rewrites.live_json(self.run.path, adir / "pending.json")
         if pending is not None:
             if pending.get("attempt") != attempt:
@@ -1747,6 +2128,8 @@ class Controller:
             if self.native_id:
                 _crash("after-result", packet["element"], alias)
         with self._lease_guard():
+            if packet.get("attempt") and _bound_packet(self.run, attempt) != packet:
+                raise MomoError("result-conflict", "packet changed after wait", attempt=attempt)
             if deadline and deadline.data and deadline.data.get("released"):
                 if reply != rewrites.live_json(self.run.path, adir / "result.json"):
                     raise MomoError(
@@ -1771,6 +2154,9 @@ class Controller:
 
     def _worker_reply(self, packet: dict) -> Any:
         Q.reject_dispatch(packet)
+        if "attempt" in packet:
+            with self._lease_guard():
+                _check_launch(self.pl, packet["attempt"], packet)
         if self.worker is None:
             raise MomoError("usage", "dispatch needs a worker")
         self.beat()  # Refresh and fence immediately before handing off to the worker.
@@ -1864,18 +2250,21 @@ class Controller:
             at = g["at"]
             mount = self.pol.exec_mount()
             key = self._gate_key(g, o["generation"], mount["name"])
-            iv = self.pl.raise_request(
-                key,
-                hook=GATE_HOOK,
-                generation=o["generation"],
-                reason=g["question"],
-                subject=mount["digest"],
-                options=g["options"],
-                title=f"Decision: {g['gate']} at {at} of {alias}",
-                owner=alias,
-                gate=g["gate"],
-                at=at,
-            )
+            iv = next((i for i in self.pl.interventions() if i["request_id"] == P._sha(key)[:16]), None)
+            if iv is None:
+                with self._lease_guard():
+                    iv = self.pl.raise_request(
+                        key,
+                        hook=GATE_HOOK,
+                        generation=o["generation"],
+                        reason=g["question"],
+                        subject=mount["digest"],
+                        options=g["options"],
+                        title=f"Decision: {g['gate']} at {at} of {alias}",
+                        owner=alias,
+                        gate=g["gate"],
+                        at=at,
+                    )
             if iv["status"] == "open":
                 self.paused[alias] = f"waiting for decision {iv['request_id']}"
                 return False
@@ -1884,6 +2273,7 @@ class Controller:
                 return False
         return True
 
+    @_fenced
     def _exhausted(self, alias: str, what: str, inv: dict, outcome: dict) -> bool:
         """An exhausted or excepted run pauses its owner behind a persisted request; ``retry``
         starts the next invocation attempt. Returns True when a retry may proceed now."""
@@ -1908,6 +2298,7 @@ class Controller:
             return False
         return True
 
+    @_fenced
     def _work_invocation(self, alias: str, o: dict, retry_of: int | None = None) -> dict:
         pid = o["props"].get("process") or WORK_PROCESS
         entry = self.pl.manifest["processes"].get(pid)
@@ -1926,6 +2317,7 @@ class Controller:
         )
         if retry_of is not None:
             kw.update(retry=True, expect_attempt=retry_of + 1)
+        _recheck(self.run)
         return self.pl._call("invoke", h.invoke, _process_key(self.pl, pid), **kw)
 
     def _latest_work(self, alias: str, o: dict) -> dict | None:
@@ -1997,9 +2389,11 @@ class Controller:
                         "reason": self.paused[alias],
                     }
                 self.beat("hook", owner=alias, hook=s["hook"])
-                s, inv = self.pol.invoke_hook(alias, s["hook"])
+                with self._lease_guard():
+                    s, inv = self.pol.invoke_hook(alias, s["hook"])
             if inv["run_state"].get("success"):
-                self.pol.finish_hook(s, inv)  # publish (idempotent) and reference the evidence
+                with self._lease_guard():
+                    self.pol.finish_hook(s, inv)
                 continue
             pr = T.ProcRun(s["process"], inv["run"], self.pl._ns(s["process"]))
             self.beat("hook", owner=alias, hook=s["hook"], run=pr.run)
@@ -2011,7 +2405,8 @@ class Controller:
                 extra={"owner": alias, "hook": s["hook"], "params": {"run": s["params"], "task": {}}},
                 agent_actor="hook-agent",
             )
-            res = self.pol.finish_hook(s, inv)
+            with self._lease_guard():
+                res = self.pol.finish_hook(s, inv)
             return {
                 "kind": "progress",
                 "owner": alias,
@@ -2025,7 +2420,8 @@ class Controller:
             raise Deferred({"action": "close", "owner": alias})
         self.beat("close", owner=alias)
         try:
-            self.pol.close(alias)
+            with self._lease_guard():
+                self.pol.close(alias)
         except MomoError as e:
             if e.code != "close-guarded":
                 raise
@@ -2109,14 +2505,19 @@ def _write_controller_doc(run: G.Run, doc: dict) -> None:
 
 
 @contextlib.contextmanager
-def launch_guard(run):
+def launch_guard(run, *, wait_seconds=0):
     directory = run.path / "controller"
     directory.mkdir(exist_ok=True)
     with contextlib.ExitStack() as stack:
-        try:
-            stack.enter_context(_exclusive_lock(directory, blocking=False))
-        except BlockingIOError as exc:
-            raise MomoError("controller-busy", "launch or publish in progress") from exc
+        deadline = time.monotonic() + wait_seconds
+        while True:
+            try:
+                stack.enter_context(_exclusive_lock(directory, blocking=False))
+                break
+            except BlockingIOError as exc:
+                if not wait_seconds or time.monotonic() >= deadline:
+                    raise MomoError("controller-busy", "launch or publish in progress") from exc
+                time.sleep(0.02)
         yield
 
 
@@ -2140,6 +2541,134 @@ def active_prompt(run: G.Run) -> dict | None:
     """The controller prompt that is still running (its acpx process is alive), if any."""
     with _controller_lock(run):
         return _active_prompt(_controller_doc(run))
+
+
+def read_turn_proof(fd):
+    if fd is None:
+        return None
+    try:
+        with os.fdopen(fd, "rb", buffering=0) as stream:
+            return stream.read(33)
+    except (OSError, ValueError):
+        _deny_turn()
+
+
+def _deny_turn() -> NoReturn:
+    raise MomoError("controller-unauthorized", "current controller turn required")
+
+
+def _turn_digest(run, prompt, sessions, proof, expires):
+    identity = [
+        expires,
+        str(run.plan.project_root.resolve()),
+        str(run.path.resolve()),
+        run.run_id,
+        run.meta["store"],
+        str(sessions.cwd),
+        sessions.agent,
+        sessions.model,
+        sessions.name(CONTROLLER),
+        {
+            key: prompt[key]
+            for key in (
+                "mode",
+                "protocol",
+                "prompt_id",
+                "pid",
+                "tick",
+                "boot",
+                "host",
+                "sessions",
+                "worker_timeout",
+                "controller_timeout",
+                "started_at",
+            )
+        },
+    ]
+    return hmac.digest(proof, T.canonical(identity), "sha256").hex()
+
+
+def _check_turn(ctl, doc, proof):
+    p = _active_prompt(doc)
+    turn = doc.get("turn") or {}
+    if not p or not proof or len(proof) != 32 or not p.get("tick") or not p.get("boot"):
+        _deny_turn()
+    if doc.get("sessions") != {role: ctl.sessions.name(role) for role in ROLES}:
+        _deny_turn()
+    session = ctl.sessions.receipt(CONTROLLER) or {}
+    native = session.get("native") or {}
+    expected = p.get("sessions", {}).get(CONTROLLER) or {}
+    if session.get("session_name") != ctl.owner or any(
+        native.get(k) != v for k, v in expected.items() if k != "name"
+    ):
+        _deny_turn()
+    if (
+        doc.get("mode") != "agent"
+        or doc.get("protocol") != 1
+        or p.get("mode") != "agent"
+        or p.get("protocol") != 1
+        or doc.get("worker_timeout") != p.get("worker_timeout")
+        or turn.get("expires", 0) <= time.time()
+        or (ctl.token is not None and turn.get("fence") != ctl.token)
+        or doc.get("controller_timeout") != p.get("controller_timeout")
+        or doc.get("launch_run_id") != ctl.run.run_id
+        or p.get("boot") != boot()
+        or not hmac.compare_digest(
+            turn.get("verifier", ""), _turn_digest(ctl.run, p, ctl.sessions, proof, turn["expires"])
+        )
+    ):
+        _deny_turn()
+    return p
+
+
+def _authorize_turn(ctl, doc, args, proof):
+    run = ctl.run
+    owned = any(k in doc for k in ("mode", "native", "prompts", "prompt", "turn", "protocol"))
+    if not owned and not any((run.path / "controller").glob("*/receipt.json")):
+        if proof is not None or args.launch_prompt_id:
+            _deny_turn()
+        return
+    p = _check_turn(ctl, doc, proof)
+    if (
+        select_controller(run, doc, None) != "agent"
+        or ctl.pl.store.store_identity()["store_id"] != run.meta["store"]["store_uuid"]
+    ):
+        _deny_turn()
+    denials.verified(p)
+    fence = doc["turn"].get("fence")
+    ctl.lease_pid = p["pid"]
+    if fence is None and args.action != "controller-step":
+        _deny_turn()
+    if fence is not None:
+        ctl.token = fence
+        ctl._require_lease(doc, time.time())
+    _check_command(run, doc, args, p, fence)
+
+
+def _check_command(run, doc, args, p, fence):
+    current = doc.get("current") or {}
+    if args.action == "dispatch":
+        _dispatch_timeout(run, args.launch_prompt_id, args.timeout)
+        if args.launch_prompt_id != p["prompt_id"] or current.get("attempt") != args.attempt:
+            _deny_turn()
+    if args.action == "close" and current.get("owner") != args.owner:
+        _deny_turn()
+    if (
+        args.controller is not None
+        or args.controller_timeout is not None
+        or args.wait_timeout is not None
+        or args.wait
+    ):
+        _deny_turn()
+    if args.action != "dispatch" and (args.timeout is not None or args.launch_prompt_id):
+        _deny_turn()
+    if args.action == "controller-step":
+        if args.max_steps != 500:
+            _deny_turn()
+        if fence is not None and doc.get("phase") in ("decided", "executing", "step", "dispatch"):
+            _deny_turn()
+    elif fence is None or doc.get("phase") != "decided" or current.get("action") != args.action:
+        _deny_turn()
 
 
 def _active_prompt(doc: dict) -> dict | None:
@@ -2610,10 +3139,14 @@ def _launch_prompt(
     packet = controller_packet(pl, sessions, workspace, prompt_id, effective)
     packet.update(budgets)
     T._write_json(pdir / "packet.json", packet)
+    private = Path(tempfile.mkdtemp(prefix="momotron-turn-", dir="/tmp"))
+    grant = private / "proof"
+    proof = os.urandom(32)
     prompt = pdir / "prompt.md"
     prompt.write_text(
         "You are the controller session of a Momotron graph run.\n"
         f"Read the controller packet at: {pdir / 'packet.json'}\n"
+        f"For every mutation append --controller-fd 0 and redirect stdin from: {grant}\n"
         "Follow the role instructions in it (`role.text`) and change the graph only through its `verbs`.\n",
         encoding="utf-8",
     )
@@ -2643,6 +3176,8 @@ def _launch_prompt(
         },
         "exit": None,
     }
+    expires = time.time() + controller_timeout
+    doc["turn"] = dict(verifier=_turn_digest(run, receipt, sessions, proof, expires), expires=expires)
     T._write_json(pdir / "receipt.json", receipt)
     doc.update(
         mode="agent",
@@ -2653,7 +3188,52 @@ def _launch_prompt(
         sessions=packet["sessions"],
     )
     _write_controller_doc(run, doc)
+    _publish_grant(grant, proof, proc, controller_timeout)
     return proc, receipt, pdir
+
+
+def _publish_grant(grant, proof, proc, timeout):
+    # The launcher can exit immediately. A detached janitor owns just this private
+    # directory, never a path supplied by the run document or a reused session.
+    try:
+        with grant.with_suffix(".new").open("xb") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(proof)
+        grant.with_suffix(".new").rename(grant)
+        subprocess.Popen(
+            [sys.executable, "-I", "-S", "-c", _REAP_TURN, str(proc.pid), str(timeout)],
+            cwd=grant.parent,
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        proc.terminate()
+        grant.unlink(missing_ok=True)
+        grant.with_suffix(".new").unlink(missing_ok=True)
+        grant.parent.rmdir()
+        raise
+
+
+_REAP_TURN = """
+import os, sys, time
+pid = int(sys.argv[1])
+end = time.monotonic() + int(sys.argv[2])
+try:
+    while time.monotonic() < end:
+        os.kill(pid, 0)
+        if sys.platform.startswith('linux'):
+            with open(f'/proc/{pid}/stat') as stat:
+                if stat.read().rsplit(') ', 1)[1].split()[0] in ('Z', 'X'):
+                    break
+        time.sleep(0.1)
+except ProcessLookupError:
+    pass
+finally:
+    os.unlink('proof')
+    os.rmdir(os.getcwd())
+"""
 
 
 def finish_prompt(run: G.Run) -> None:
