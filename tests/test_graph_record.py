@@ -33,6 +33,7 @@ from test_graph_execute import _x as _xcli
 from test_graph_layout import _owners, no_leaked_owners  # noqa: F401 - owner hygiene
 from test_graph_planning import AGENTS, RESEARCH_AGENTS, drive
 from test_graph_policy import policy
+from test_worktree_identity import linked  # noqa: F401
 
 pytestmark = [pytest.mark.pim, pytest.mark.req("REQ-MOMO-019")]
 
@@ -1358,3 +1359,49 @@ def test_publish_without_a_workspace_reports_no_comparison(setup, workspace):
     out = R.Recorder(pl, None).publish()
     assert out["drift"] is None  # not an empty list: nothing was compared
     assert json.loads((pl.run.path / R.INDEX_REL).read_text())["drift"] is None
+
+
+@pytest.mark.parametrize("mode", ["native", "agent", None])
+def test_portable_checkout_receipt(setup, linked, tmp_path, fake_acpx, mode):  # noqa: F811
+    pl = setup(backend="edn")
+    flags = ["--require-linked-worktree"] if mode else []
+    code, out = _cli(
+        tmp_path,
+        pl,
+        fake_acpx,
+        "execute",
+        "--workspace",
+        linked,
+        "--controller",
+        mode or "native",
+        "--wait",
+        *flags,
+    )
+    assert code in (0, 12), out
+    if code == 12:
+        assert X.Controller(pl, linked, LeakyWorker()).run_loop()["result"] == "completed"
+    run = pl.run.path
+    live = X._controller_doc(pl.run).get("worktree", {}).get("receipt")
+    assert bool(live) == bool(mode)
+    assert R.Recorder(pl, linked).publish()["result"] == "ok"
+    index = json.loads((run / R.INDEX_REL).read_bytes())
+    files = [item["dsn"].removeprefix("file:") for item in index["files"]]
+    receipt = next(
+        name for name in files if name.endswith("/receipt.json") and name.startswith("controller/")
+    )
+    assert json.loads((run / receipt).read_bytes()).get("worktree") == live
+    moved = tmp_path / "offline copy"
+    for name in [*files, *R.RECORD_TOP]:
+        target = moved / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(run / name, target)
+        for marker in (linked.name, str(tmp_path / "primary"), str(linked)):
+            assert marker.encode() not in target.read_bytes(), name
+    linked.rename(tmp_path / "retired checkout")
+    code, report = _archive_cli(tmp_path, pl, "verify", moved)
+    assert code == 0 and report["problems"] == [], report
+    evidence = moved / receipt
+    evidence.write_text("{}")
+    assert _archive_cli(tmp_path, pl, "verify", moved)[0] != 0
+    evidence.unlink()
+    assert _archive_cli(tmp_path, pl, "verify", moved)[0] != 0

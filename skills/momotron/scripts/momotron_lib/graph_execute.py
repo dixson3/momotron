@@ -334,6 +334,9 @@ class AcpxWorker:
         pf = adir / "packet.json"
         if _bound_packet(self.sessions.run, packet["attempt"]) != packet:
             raise MomoError("result-conflict", "packet changed before worker prompt")
+        from .worktree import verify
+
+        verify(self.sessions.run, self.sessions.cwd)
         receipt = self.sessions.ensure(WORKER)
         challenge = uuid.uuid4().hex
         deadline = self.deadline
@@ -359,6 +362,7 @@ class AcpxWorker:
         if deadline:
             deadline.session = receipt
             deadline.challenge = challenge
+        verify(self.sessions.run, self.sessions.cwd)
         p = self.sessions.prompt(
             WORKER, prompt, self.timeout, parent=f"dispatch:{packet['attempt']}", deadline=deadline
         )
@@ -2267,6 +2271,11 @@ class Controller:
         self.beat()  # Refresh and fence immediately before handing off to the worker.
         PB.discard_read_view()
         with self._keepalive():
+            from .worktree import verify
+
+            if verify(self.run, self.workspace):
+                if packet.get("workspace") != str(self.workspace):
+                    raise MomoError("worktree-mismatch", "Check worker packet workspace")
             return self.worker(packet)
 
     def _deliver(self, attempt: str, packet: dict, owner: str | None) -> None:
@@ -3108,7 +3117,7 @@ def _final_observation(pl, pinned, pdir):
 
 
 @contextlib.contextmanager
-def _prepared_launch(pl, sessions, controller):
+def _prepared_launch(pl, sessions, controller, workspace=None, require_linked_worktree=False):
     from .observer_control import capture_generation, check_generation
 
     run = pl.run
@@ -3123,14 +3132,26 @@ def _prepared_launch(pl, sessions, controller):
             reject_native(doc)
             if _active_prompt(doc):
                 raise MomoError("controller-busy", "controller prompt still active")
+            _reject_live_lease(doc)
             # A surviving writer or a recovery hold must not touch either session.
             if refusal := recovery_gate(pl, doc):
                 yield refusal
                 return
+            from .worktree import verify
+
+            verify(run, workspace, doc=doc, require=require_linked_worktree)
         records = {role: sessions.ensure(role) for role in ROLES}
         with _controller_lock(run):
             check_generation(run, generation)
             yield records
+
+
+def _reject_live_lease(doc):
+    lease = doc.get("lease") or {}
+    if lease.get("expires", 0) > time.time() and (
+        lease.get("host") != platform.node() or _alive(lease.get("pid"))
+    ):
+        raise MomoError("controller-busy", "live controller lease")
 
 
 def launch_controller(
@@ -3143,18 +3164,29 @@ def launch_controller(
     controller_timeout=None,
     wait_timeout=None,
     controller=None,
+    require_linked_worktree=False,
 ) -> dict:
     """Select the pinned execution protocol before starting either controller."""
     run = pl.run
-    controller = select_controller(run, _controller_doc(run), controller)
+    from .worktree import probe, verify
+
+    state = _controller_doc(run)
+    if require_linked_worktree or "worktree" in state or verify(run, workspace, doc=state):
+        if "okf-sync" in getattr(pl, "manifest", {}).get("processes", {}):
+            T.okf_sync.workspace_path(getattr(pl, "sync_workspace", workspace))
+        workspace = Path(probe(workspace)["root"])
+        pl.sync_workspace = workspace
+        pl.research_workspace = workspace
+        sessions.cwd = workspace
+    controller = select_controller(run, state, controller)
     if controller == "native":
         from .native_controller import launch
 
         if controller_timeout is not None or (wait_timeout is not None and not wait):
             raise MomoError("usage", "native accepts only a caller timeout with wait")
-        return launch(pl, sessions, workspace, timeout, wait, wait_timeout)
+        return launch(pl, sessions, workspace, timeout, wait, wait_timeout, require_linked_worktree)
     controller_timeout = 1800 if controller_timeout is None else controller_timeout
-    with _prepared_launch(pl, sessions, controller) as records:
+    with _prepared_launch(pl, sessions, controller, workspace, require_linked_worktree) as records:
         if "result" in records:
             return records
         select_controller(run, _controller_doc(run), controller)
@@ -3254,11 +3286,7 @@ def _launch_prompt(
     """Launch and register one prompt while the caller holds the controller lock."""
     run = pl.run
     doc = _controller_doc(run)
-    lease = doc.get("lease") or {}
-    if lease.get("expires", 0) > time.time() and (
-        lease.get("host") != platform.node() or _alive(lease.get("pid"))
-    ):
-        raise MomoError("controller-busy", "live controller lease")
+    _reject_live_lease(doc)
     busy = _active_prompt(doc)
     if busy:
         raise MomoError(
@@ -3291,6 +3319,9 @@ def _launch_prompt(
         wait_timeout=(wait_timeout or controller_timeout + grace) if wait else None,
         wait_grace=grace,
     )
+    from .worktree import verify
+
+    evidence = verify(run, sessions.cwd, doc=doc)
     packet = controller_packet(pl, sessions, workspace, prompt_id, effective)
     packet.update(budgets)
     T._write_json(pdir / "packet.json", packet)
@@ -3306,8 +3337,10 @@ def _launch_prompt(
         encoding="utf-8",
     )
     PB.discard_read_view()
+    verify(run, sessions.cwd, doc=doc)
     proc = sessions.launch(CONTROLLER, prompt, controller_timeout, pdir / "acpx.log", parent="execute")
     receipt = {
+        **evidence,
         "mode": "agent",
         "protocol": 1,
         "control_generation": generation,
@@ -3335,6 +3368,8 @@ def _launch_prompt(
     expires = time.time() + controller_timeout
     doc["turn"] = dict(verifier=_turn_digest(run, receipt, sessions, proof, expires), expires=expires)
     T._write_json(pdir / "receipt.json", receipt)
+    if evidence:
+        doc["worktree"]["launches"] = sorted([*doc["worktree"]["launches"], prompt_id])
     doc.update(
         mode="agent",
         protocol=1,

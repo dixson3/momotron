@@ -22,6 +22,7 @@ def _run_args(p):
 
     budget_args(p)
     plan_arg(p)
+    p.add_argument("--require-linked-worktree", action="store_true")
     p.add_argument("--workspace", help="checkout the controller and worker work in")
 
 
@@ -37,4 +38,5 @@ def cmd_run(args):
         args.controller_timeout,
         args.wait_timeout,
         args.controller,
+        args.require_linked_worktree,
     )

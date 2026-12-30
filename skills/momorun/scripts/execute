@@ -6,15 +6,30 @@ if (( $# != 2 )); then
 fi
 script_dir=$(cd -P -- "$(dirname -- "$0")" && pwd)
 cli=${MOMOTRON_CLI:-"$script_dir/../../momotron/scripts/momotron.py"}
-cd -- "$2"
-workspace=$(git rev-parse --show-toplevel)
-cd -- "$workspace"
-git_dir=$(git rev-parse --path-format=absolute --git-dir)
-common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
-if [[ "$git_dir" -ef "$common_dir" ]] || ! git symbolic-ref --quiet HEAD >/dev/null; then
-    echo 'Momorun requires a linked worktree on a named delivery branch. Use git worktree add -b BRANCH PATH START_POINT.' >&2
-    exit 2
+if reply=$(uv run "$cli" graph worktree-check --workspace "$2"); then
+    paths=$(uv run --no-project python -c '
+import json, sys
+from pathlib import Path
+try:
+    doc = json.load(sys.stdin)
+    if doc["result"] != "ok" or not doc["ref"].startswith("refs/heads/") or not doc["ref"][11:]:
+        raise ValueError
+    paths = [doc["root"], doc["git_dir"]]
+    for value in paths:
+        if not Path(value).is_absolute() or not Path(value).is_dir() or any(ord(c) < 32 for c in value):
+            raise ValueError
+    print(*paths, sep="\n")
+except (ValueError, KeyError, TypeError, AttributeError, OSError):
+    sys.exit("Invalid linked worktree check response")
+' <<< "$reply")
+else
+    status=$?
+    printf 'Momorun requires a linked worktree on a named branch. %s\n' "$reply" >&2
+    exit "$status"
 fi
+workspace=${paths%%$'\n'*}
+git_dir=${paths#*$'\n'}
+cd -- "$workspace"
 # A delivery has one plan assignment per linked worktree. Publish a complete pin atomically.
 plan_key=$(git hash-object --stdin <<< "$1")
 pin="$git_dir/momorun-sol-$plan_key"
@@ -35,5 +50,5 @@ fi
 MOMORUN_ACPX=$(command -v acpx)
 export MOMORUN_ACPX
 export PATH="$script_dir/transport:$PATH"
-exec uv run "$cli" graph execute "$1" --workspace "$workspace" \
+exec uv run "$cli" graph execute "$1" --workspace "$workspace" --require-linked-worktree \
     --acpx-agent pi --model "$model" --controller agent --timeout 3600 --controller-timeout 3600

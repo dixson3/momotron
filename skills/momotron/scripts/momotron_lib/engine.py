@@ -162,11 +162,15 @@ def graph_run(
     controller_timeout=None,
     wait_timeout=None,
     controller=None,
+    require_linked_worktree=False,
 ) -> dict:
     """The normal execution entry: wait for the pinned controller to finish or pause."""
     from . import graph_execute as X
 
     run = pd.run()
+    from .worktree import verify
+
+    verify(run, workspace or cfg.project_root)
     problem = controller_problem(run)
     if problem:
         raise MomoError(problem["code"], problem["message"], hint=problem["hint"])
@@ -180,6 +184,7 @@ def graph_run(
             pl,
             sessions,
             ws,
+            require_linked_worktree=require_linked_worktree,
             timeout=timeout,
             wait=True,
             controller_timeout=controller_timeout,

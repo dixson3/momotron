@@ -25,7 +25,7 @@ def record(run, doc, receipt):
     X.T._write_json(run.path / "controller" / receipt["launch_id"] / "receipt.json", receipt)
 
 
-def launch(pl, sessions, workspace, timeout, wait, wait_timeout) -> dict:
+def launch(pl, sessions, workspace, timeout, wait, wait_timeout, require_linked_worktree=False) -> dict:
     from .observer_control import capture_generation, check_generation
 
     run = pl.run
@@ -49,8 +49,12 @@ def launch(pl, sessions, workspace, timeout, wait, wait_timeout) -> dict:
             raise MomoError("controller-busy", "controller already active")
         if decision := X.recovery_gate(pl, doc):
             return decision
+        from .worktree import verify
+
+        evidence = verify(run, workspace, doc=doc, require=require_linked_worktree)
         directory.mkdir()
         receipt: dict = dict(
+            **evidence,
             mode="native",
             control_generation=generation,
             python=entry_argv(os.environ.get("MOMOTRON_PYTHON"))[0],
@@ -78,8 +82,11 @@ def launch(pl, sessions, workspace, timeout, wait, wait_timeout) -> dict:
             model=sessions.model,
             exe=sessions.exe,
         )
+        if evidence:
+            doc["worktree"]["launches"] = sorted([*doc["worktree"]["launches"], launch_id])
         record(run, doc, receipt)
         try:
+            verify(run, sessions.cwd, doc=doc)
             with (directory / "stderr.log").open("wb") as log:
                 from .observer_shutdown import launch
 

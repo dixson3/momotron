@@ -1353,3 +1353,23 @@ Stop other writers before taking a consistent backup. Preserve the original chec
 | PIM accepted the result but the acknowledgement was lost. | Check the accepted digest. Explicitly execute the same supervised run or use the original manual `controller-step` to settle the acknowledgement. `resume` only checks the store. The accepted payload is replayed without writing again. A later edit stays in place. A removed receipt stays missing. Recover archived evidence separately from backup and resolve reported drift before publication. |
 
 A directory lock serializes cooperating writers. It cannot fence an unrelated editor, a mount administrator or a filesystem that ignores advisory locks. Individual replacements are atomic. The whole tree can be visible in a partially updated state. Keep readers away from an active intent. If ownership, backups, review, or hashes cannot be proved, preserve all evidence and stop. Never unlink a lock or intent to force progress.
+
+
+## Pin a linked checkout
+
+Set `PROJECT` to the directory holding the project configuration, `WS` to a linked checkout on a local branch and `PLAN` to the plan name. Use the run ID from the launch receipt for `RUN`. The local check needs only Git and the directory. The following commands illustrate alternative ways to start or reopen a run.
+
+```sh
+momotron graph worktree-check --workspace "$WS"
+momotron run "$PLAN" --project "$PROJECT" --workspace "$WS/docs" --require-linked-worktree
+momotron graph execute "$PLAN" --project "$PROJECT" --workspace "$WS/docs" --require-linked-worktree --wait
+momotron resume "$PLAN" --project "$PROJECT"
+momotron graph resume "$PLAN" --project "$PROJECT" --run "$RUN" --workspace "$WS"
+momotron graph execute "$PLAN" --project "$PROJECT" --run "$RUN" --workspace "$WS"
+```
+
+The nested directory must exist. The controller and workers use the canonical checkout root. The project selects the plan and store. Omitting `--workspace` at launch selects the project. Resume defaults to the recorded checkout or the current project when it was the checkout. Both controller modes enforce the first binding on subsequent launches even when the flag is omitted. Commits on the same branch are allowed.
+
+Local `controller.json` keeps the checkout root, project relationship and full branch ref. Git registration checks require distinct private and common directories and a filesystem exposing device, inode and birth time for both. The portable launch receipt contains the version, run ID, store UUID and SHA-256 fingerprints of the directory pair, root and ref. Offline `graph verify` checks the indexed receipt digest. The separate remote delivery field records verified remote evidence.
+
+For `worktree-primary` or `worktree-detached`, select a linked checkout on a local branch. For `worktree-mismatch`, `worktree-moved`, `branch-mismatch` or `worktree-unavailable`, inspect the original project, explicit run ID and its controller evidence. Compare `git -C "$WS" worktree list --porcelain` and the local check with the saved root and ref. Restore the original registration, path and branch before retrying. A recreated checkout can have a different identity at the same path. If the live store is missing, an archive can establish recorded evidence only. Live resume requires the original store. Momorun manages branch names, pushes, pull requests, retention and cleanup.

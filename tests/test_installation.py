@@ -186,6 +186,12 @@ def test_installed_momorun_helpers(installed, tmp_path):
     cli = tmp_path / "fixture.py"
     cli.write_text(
         "import json, os, subprocess, sys\n"
+        'if sys.argv[2] == "worktree-check":\n'
+        '    assert sys.argv[3:] == ["--workspace", os.environ["DELIVERY"]]\n'
+        '    root = os.environ["DELIVERY"]\n'
+        '    admin = subprocess.check_output(["git", "-C", root, "rev-parse", "--absolute-git-dir"], text=True).strip()\n'
+        '    print(json.dumps(dict(result="ok", root=root, git_dir=admin, ref="refs/heads/demo")))\n'
+        "    sys.exit(0)\n"
         'if sys.argv[2] == "observe":\n'
         '    assert sys.argv[3:6] == ["demo", "--compact", "--expect-run"]\n'
         "    expected = sys.argv[6]\n"
@@ -203,7 +209,7 @@ def test_installed_momorun_helpers(installed, tmp_path):
         's = subprocess.run(["acpx", "pi", "sessions", "show"], capture_output=True, text=True)\n'
         "print(json.dumps([sys.argv[1:], os.getcwd(), p.stdout, p.stderr, p.returncode, s.stdout]))\n"
     )
-    env.update(MOMOTRON_CLI=str(cli), PATH=f"{tmp_path}:{env['PATH']}")
+    env.update(DELIVERY=str(delivery), MOMOTRON_CLI=str(cli), PATH=f"{tmp_path}:{env['PATH']}")
     launcher = [helpers / "execute", "demo", delivery]
     astra = "magpie codex/gpt-8-astra"
     sol = "magpie codex/gpt-6.10-sol"
@@ -218,6 +224,7 @@ def test_installed_momorun_helpers(installed, tmp_path):
         "demo",
         "--workspace",
         str(delivery),
+        "--require-linked-worktree",
         "--acpx-agent",
         "pi",
         "--model",
@@ -241,7 +248,10 @@ def test_installed_momorun_helpers(installed, tmp_path):
     next_args = json.loads(
         subprocess.check_output([helpers / "execute", "next", delivery], env=env, text=True, timeout=30)
     )[0]
-    assert next_args == [*args[:2], "next", *args[3:8], "magpie/codex/gpt-10-sol", *args[9:]]
+    expected = args.copy()
+    expected[2] = "next"
+    expected[args.index("--model") + 1] = "magpie/codex/gpt-10-sol"
+    assert next_args == expected
     assert lookups.read_text() == "lookup\n" * 3
     progress = [helpers / "progress", delivery, "demo"]
     status = json.loads(subprocess.check_output([*progress, "r1"], env=env, text=True, timeout=30))
