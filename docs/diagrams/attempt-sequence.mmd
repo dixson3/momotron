@@ -1,18 +1,20 @@
 sequenceDiagram
   autonumber
-  participant Controller as Controller
-  participant Momotron as Momotron
-  participant PIM as PIM run store
-  participant Worker as Worker session
-  Controller->>Momotron: Request next execution action
-  Momotron->>PIM: Claim ready occurrence
-  PIM-->>Momotron: Durable attempt identity
-  Momotron-->>Controller: Dispatch decision and packet path
-  Controller->>Momotron: Dispatch attempt
-  Momotron->>Worker: Send attempt packet
-  Worker-->>Momotron: Return structured result
-  Momotron->>Momotron: Validate result and save pending outcome
-  Momotron->>PIM: Submit attempt and result digest
-  PIM-->>Momotron: Acknowledge outcome
-  Momotron->>Momotron: Save acknowledgement
-  Momotron-->>Controller: Return execution status
+  participant C as Controller (native or agent)
+  participant M as Momotron runtime
+  participant P as PIM run store
+  participant W as acpx worker
+  C->>M: Request one guarded step
+  M->>P: Claim a ready occurrence
+  P-->>M: Record and return attempt ID
+  M-->>C: Issue dispatch for this attempt
+  C->>M: Dispatch with current authority
+  M->>W: Send the pinned packet
+  W-->>M: Write result and release writer
+  M->>M: Match launch and timely completion
+  M->>M: Check release, contract and artifacts
+  M->>M: Save pending outcome and digest
+  M->>P: Submit attempt and outcome digest
+  P-->>M: Acknowledge accepted outcome
+  M->>M: Persist acknowledgement
+  M-->>C: Report recorded outcome

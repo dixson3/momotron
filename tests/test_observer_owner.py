@@ -11,7 +11,7 @@ from momotron_lib import graph_layout as G
 from momotron_lib import observer_status as observer
 from test_graph_layout import _owners
 
-pytestmark = pytest.mark.pim
+pytestmark = [pytest.mark.req("REQ-MOMO-021"), pytest.mark.pim]
 
 
 @pytest.fixture

@@ -8,6 +8,8 @@ from momotron_lib import graph_execute as X
 from momotron_lib import observer_delivery as D
 from momotron_lib import observer_watch as watch
 
+pytestmark = [pytest.mark.req("REQ-MOMO-017"), pytest.mark.req("REQ-MOMO-024")]
+
 
 @pytest.mark.parametrize("backend", ["edn", "ladybug"])
 @pytest.mark.parametrize("point", ["after-result", "before-submit", "after-submit"])

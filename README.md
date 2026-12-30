@@ -12,22 +12,46 @@ Install both skills from a checkout with `npx --yes --package=skills@1.8.1 skill
 
 The [Momorun companion skill](skills/momorun/SKILL.md) adds isolated milestone delivery with Astra reviewers, a Sol implementation worker and progress reports to the existing graph runtime.
 
-Run `momotron selftest` to check the installed CLI and PIM binding on both backends.
+Run `momotron graph binding` and check `supported: true` and `stores.edn: true` (or `stores.ladybug: true` for Ladybug) even on `result: ok`. Inspect `problems` and `store_problems`. Identify the imported module by `file` and `source_revision`. The reported `site` may be a fallback checkout. `b1ad0f6` is a baseline. Check `pim-plan-contract` v3, required capability versions and binding features. `momotron selftest` exercises both backends with a scripted worker. For real execution, install acpx 0.27.4, configure the chosen adapter and confirm it can authenticate and use the intended model. See the [store upgrade checks](docs/pim-backend.md#upgrading-pim) before changing a Ladybug schema. Inventory affected runs, clear any hard stop safely under the compatible binding or defer, and wait for controller and owner exit. With approval rebuild each affected Ladybug run once with `momotron graph rebuild PLAN --run ID`, then verify reopening. EDN has no rebuild.
 
 ## Quick start
+
+In a new project root with the default EDN backend, use Bash and set EDITOR to an editor executable. Run each group interactively. Set PLAN and PLAN_FILE from the returned `plan` and `plan_file` before editing. Replace the example objectives and criteria with reviewable work. Save before starting. Use your own actor in place of alice.
 
 ```bash
 momotron graph binding
 momotron init
 momotron new demo
-momotron plan start demo --actor alice
-momotron graph plan-next demo
-momotron status demo
-momotron run demo --workspace ../checkout
-momotron resume demo
 ```
 
-Edit the EDN plan at the `plan_file` reported by `momotron new`. Follow each planning packet and submit its result with `graph plan-submit`. Use `graph observe` to see controller state and interventions. An operator answers through `graph answer` using the request ID, generation and recorded choice. A rejected decision gate blocks downstream work. `resume` reopens the same store. `graph rerun` creates a fresh one.
+```bash
+"$EDITOR" "$PLAN_FILE"
+code=0
+momotron plan start "$PLAN" --actor alice || code=$?
+```
+
+Check `code` and the JSON after each call, including under `set -e`. Set RUN from `run_id` and PROJECT to the original absolute project root. Keep this shell in PROJECT for all planning calls and store each reply outside tracked sources. Exit 10 with `result: work-ready` is work. For the first review, set ATTEMPT from `attempt` and read `packet_path`. Have the assigned reviewer follow the packet’s role and output contract and save its JSON as reply.json. An immediate next call would return this same attempt.
+
+```bash
+momotron graph plan-submit "$PLAN" --run "$RUN" --attempt "$ATTEMPT" --result reply.json
+code=0
+momotron graph plan-next "$PLAN" --run "$RUN" || code=$?
+```
+
+Repeat the submission and next call for each new role packet. Replace ATTEMPT and reply.json each time. Give independent review and red-team roles the same pinned subject without sharing their current answers. If `kind: revision` arrives at exit 10, edit the source and write dispositions.json mapping each returned finding ID to its actual disposition, for example `{"FINDING_ID":"fixed"}`. Then repeat both reviews on the new revision.
+
+```bash
+"$EDITOR" "$PLAN_FILE"
+momotron graph plan-revise "$PLAN" --run "$RUN" --dispositions dispositions.json
+code=0
+momotron graph plan-next "$PLAN" --run "$RUN" || code=$?
+```
+
+On a human wait, apply the [decision checks](#choose-a-controller) and return to planning with plan-next after an authorized answer. Stop on errors. Only after `result: completed` with `state: validated` for the edited subject, set WS to the canonical absolute checkout and launch once.
+
+```bash
+momotron run "$PLAN" --project "$PROJECT" --workspace "$WS"
+```
 
 ### Choose a plan collection
 
@@ -49,11 +73,16 @@ Run `momotron init` and `momotron new demo`. A fresh collection can return a `pl
 
 ### Choose a controller
 
-`momotron run demo` advances a fresh run with a local Python controller. It waits until completion, failure or a decision. Only worker attempts use acpx. `momotron graph execute demo` detaches and returns the launch ID and PID. Add `--wait` to follow that launch. `--wait-timeout 90` limits how long you wait, and `--timeout 3600` gives each new worker attempt an hour. The native loop has no turn deadline.
+`momotron run "$PLAN" --project "$PROJECT" --workspace "$WS"` advances the latest run with a local Python controller. It waits until completion, failure or a decision. Only worker attempts use acpx in native mode. Set positive whole-second budgets. If the caller times out (12), inspect the current launch before continuing. `momotron graph execute "$PLAN" --project "$PROJECT" --run "$RUN" --workspace "$WS" --acpx-agent "$AGENT"` detaches and returns the launch ID and PID. Add `--wait` to follow that launch. `--wait-timeout 90` limits how long you wait, and `--timeout 3600` gives each new worker attempt an hour. The native loop has no turn deadline.
 
-Select `--controller agent` on the first launch for a separate acpx controller session. Later launches reuse the run's mode and protocol. Existing two-session runs use agent mode. Momorun selects agent mode explicitly for both pi sessions. Check the receipt under `controller/<launch-id>/receipt.json` or use `momotron graph observe demo` before relaunching.
+The worker and agent prompt limits default to 1800 seconds each. Native waits have no default caller limit. Agent waits allow the prompt limit plus 120 seconds. Use `--controller-timeout` only in agent mode and `--wait-timeout` only when waiting. Select `--controller agent` on the first launch for a separate acpx controller session. Later launches reuse the run's mode and protocol. Existing two-session runs use agent mode. Momorun selects agent mode explicitly for both pi sessions. Check the receipt under `controller/<launch-id>/receipt.json` or use `momotron graph observe demo` before relaunching.
 
-At exit 11, inspect the request, generation, reason and options. Relay the operator's choice with `graph answer`. At exit 12 check for `foreground` and use `graph okf-context` and `graph worker-reply` for the indicated attempt. Run `momotron run demo` again after the decision or reply. After an interruption, keep the same workspace and store, check `resume`, then explicitly execute the same run. Inspect unknown effects before retrying. See [launch and recovery](docs/graph-runtime.md#execution-controller-worker-and-observer).
+Record the absolute project, plan path, run ID, store identity, canonical workspace, mode, adapter and model. Keep these on every follow-up, even after changing directories. Workspace defaults to project root. Observe with `momotron graph observe "$PLAN" --project "$PROJECT" --run "$RUN"`. A timeout can leave a live controller. Wait for it and all surviving writers.
+
+* Exit 11 requires attention. Check `interventions` or agent `observe.interventions` against current observation. Filter `graph interventions` history to open entries. For a current request only, relay the operator's listed choice with `momotron graph answer "$PLAN" --project "$PROJECT" --run "$RUN" --request "$REQUEST" --generation "$GENERATION" --choice "$CHOICE" --actor "$OPERATOR"`. Inspect rejected gates, recovery holds and verification uncertainty with the operator when no answerable ID and generation exist.
+* Exit 12 with `foreground.attempt` for OKF requires `graph okf-context` and `graph worker-reply` for that attempt, using the same project, run and workspace. Reserve `controller-step` and `close` for manual driving on an unowned run. After each supervised reply or decision explicitly continue the same eligible run.
+* `graph resume` checks pins and store. It leaves execution idle. After a hard stop inspect `shutdown.complete`, reconcile `gone` receipts with side effects, wait for `live` writers and resolve `unknown` identities with the operator. Confirm the run is current, nonterminal and free of pending writes. Require complete shutdown, operator authorization and eligibility before `graph control-resume PLAN --run ID --project PROJECT --control-generation G --workspace DIR` with the stopped generation. This advances the fence without launching. Follow [same-run recovery](docs/graph-runtime.md#prompt-timeouts-and-recovery).
+* For the latest run use `momotron run "$PLAN" --project "$PROJECT" --workspace "$WS"` with configured `acpx.agent`. For an older run use `momotron graph execute "$PLAN" --project "$PROJECT" --run "$RUN" --workspace "$WS" --acpx-agent "$AGENT" --wait`. Direct execution defaults to `claude`. Preserve the pinned mode and any original `--model`. Confirm launch, release, deadline and result and artifact digests before continuing to settle a lost acknowledgement. Preserve uncertain writes and receipts for operator inspection. A hold ends automation. Recheck only after independent restoration evidence and authorization. Replaying an identical accepted outcome settles pending acknowledgement without repeating its effects.
 
 ## Read a local OKF bundle
 
@@ -81,18 +110,18 @@ Use `momotron graph observe` to find a paused request. Keep the checkout, privat
 ## Review and publish
 
 ```bash
-momotron render demo
-momotron serve demo
-momotron feedback import demo
-momotron graph publish demo --workspace ../checkout --refuse-drift
+momotron render "$PLAN" --project "$PROJECT"
+momotron serve "$PLAN" --project "$PROJECT"
+momotron feedback import "$PLAN" --project "$PROJECT"
+momotron graph publish "$PLAN" --project "$PROJECT" --run "$RUN" --workspace "$WS" --refuse-drift
 momotron graph verify "$RUN_DIR"
 ```
 
 The HTML review page includes nodes, dependencies and run history. The loopback review server saves comments into the page. Feedback import writes snapshots under `reviews/` in the plan's review directory.
 
-A `format` key in `.momotron/policy.json` names formatters that run on a worker's declared files before their digests are accepted. `graph publish` reports declared files that changed afterwards as `drift`.
+A `format` key in `.momotron/policy.json` names formatters that run on a worker's declared files before their digests are accepted. `graph publish` reports declared files that changed afterwards as `drift`. For verified delivery add `--remote origin --ref refs/heads/main --expected-commit FULL_OID` to the publication command above. Verified delivery checks accepted bytes, HEAD and the remote ref on initial and interrupted publication, even after a terminal node. Ordinary retries after that node reuse saved drift. Completed publication verifies the archive and returns recorded evidence. Check current bytes and refs independently. See [verified delivery](docs/graph-runtime.md#drift-since-acceptance).
 
-If publication finds a credential, the operator decides whether to rerun or use `--allow-secrets` to publish a private record. For a published EDN run, `graph sanitize demo --dest ../shareable-run --values-file ../values.txt` creates a separate copy for sharing. See [credential handling](docs/graph-runtime.md#credential-handling).
+If publication finds a credential, the operator decides whether to rerun or use `--allow-secrets` to publish a private record. For a published EDN run, `graph sanitize PLAN --project PROJECT --run ID --dest ../shareable-run --values-file ../values.txt` creates a separate copy for sharing. See [credential handling](docs/graph-runtime.md#credential-handling).
 
 Use the reported `run_dir` for `RUN_DIR`. New runs use `run/` under the plan state base, and historical `runs/` records retain their layout. Keep run data local. Git tracks plan sources and default revision snapshots, and `init` keeps new run history local. A clone receives the tracked files. Before removing a delivery worktree, [retain and verify the published record in the surviving checkout](docs/graph-runtime.md#retain-a-published-run-before-worktree-cleanup).
 

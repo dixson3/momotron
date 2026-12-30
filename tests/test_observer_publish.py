@@ -22,7 +22,7 @@ from test_graph_execute import Worker
 from test_graph_execute import _x as _cli
 from test_graph_record import _archive_cli
 
-pytestmark = pytest.mark.pim
+pytestmark = [pytest.mark.req("REQ-MOMO-023"), pytest.mark.pim]
 REF = "refs/heads/release/fixture"
 
 

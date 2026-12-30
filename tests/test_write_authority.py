@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 from test_graph_execute import _agent, _db, _env, _wait_dead
 
+pytestmark = [pytest.mark.req("REQ-MOMO-008"), pytest.mark.req("REQ-MOMO-016")]
+
 
 def wait_for(predicate):
     for _ in range(600):

@@ -48,8 +48,8 @@ original state, even when the new collection contains a plan with the same name.
 | :-- | :-- |
 | `momotron status` | graph plans and their runs |
 | `momotron status <plan>` | revisions and runs (`graph show`), the observer view and the validated digest |
-| `momotron render <plan> [--out F]` | a self-contained `plan.html`: nodes, edges, runs of the current revision |
-| `momotron run <plan> [--workspace W]` | `graph execute --wait`: wait for the pinned controller to complete or pause (native on a fresh run) |
+| `momotron render <plan> [--out F]` | a self-contained `plan.html`: nodes, edges, all discovered runs across revisions |
+| `momotron run <plan> [--workspace W]` | latest run via `graph execute --wait` with configured `acpx.agent`: wait for the pinned controller to complete or pause (native on a fresh run) |
 | `momotron resume <plan>` | `graph resume`: reopen the same store |
 | `momotron feedback import <plan>` | snapshot comments and rendered provenance under `reviews/` |
 
@@ -125,7 +125,7 @@ source path. For a source under `.momotron/plans/`, the plan directory is also i
 base. For any other source the base is `.momotron/state/<key>/` in the selected project. The
 key is the full SHA-256 of the canonical project-relative POSIX directory path. An explicitly
 selected external source uses a separate key domain based on its canonical absolute path.
-Equivalent source paths share state. Namesakes in different directories have separate state.
+Equivalent source paths share state. Namesakes in different directories have separate state. `render` lists discovered runs across revisions alongside the selected graph.
 
 | Path | Contents and Git scope |
 | :-- | :-- |
@@ -158,7 +158,7 @@ that clone starts with a fresh run. Keep published records as local copies.
 | :-- | :-- |
 | `run.json`, pinned `inputs/`, indexed attempts, artifacts, controller and session records, notes and evidence | Portable record material. Keep the exact bytes of the indexed files. |
 | `graph.edn`, `archive.json`, `result.edn` | Publication outputs. The graph export and digests support offline verification and restoration. |
-| `store/`, `controller.json`, `graph.partial.edn`, locks, caches and temporary files | Live or intermediate state outside the portable index. |
+| `store/`, `controller.json`, `graph.partial.edn`, `control.json`, `snapshot.json`, `handoffs.json`, `owned/`, `attempts/*/verification.json`, locks, caches and temporary files | Live or intermediate state outside the portable index. |
 
 Before publication, the store holds the run's graph and is needed for live `status`, `resume`
 and `graph observe`. After publication, an archive copy with the graph export and indexed
@@ -220,6 +220,8 @@ table. When the EDN backend is the only missing requirement, `pim-capabilities-u
 suggests `pim.store` set to `"ladybug"` for new runs. `graph binding` lists the supported
 backends under `stores`.
 
+Run `momotron graph binding`. Even with `result: ok`, require `supported: true` and `stores.<chosen backend>: true`. Check `problems` for compatibility failures and `store_problems` for backend failures. Identify the loaded module by `file` and `source_revision`. The reported `site` can point to a fallback checkout. Treat `b1ad0f6` as the baseline and check advertised `pim-plan-contract` v3 compatibility, capability versions and features.
+
 **EDN store errors.** Three PIM errors describe the store, not the request. Momotron reports
 them under its own codes, for EDN runs only, from every verb.
 
@@ -227,11 +229,11 @@ them under its own codes, for EDN runs only, from every verb.
 | :-- | :-- | :-- |
 | `store-busy` | another process held the store lock for the whole wait: at most 30 seconds per call, PIM's own wait included (`MOMOTRON_STORE_BUSY_BUDGET_MS` changes it) | For a standalone read, retry after unlock. At `stage=final-observation` the controller may have committed. Inspect `graph observe PLAN --run ID` after unlock before any operator decision. |
 | `store-defective` | PIM refuses to read the store file: a damaged line, a wrong digest, a broken chain (`wal_error`) | Momotron does not repair a store; `graph rerun` creates a new run |
-| `store-write-unknown` | PIM reported an I/O error from a call that writes | whether the command was written is unknown; run the verb again, which reads the store before it repeats anything |
+| `store-write-unknown` | PIM reported an I/O error from a call that writes | Inspect the original store and attempt before further action. See [Prompt timeouts and recovery](#prompt-timeouts-and-recovery). |
 
 Only lock timeouts are retried. An EDN binding call gives PIM up to 10 seconds per attempt, capped by `MOMOTRON_STORE_BUSY_BUDGET_MS`. It retries only when another full wait fits in the remaining budget. With the default budget of 30 seconds, sustained lock contention typically returns after about 20 seconds. The error reports elapsed time for the whole call in `waited_ms` and the last PIM attempt's timing under `pim`. See [configuring EDN lock waits](pim-backend.md#lock-waits-on-edn-run-stores).
 
-A repeated verb is safe after `store-write-unknown`. A submission replays by its attempt ID, publish looks for its terminal result node before creating one, and a claim is found in the run before another is made.
+After `store-write-unknown`, reconcile the original claim, accepted digest or terminal record. A consumed dispatch or close instruction can be refused. Follow [Prompt timeouts and recovery](#prompt-timeouts-and-recovery) before issuing another command.
 
 `settle` records `stale_attempt`, `unknown_attempt`, `result_conflict` and `not_running` as final refusals. For `result_digest_mismatch` and `output_contract_violation`, it records the refusal and submits a failure for that attempt before writing the acknowledgement. The task then follows its retry rule. If PIM refuses the failure with a contract code, the acknowledgement records both refusals. Other errors, including a conflict without a contract code, leave the submission pending. Inspect the error and use `graph rerun` to start a new run if needed.
 
@@ -267,7 +269,7 @@ The selected plan, run directory and live store UUID identify one run. The check
 | Worker or hook agent | Issued attempt packet in the worker session | Work in the assigned workspace, write the declared artifacts and reply to that attempt. Follow the challenge and writer release instructions. A worker cannot authorize a step, submit a failure to consume a retry, or acknowledge its own result. |
 | Runtime, tools and policy hooks | Claimed automatic steps, admission and hook checks | The runtime issues packets, checks pinned tools and contract evidence, records writer release and deadlines, formats eligible artifacts, commits the result in PIM and writes the acknowledgement. Trusted tools can change the files their policy permits. |
 | Manual driver and foreground reviewer | Manual steps on an unowned run, `okf-context` and `worker-reply` | Deliver scoped input for the exact waiting attempt. The guarded receiver validates the claim and completion. Foreground comparison requires its own context. A sealed duplicate can replay the original acknowledgement. |
-| Human operator | `interventions` and `answer` | Answer the open request by ID and generation with an allowed choice and the operator's name. Resume the run explicitly after answering. |
+| Human operator | `interventions` and `answer` | Answer the open request by ID and generation with an allowed choice and the operator's name. Check [launch eligibility](#prompt-timeouts-and-recovery) before continuing execution. |
 | Waiter and observer | `--wait` and `observe` | Read pinned outcomes, prompt status and evidence. A waiter can record exit or caller expiry in its own receipt. A caller timeout leaves the live launch in control. |
 | Publisher and inspector | `publish`, `inspect` and `verify` | Publication excludes new claims, validates pending results, records the terminal graph and seals the index. Inspection reads the archive. Verification checks that the indexed evidence survived relocation. |
 
@@ -277,9 +279,9 @@ At dispatch the controller compares the live packet to the one it issued. It rej
 
 ### Inspect a refused write
 
-Run `momotron graph observe PLAN --run ID`. Inspect the indicated attempt and the run's `sessions/write-denials.jsonl`. Each line gives the run, time, operation, stable reason, disposition, actor, claimed role, applicable launch and attempt. A null attempt means no applicable live claim. A worker label is a claim. Match its attempt to the dispatch and worker deadline. A missing or invalid credential leaves the actor unknown. The runtime omits supplied paths, payloads and proof bytes. It retains at most 64 entries of at most 768 bytes each. Evidence storage is best effort under contention or I/O failure. A refusal still stands if logging fails. Publication includes this file in the record when present and stops appending once indexing begins. Verify a relocated copy with `momotron graph verify RUN_DIR`.
+Run `momotron graph observe PLAN --project PROJECT --run ID`. Inspect the indicated attempt and the run's `sessions/write-denials.jsonl`. Each line gives the run, time, operation, stable reason, disposition, actor, claimed role, applicable launch and attempt. A null attempt means no applicable live claim. A worker label is a claim. Match its attempt to the dispatch and worker deadline. A missing or invalid credential leaves the actor unknown. The runtime omits supplied paths, payloads and proof bytes. It retains at most 64 entries of at most 768 bytes each. Evidence storage is best effort under contention or I/O failure. A refusal still stands if logging fails. Publication includes this file in the record when present and stops appending once indexing begins. Verify a relocated copy with `momotron graph verify RUN_DIR`.
 
-For an active dispatch, wait for its writer. For a human request, confirm the generation and supply the operator's decision. If a hold reports missing or changed evidence, keep the run and workspace for review. Resume through the original run, workspace, store and pinned controller mode only after the hold has been resolved. Starting a second controller, copying a receipt or placing an acknowledgement cannot resolve a hold.
+For an active dispatch, wait for its writer. For a current open request, confirm its ID, generation and listed choice with the operator and name the actor in `answer`. See [Prompt timeouts and recovery](#prompt-timeouts-and-recovery) for any interrupted write. If a hold reports missing or changed evidence, keep the run and workspace for review. Resume through the original run, workspace, store and pinned controller mode only after the hold has been resolved. Starting a second controller, copying a receipt or placing an acknowledgement cannot resolve a hold.
 
 These guarantees depend on the installed code, its administrative operations, trusted policy and tool definitions, and the local filesystem. A same-UID shell can read a private grant, modify the store with raw PIM bindings or replace code and evidence. The checks govern supported graph operations. They cannot attribute arbitrary filesystem edits to a person.
 
@@ -319,7 +321,7 @@ The self-test runs in a temporary directory with the native controller and a scr
    invokes (`:process`) is copied with its roles and scripts into `inputs/processes/<id>/`,
    validated and mounted into the same store under its id. Guidance files given with
    `--guidance` resolve from the selected project when relative. They are copied into `inputs/guidance/` with their source path, repository, Git
-   revision, sha256 and rationale. Policy resolution reads this guidance snapshot.
+   revision, sha256 and rationale. This snapshot records inputs. Resolution uses the selected policy file (default `.momotron/policy.json`).
 4. **Pin.** `inputs/manifest.json` records the plan digest and source sha256, mount digests,
    app hashes, per-file process and role digests, the bundled tool registry and script digests
    (`bundled_tools`), the guidance snapshot, and tool versions: the
@@ -335,7 +337,7 @@ ask for a new one with `rerun`.
 
 `resume` passes the same gate for the backend in `run.json`, reopens the recorded store, checks
 that its `store_uuid` matches `run.json` and that the pinned plan mount is present, then reports the issue-app ready nodes.
-It never creates a store. Restarting a controller or continuing a conversation is a `resume`.
+It never creates a store. `status` inspects the plan and `resume` checks reopening. Neither launches a controller or lifts a hard stop. See [restart eligibility](#hard-stop-and-explicit-restart).
 
 `rerun` allocates a new run id and a new store. By default it re-executes the source run's
 pinned plan revision; `--revision current` uses the edited `plan.edn` and a digest selects any
@@ -353,13 +355,13 @@ run store created under another schema version, and every verb that opens the st
 `binding_drift` the PIM build recorded in `run.json` next to the build now in use.
 
 `graph rebuild` rebuilds the store's native graph from its journal with the binding's bundled
-`pim-owner` (`maintenance --action rebuild`). No owner may be serving the store, so stop the
-run's controller first; a running owner is refused with `store-owner-running`. The journal is
+`pim-owner` (`maintenance --action rebuild`). Wait for both controller and owner to exit normally. A running owner is refused with `store-owner-running`. The journal is
 not modified, the run keeps its `store_uuid`, and PIM keeps the previous native files under
-`store/native-evidence/`. `resume` then works as before.
+`store/native-evidence/`.
 
-The rebuild is one-way: an older PIM cannot read the rebuilt store. Rebuild only the runs to be
-continued under the new PIM. `run.json` keeps the build that created the run.
+Before changing Ladybug schema, inventory the runs to continue. With the compatible binding, [reconcile each hard stop and lift its fence](#hard-stop-and-explicit-restart) with operator approval or defer the upgrade. Wait for controllers and store owners to exit without imposing another hard stop. Rebuild refuses a fenced run with `run-stopped`. The control-resume path opens the store, so an incompatible schema may also prevent lifting the fence (inferred from source). If stuck, preserve the store and receipts and escalate to the operator.
+
+After the upgrade, obtain operator approval for the one-way `momotron graph rebuild PLAN --run ID` on each affected Ladybug run. Omitting `--run` selects the latest run. Verify each with `momotron graph resume PLAN --run ID`. EDN has no rebuild. `run.json` retains the original build. Older PIM cannot read the rebuilt store.
 
 ## Steps: bundled tools and agents
 
@@ -440,7 +442,7 @@ The calling session drives planning one packet at a time
 also holds the bundled planning definitions from
 [`skills/momotron/graph/`](../skills/momotron/graph/), pinned in `inputs/` at run start: the
 `planning` issue namespace and the reserved processes `plan-validation`, `plan-research`,
-`plan-experiment`, `plan-adr-sync`, `plan-docs-sync`, `plan-task` and `plan-controller`.
+`plan-experiment`, `plan-adr-sync`, `plan-docs-sync`, `plan-task`, `plan-controller` and `plan-observer`.
 
 | Command | Effect |
 | :-- | :-- |
@@ -448,7 +450,7 @@ also holds the bundled planning definitions from
 | `momotron graph plan-submit <plan> --attempt A [--result FILE]` | validate and submit the foreground's result for a packet |
 | `momotron graph plan-revise <plan> --dispositions FILE` | snapshot the edited `plan.edn` as the next revision; every open finding needs `fixed`, `rejected` or `deferred` |
 | `momotron graph plan-status <plan>` | revisions, validation attempts with their round history, findings with dispositions, notes of the validated revision, interventions |
-| `momotron graph interventions <plan>` / `answer <plan> --request R --generation G --choice extend\|stop --actor NAME` | open requests; a human answer |
+| `momotron graph interventions <plan>` / `answer <plan> --request R --generation G --choice extend\|stop --actor NAME` | request history (filter to `status: open`); a human answer |
 | `momotron graph research <plan> --question Q` / `experiment <plan> --question Q --input FILE` | invoke research or an experiment for the latest revision |
 | `momotron graph provenance <plan>` | each revision's research/experiment runs and artifacts, with each file re-hashed |
 
@@ -505,7 +507,9 @@ The same file configures formatters under `format` (see
 | `must` | included | included | included, and a conflict: a persisted intervention (`hook: policy`) blocks sealing |
 | `should` | included | included | omitted (the explicit selection wins) |
 | `may` | omitted | included | omitted |
-| none | no decision | included (level `plan`) | omitted |
+| none | no decision | included (level `plan`) if hook parameters are satisfied | omitted |
+
+Missing required parameters for an included hook can produce `hook-params-missing`.
 
 The rules are mounted into the run store as a `guidance`-app definition, one mount per policy
 digest, with labels `strength:*` and `scope:*`. Each rule carries its source path, sha256, Git
@@ -554,19 +558,19 @@ plan. Three roles, each with its own identity:
 
 | Command | Effect |
 | :-- | :-- |
-| `momotron graph execute <plan> [--workspace DIR] [--acpx-agent A] [--model M] [--timeout S] [--wait]` | the operator's entry: launch the pinned controller and return its receipt; `--wait` waits for the controller's turn and reports the run (exit 0 completed, 11 blocked-human, 12 in-progress, 1 failed). Refused (`controller-busy`) while a controller prompt still runs |
-| `momotron graph controller-step <plan> --workspace DIR` | controller verb: settle, prepare, progress automatic steps, return the next decision (`work-ready` with `dispatch` or `close`) or `completed` / `blocked-human` (with request ids) / `in-progress` |
+| `momotron graph execute <plan> [--run ID] [--workspace DIR] [--acpx-agent A] [--model M] [--timeout S] [--wait]` | the operator's entry: launch the pinned controller and return its receipt; `--wait` waits for the controller's turn and reports the run (exit 0 completed, 11 blocked-human, 12 in-progress, 1 failed). Refused (`controller-busy`) while a controller prompt still runs |
+| `momotron graph controller-step <plan> --workspace DIR` | controller verb: settle, prepare, progress automatic steps, return the next decision (`work-ready` with `dispatch` or `close`) or `completed` / `blocked-human` (inspect the reason and any open requests) / `in-progress` |
 | `momotron graph dispatch <plan> --attempt A --workspace DIR` | controller verb: prompt the worker session with that attempt's packet and accept its reply |
 | `momotron graph close <plan> --owner X --workspace DIR` | controller verb: the guarded close of a finished owner (`close-guarded` from pim while a sealed hook is unsatisfied) |
-| `momotron graph observe <plan> [--run ID] [--compact] [--expect-run ID]` | returns immediately, takes no lease, prompts nothing: controller `state` (`running` during a live launch, `stopped`, `lost`), `health` (`healthy`, `quiet`, `stalled`, `lost`, `stopped`, `unknown`), the lease, the current prompt, phase, heartbeat age and restarts; every owner's state; open interventions; session names |
+| `momotron graph observe <plan> [--run ID] [--compact] [--snapshot] [--expect-run ID]` | uses a bounded live read or snapshot, takes no lease, prompts nothing: controller `state` (`running` during a live launch, `stopped`, `lost`, `unknown`, `surviving-dispatch`), `health` (`healthy`, `quiet`, `stalled`, `lost`, `stopped`, `unknown`), the lease, the current prompt, phase, heartbeat age and restarts; every owner's state; open interventions; session names |
 | `momotron graph worker-reply <plan> --attempt A [--result FILE]` | hand a worker's result to the controller's acceptance path (replays are acknowledged, conflicts refused) |
 | `momotron graph mount <plan>` | mount the latest validated revision for execution (also done by `execute`) |
 | `momotron graph sessions <plan>` | create or reuse the controller and worker sessions; write their receipts |
 
-**Compact observation.** `graph observe PLAN --compact` returns `plan`, `run_id`, `result`,
+**Compact observation.** `graph observe PLAN --compact` returns `plan` (optional in compact snapshots), `run_id`, `result`,
 `controller` (health, state and phase), `current_owner`, numeric `closed_tasks` and `total_tasks`,
 and `all_owners_closed` (true only when the graph is nonempty and every owner is closed,
-including epics). `interventions` lists open requests with request ID, generation, reason and
+including epics). The live `interventions` array lists open requests with request ID, generation, reason and
 options. Recorded refusals appear separately in `rejected_gates` with `reason: gate-rejected`.
 Both can occur together. Observation exits 0 for `ok`, 11 for `blocked-human`, and 2 for errors.
 
@@ -582,8 +586,7 @@ expected-run check, maps status 11 to success, and preserves error and supersess
 
 ### Watch a single run
 
-Start the timer in its own terminal or host job. Supply the canonical workspace and the
-run ID from the launch receipt. Use a second terminal for the observation commands.
+Watch only the latest eligible run. Superseded, stopped, sealed and legacy runs without controls are ineligible (`watch-inactive`). Use explicit historical observation where available. Start the timer in its own terminal or host job with the canonical workspace and launch run ID.
 
 ```sh
 momotron graph watch "$plan" --run "$run" --workspace "$workspace" \
@@ -601,7 +604,7 @@ expiry. A new observer epoch fences the predecessor and preserves the execution 
 and cursor. A missed heartbeat records a gap. Fresh reconciliation precedes another wake.
 The per-run timer does not install a background service.
 
-`--snapshot` never opens PIM. Watched full and compact reads use the saved sample.
+`momotron status` lists plans and runs. `momotron status PLAN` reads the latest store for a planner view and validation digest, even when a watcher exists. Use `graph observe` for bounded execution evidence. `--snapshot` never opens PIM. Watched full and compact reads use the saved sample. Only a matching, current sample inside its freshness budget can guide action. Unknown controller identity requires inspection. Treat `superseded`, `stopped` and `unknown` as reasons to inspect the selected run before acting. A `surviving-dispatch` requires waiting even after lease expiry.
 For an unwatched run the CLI gives a live reader 760 ms plus bounded cleanup. Missing or
 stale observations report unknown and exit 2. A sample under `historical` is evidence only.
 Check `source`, `freshness`, `age_ms`, `next_check`, `last_progress`, `decision`,
@@ -637,18 +640,17 @@ and independent sessions retain control of their processes. On hosts without saf
 handles, wait for cooperative shutdown and inspect survivors. Unregistered shell descendants
 and external effects still require operator inspection. Stop cannot undo earlier writes.
 
-Use the stopped generation from the report. A stale generation, uncertain inventory,
-unsettled results, terminal graph, changed workspace or superseded run prevents restart.
+Check every `gone` receipt against its effects, wait for `live` processes and resolve `unknown` identities with the operator. Require `shutdown.complete` and reconcile pending submissions and external effects. With operator authorization, use the stopped generation from the report and the original canonical workspace. A stale generation, changed workspace, uncertain inventory, unsettled results, terminal graph or superseded run prevents restart. Reconcile pending writes and external effects. Confirm the latest eligible, nonterminal run and original canonical workspace. With authorization, use the stopped generation from the report.
 
 ```sh
-momotron graph control-resume "$plan" --run "$run" --workspace "$workspace" \
+momotron graph control-resume "$plan" --project "$project" --run "$run" --workspace "$workspace" \
   --control-generation "$stopped_generation"
-momotron graph execute "$plan" --run "$run" --workspace "$workspace"
+momotron graph execute "$plan" --project "$project" --run "$run" --workspace "$workspace" --acpx-agent "$agent"
 ```
 
-The first command only enables a new generation. Human decisions, holds and original
+The first command only enables a new generation. Before the second command, confirm restart eligibility and restore the [original launch settings](#prompt-timeouts-and-recovery), including `--model` when pinned. Human decisions, holds and original
 attempt deadlines remain binding. Use the original launch settings for execution. Ordinary
-`graph resume` verifies the store and cannot lift a hard stop.
+`graph resume` verifies the store and cannot lift a hard stop. In the reviewed run, `resume` returned 0, observation returned 2 (`stopped`) and execution refused with `run-stopped`. After process reconciliation, `control-resume` advanced generation 2 to 3 without launching. Check the new generation before the separate execution command.
 
 ### Controller selection and operator flow
 
@@ -658,20 +660,19 @@ The first launch pins `mode` and `protocol` (version 1) in controller state and 
 
 Detached native execution returns a ready receipt with `launch_id`, `pid`, run and store identity, owner, token and budgets. Inspect `controller/<launch-id>/receipt.json` under the reported run directory and `graph observe PLAN --run ID`. Observation is read-only. `--compact` includes progress counts and the current owner. The native process releases its lease and persists its outcome on completion or a wait. Exit 0 means completion for a waiting caller and successful startup for detached execute. Exit 1 reports failure.
 
-* Exit 11 (`blocked-human`) exposes `interventions`. Read each `request_id`, `generation`, `reason` and `options`. Relay the operator's selected option with `graph answer`. A stale generation fails. A rejection keeps the owner blocked.
-* Exit 12 (`in-progress`) with `foreground` identifies the exact `okf-context` attempt. Inspect it using `graph okf-context`, then use `graph worker-reply` for that attempt. The operator retains review and write authority. The controller never delegates the comparison to another agent.
-* After an answer or foreground reply, explicitly launch the same run again. `resume` verifies and reopens the existing store. Execution requires a separate command.
+* Exit 11 (`blocked-human`) requires inspection. Read `graph observe PLAN --project PROJECT --run ID` and the wait envelope (agent mode nests `observe.interventions`). Filter `graph interventions` history to `status: open` and confirm the request is current for this run. Relay the operator's decision with its exact `request_id`, request generation, listed choice and actor as [shown above](#watch-a-single-run). A stale generation fails. Inspect `rejected_gates`, recovery holds and `verification-needs-inspection` with the operator. The first two can have empty interventions and the last can lack an ID. Without a current answerable request, leave the run parked.
+* Exit 12 (`in-progress`) with `foreground.action` equal to `okf-context` identifies a [foreground comparison](#compare-with-the-active-attempt). A wait timeout can leave a live controller. Wait and observe it. If the outcome is unclear, inspect the launch and writer receipts before acting.
+* After a valid decision or foreground reply, explicitly continue the same eligible run once the prior launcher and writers are clear. Follow [Prompt timeouts and recovery](#prompt-timeouts-and-recovery).
 
 **Agent controller packet and verbs.** `controller/<prompt-id>/packet.json` under the run directory names the plan,
 run, store DSN and heartbeat file (plan-relative), the workspace, both session names, a digest of
 the current graph state and open requests, the pinned controller role (bundled process
 `plan-controller`, `agents/controller.md`, verified against its pinned sha256) and the only
 verbs it may use (`controller-step`, `dispatch`, `close`, `observe`) as argv templates. Each
-verb is one bounded, idempotent step under the controller lease (owner = the controller session
+verb is one bounded step under the controller lease (owner = the controller session
 name, pid = the running controller prompt, so consecutive verbs of one prompt keep their fencing
 token and a new prompt takes a higher one). Every mutation goes through Momotron's validation;
-the agent never calls pim. A worker reply already written for an attempt is accepted without
-prompting again. `Controller.run_loop()` remains the library loop with an in-process worker.
+the agent never calls pim. Check [recovery evidence](#prompt-timeouts-and-recovery) before acting on an existing reply or interrupted verb. `Controller.run_loop()` remains the library loop with an in-process worker.
 
 **Preparation.** `controller-step` requires a validated latest revision (`plan-not-validated`). It mounts
 that revision for execution, resolves the policy for it if needed, and seals it. A `must` conflict
@@ -699,12 +700,7 @@ Epics are containers.
 
 **Attempt identity and replay.** Before a result goes to pim, the attempt id, occurrence,
 outcome and `result_sha256` are written to `attempts/<attempt>/pending.json`. pim's
-acknowledgement goes to `ack.json` afterwards. On start, a controller first **settles** every
-pending result that has no acknowledgement by re-sending it; pim acknowledges it as `replayed`
-and writes nothing. A step left `running` by a crash is re-driven with **its same attempt**: an
-agent step is handed to the worker again, and a tool step re-runs under its operation key, so a
-write applies once. Repeating an identical worker reply is acknowledged as replayed (counted in
-`ack.json` `replays`). A different reply for an accepted attempt is refused
+acknowledgement goes to `ack.json` afterwards. Execution settles missing acknowledgements against the original attempt. Identical accepted results replay without repeating effects (`ack.json` tracks `replays`). A running step or reply file alone gives no retry authority. Reconcile consumed dispatch and close instructions, which may be refused on repetition. See [Prompt timeouts and recovery](#prompt-timeouts-and-recovery). A changed accepted payload conflicts
 (`pim-result-conflict`) and the persisted result is left untouched.
 
 **Lease and heartbeat.** `controller.json` under the run directory records the owner, fencing token, PID,
@@ -812,10 +808,9 @@ momotron graph publish "$plan" --run "$run" --workspace "$workspace" --refuse-dr
 momotron graph verify "$run_dir" --project "$project"
 ```
 
-Publication checks workspace HEAD and queries the remote directly. It never pushes.
-The expected revision must already be at that branch. Omit the three remote options for
-offline publication. Keep the private control files local. Offline verification checks the
-sealed observer evidence.
+Initial verified publication requires `--refuse-drift`, matching accepted workspace bytes, workspace HEAD and the remote ref at the expected commit. It queries the remote without pushing. Omit all three remote options for offline publication. Keep private controls local. Offline verification checks sealed evidence.
+
+Before `result.edn` exists, retry verified publication with the same options. Even with a terminal node, it repeats live artifact, HEAD and remote checks and requires matching indexed delivery evidence. Ordinary interrupted publication after that node uses stored drift. Once `result.edn` exists, repeat publication verifies the archive, matches delivery options and returns recorded delivery and drift. To establish current delivery, independently inspect today’s files, HEAD and remote ref.
 
 [`graph_record`](../skills/momotron/scripts/momotron_lib/graph_record.py) publishes a finished
 run and verifies it anywhere.
@@ -828,7 +823,7 @@ run and verifies it anywhere.
 | `momotron graph restore <run-dir \| plan> [--dest DIR]` | fork a published journal into a fresh store of the same backend |
 | `momotron graph sanitize <plan> --dest DIR --values-file FILE [--run ID]` | create an independently verifiable, sanitized copy of a published EDN run |
 
-**Publish**, in order:
+**First publication**, in order (see [interrupted and completed publication](#drift-since-acceptance) for retries):
 1. Refused while a controller prompt is running (`controller-busy`). The publisher holds the
    controller lease for the whole publish, so no claim races it, and settles pending
    submissions.
@@ -836,7 +831,7 @@ run and verifies it anywhere.
    refused (`run-not-terminal`) unless the operator records `--terminal exception`.
 3. The publisher checks a temporary journal export and the files that will be indexed for
    [credential patterns](#credential-handling). An interrupted publish with a terminal node
-   already recorded reuses the index and its findings.
+   already recorded reuses the index and findings subject to the [delivery checks](#drift-since-acceptance).
 4. Worker artifacts that accepted results reference are copied from the workspace into
    `artifacts/workspace/` at their checked digest. Publish rewrites UTF-8 files in `attempts/`,
    `controller/`, `sessions/` and `artifacts/` in place. The pass redacts credential patterns
@@ -857,6 +852,7 @@ run and verifies it anywhere.
 
    The artifact index `artifacts/index.json` lists the run files and their sha256. It excludes
    `store/`, `graph.edn`, `result.edn`, `archive.json`, the mutable lease file `controller.json`,
+   `control.json`, `snapshot.json`, `handoffs.json`, private process receipts in `owned/`, `attempts/*/verification.json`, `graph.partial.edn`,
    the index itself, the rewrite staging file and the files covered by the exclusion rules
    below. Its `absolute_paths` report lists the file path, match kind and occurrence count for
    remaining known prefixes or paths under `/Users/NAME/`, `/home/NAME/` or `/root/`. The
@@ -1066,17 +1062,13 @@ digest because a later task rewrote and declared it is not drift. Results record
 which they were accepted (`accepted_seq` in `pending.json`).
 
 `graph publish` returns `drift`, a list of `{path, attempt, accepted_sha256, observed_sha256}`,
-and writes the same list into the index. `observed_sha256` is null when the file is gone. A
+and on initial publication writes the same list into the index. `observed_sha256` is null when the file is gone. A
 drifted file is not copied into `artifacts/workspace/`. The list is empty when nothing changed,
 and null when publish was given no `--workspace`, because nothing was compared. Files a write
 tool such as `index-entry` edits are recorded with that tool's attempt and are not part of this
 report.
 
-By default drift does not stop a publish. With `--refuse-drift` publish fails with
-`artifacts-drifted` before anything is copied, redacted, indexed or exported. The error names
-the files and the two remedies: restore the accepted bytes, or publish without the option and
-keep the report with the run. The option needs `--workspace`. An interrupted publish that
-already wrote its terminal record keeps the report in its stored index.
+On first publication `--refuse-drift` requires `--workspace` and fails with `artifacts-drifted` on changed accepted files. Preserve edits and reconcile the accepted bytes. Ordinary publication without the flag can record drift. After a terminal node but before `result.edn`, ordinary publication keeps indexed drift. Verified publication repeats live checks of accepted bytes, HEAD and remote ref even then. After completion, publish verifies the archive and returns stored drift and delivery evidence. Check current files and refs independently before claiming current delivery.
 
 ### Prompt timeouts and recovery
 
@@ -1101,21 +1093,23 @@ Both modes use an independent waiter for new synchronous prompts. `completion-aw
 Inspect a lost dispatch from the original project. Use the plan, run ID and absolute workspace from the launch. The read-only observer reports the same `recovery` decision in both views. A live writer means wait and observe (execution exit 12). A timely release still needs validation. A `hold` identifies the owner, attempt, launch when known, evidence, reason and next action. Execution returns `blocked-human` (11) before opening sessions or reserving another controller. The hold lives in `controller/worker-recovery.json` under that run. Resume verifies the pinned project and store. Observation and resume leave the hold intact.
 
 ```bash
-momotron graph observe PLAN --compact --expect-run ID
-momotron graph observe PLAN --run ID
-momotron graph resume PLAN --run ID
+momotron graph observe PLAN --project PROJECT --compact --run ID
+momotron graph observe PLAN --project PROJECT --run ID
+momotron graph resume PLAN --project PROJECT --run ID
 ```
 
 Keep the run parked. Preserve edits and investigate possible worker or tool effects with the operator. Missing completion proof or uncertain ownership requires investigation. Keep receipts intact. A graph answer can resolve only an actual request. For a released or formatted artifact mismatch, first preserve current work. If the exact expected bytes are independently known and safe to restore, restore only those workspace bytes. With operator authorization, verify the same run and request an explicit recheck in its original checkout.
 
 ```bash
-momotron graph resume PLAN --run ID
-momotron graph execute PLAN --run ID --workspace DIR --wait
+momotron graph resume PLAN --project PROJECT --run ID
+momotron graph execute PLAN --project PROJECT --run ID --workspace DIR --acpx-agent AGENT --wait
 ```
 
-Execution rechecks original evidence before either launch, including the first formatted submission if PIM still reports running. A matching PIM acceptance replays the stored digest. Check the run directory reported by resume after delivery with `momotron graph publish PLAN --run ID --workspace DIR --refuse-drift`, then `momotron graph verify RUN_DIR` and `momotron graph inspect RUN_DIR`. Both offline commands accept a relocated published directory without its live store or checkout. Keep historical `runs/` records at their existing paths.
+Execution rechecks original evidence before either launch, including the first formatted submission if PIM still reports running. A matching PIM acceptance replays the stored digest. Check the run directory reported by resume after delivery with `momotron graph publish PLAN --project PROJECT --run ID --workspace DIR --refuse-drift`, then `momotron graph verify RUN_DIR` and `momotron graph inspect RUN_DIR`. Both offline commands accept a relocated published directory without its live store or checkout. Keep historical `runs/` records at their existing paths.
 
-After interruption, check the existing run and workspace with `graph observe`, verify the same store with `resume`, then explicitly use `graph execute PLAN --run ID --workspace DIR`. For a live or uncertain writer, changed evidence or possible external tool effects, keep the workspace and attempt files intact. Inspect the named attempt, worker session and external effects with the operator. Process disappearance and the presence of a reply file alone do not prove safe completion. Only a new eligible attempt receives a fresh clock.
+Use the original `--project` even from another directory. Check `graph show` against the launch receipt before opening the store. Match the plan, run ID, store DSN and UUID, canonical `--workspace` (defaults to project root), pinned controller mode, adapter and applicable model on every launch. For the latest run, `momotron run PLAN --project PROJECT --workspace DIR` uses configured `acpx.agent`. For an older run, such as a Ladybug store still needed after the project switched to EDN, use `momotron graph execute PLAN --run ID --project PROJECT --workspace DIR --acpx-agent AGENT --wait` with the original agent because the direct default is `claude`. Check the [stop fence](#hard-stop-and-explicit-restart) first.
+
+Compare the original launch receipt, attempt ID and packet with completion, release, deadline, result and artifact digests. A clean claim with proof of no launch can receive its first prompt. A prelaunch result, missing release or changed digest requires inspection. Wait for live or surviving work. A timely released reply still requires validation. For a pending result missing its acknowledgement, check PIM acceptance and use explicit same-run execution to settle the identical outcome. A hold, uncertain write, unknown writer or possible tool side effect requires operator inspection before rechecking. Preserve edits, session evidence and receipts. Only a new eligible attempt gets a fresh deadline.
 
 ## Store owners (Ladybug)
 
@@ -1274,19 +1268,29 @@ For a new disposable project, point `EXAMPLE` at the example directory in the ac
 
 ```bash
 mkdir -p "$PROJECT"
+PROJECT=$(cd "$PROJECT" && pwd -P)
+cd "$PROJECT"
 cp -R "$EXAMPLE/workspace" "$WS"
 momotron graph new sync-example --project "$PROJECT" --template "$EXAMPLE/plan.edn"
 momotron graph start sync-example --project "$PROJECT"
 momotron graph plan-next sync-example --project "$PROJECT" --run "$RUN"
-momotron graph plan-submit sync-example --project "$PROJECT" --run "$RUN" --attempt "$PLANNING_ATTEMPT" --result planning-reply.json
+momotron graph plan-submit sync-example --project "$PROJECT" --run "$RUN" --attempt "$PLANNING_ATTEMPT" --result "$PROJECT/planning-reply.json"
 ```
 
-The first two graph commands return the plan directory and run identity. Set `PLAN` to the returned directory, `RUN` to `run_id`, and `RUN_DIR` to `run_dir`. Repeat `plan-next` and `plan-submit` using the returned planning attempt and its role until the state is `validated`. A planning response and a foreground comparison response have different contracts. The integration example uses deterministic actors for these packets and leaves the approval to a distinct test operator.
+Run the setup commands one at a time. The first two graph commands return the plan directory and run identity. Set `PLAN` to the returned directory, `RUN` to `run_id`, and `RUN_DIR` to `run_dir`. Repeat `plan-next` and `plan-submit` using the returned planning attempt and its role until the state is `validated`. A planning response and a foreground comparison response have different contracts. The integration example uses deterministic actors for these packets and leaves the approval to a distinct test operator. Keep `PROJECT`, `EXAMPLE` and `WS` absolute. Pass the original `--project` on every call, including after changing directories. The absolute plan path alone can select another state base (`run-not-found`).
+
+Set `AGENT` to the selected acpx agent. The examples assume native supervision and a new run. If the run already has a supervisor, begin with observation and retain the existing mode. Use `--model` with the original model when pinned. Choose one driver for the run. The standalone `controller-step` and `close` commands below are for manual operation only. For supervised execution, use this command in their place, preserving the original pin and any model selection.
 
 ```sh
-momotron graph controller-step "$PLAN" --run "$RUN" --workspace "$WS"
-momotron graph observe "$PLAN" --run "$RUN" --workspace "$WS"
-momotron graph okf-context "$PLAN" --run "$RUN" --workspace "$WS" --attempt "$ATTEMPT"
+momotron graph execute "$PLAN" --project "$PROJECT" --run "$RUN" --workspace "$WS" --acpx-agent "$AGENT" --wait
+```
+
+On exit 12 with `foreground.action: okf-context`, use the shared `observe` and `okf-context` commands below. Wait out any active controller before submitting the comparison.
+
+```sh
+momotron graph controller-step "$PLAN" --project "$PROJECT" --run "$RUN" --workspace "$WS"
+momotron graph observe "$PLAN" --project "$PROJECT" --run "$RUN" --workspace "$WS"
+momotron graph okf-context "$PLAN" --project "$PROJECT" --run "$RUN" --workspace "$WS" --attempt "$ATTEMPT"
 ```
 
 Read `ATTEMPT` from `foreground.attempt`. The foreground agent compares the selected claims with the returned paths and evidence. It supplies a structured response only. It has no authority to edit the bundle, choose another destination, run a formatter, set pins or approve its work. The reply file is a JSON object with `status` equal to `succeeded`, a short `summary`, and `outputs`. Construct outputs from the example `proposal.json` and the current context as follows.
@@ -1296,15 +1300,15 @@ Read `ATTEMPT` from `foreground.attempt`. The foreground agent compares the sele
 3. Read the original and the approved statement. For example, a definition revision must preserve human paragraphs outside the definition. Formatting preserves the meaning, verification and generation time. A changed definition retains historic verification but loses the old claim's trust. Retirement records the reason and deprecates the page. An existing root header and human extension fields belong to the author.
 
 ```sh
-momotron graph worker-reply "$PLAN" --run "$RUN" --workspace "$WS" --attempt "$ATTEMPT" --result reply.json
-momotron graph controller-step "$PLAN" --run "$RUN" --workspace "$WS"
+momotron graph worker-reply "$PLAN" --project "$PROJECT" --run "$RUN" --workspace "$WS" --attempt "$ATTEMPT" --result "$PROJECT/reply.json"
+momotron graph controller-step "$PLAN" --project "$PROJECT" --run "$RUN" --workspace "$WS"
 ```
 
-For a run already started by a controller, use `graph execute` again after the foreground reply and after each decision. The standalone step commands in this example apply to a manually driven run.
+In supervised mode submit only `worker-reply` from the preceding block, then relaunch the same run with the execution command above. At each review wait, obtain the operator decision, submit only `answer` and relaunch. The supervisor handles steps and closes.
 
 ### Review the actual draft
 
-Inspect the open `interventions` in `observe`. Read `review_path` and `report_path` relative to the run, then check the request ID and generation against the live controller. Over ten planned files, including indexes and `log.md`, triggers a tree preview before staging. `continue` permits private drafting. `stop` keeps the issue blocked. A project formatter matching a protected output must be excluded by project policy before starting a fresh review. No live formatting command runs.
+Inspect the open `interventions` in a fresh `observe` for this project and run. If the list is empty or an entry lacks a request ID, follow the [exit 11 procedure](#controller-selection-and-operator-flow) before taking further action. Read `review_path` and `report_path` relative to the run, then check the request ID and generation against the live controller. Over ten planned files, including indexes and `log.md`, triggers a tree preview before staging. `continue` permits private drafting. `stop` keeps the issue blocked. A project formatter matching a protected output must be excluded by project policy before starting a fresh review. No live formatting command runs.
 
 Every update requires a separate exact-byte review. Read all paths and before/after hashes, the full diff, citations, validation findings, warnings, trust changes and verification gaps. In the example, compare the new definition and its footnote, the index entry and the single log entry. Check that the nested custom field and human example survive. A warning in a passing report is still a review decision. `reject` and `stop` preserve the destination and prevent closing the issue. Only the named human should issue the following command, using a choice offered by this request.
 
@@ -1320,19 +1324,19 @@ This is the claim hunk to look for in the example. The operator should also see 
 Check that the human example, nested extension and historic verification entry survive byte-for-byte. A changed definition returns to draft and needs verification. A formatting-only link edit preserves the original generation timestamp. A retirement keeps the older definition and records the withdrawal. Read the live report before substituting the selected answer into this command.
 
 ```sh
-momotron graph answer "$PLAN" --run "$RUN" --request "$REQUEST" --generation "$GENERATION" --choice "$CHOICE" --actor "$OPERATOR"
-momotron graph resume "$PLAN" --run "$RUN"
-momotron graph controller-step "$PLAN" --run "$RUN" --workspace "$WS"
+momotron graph answer "$PLAN" --project "$PROJECT" --run "$RUN" --request "$REQUEST" --generation "$GENERATION" --choice "$CHOICE" --actor "$OPERATOR"
+momotron graph resume "$PLAN" --project "$PROJECT" --run "$RUN"
+momotron graph controller-step "$PLAN" --project "$PROJECT" --run "$RUN" --workspace "$WS"
 ```
 
 `approve` covers the displayed subject only. The first answer binds the store, revision, owner generation, invocation, directory identities, accepted inputs, operation, validation policy, staged manifest and exact report. A copied checkout, a replaced bundle directory or changed bytes require restoring the original state or starting fresh. A later revision needs fresh evidence, proposal, staging and human approval. A prior approval cannot be reused, even with the same operator.
 
-Follow each `close` decision using the reported owner. Closing early fails the guard. After completion, check the receipt under `artifacts/okf-sync/`, then publish and verify.
+Manual drivers follow each `close` decision with the reported owner. Supervised operators skip `close`. In both cases wait for completion, inspect `artifacts/okf-sync/`, then publish and verify.
 
 ```sh
-momotron graph close "$PLAN" --run "$RUN" --workspace "$WS" --owner "$OWNER"
-momotron graph publish "$PLAN" --run "$RUN" --workspace "$WS" --refuse-drift
-momotron graph verify "$RUN_DIR"
+momotron graph close "$PLAN" --project "$PROJECT" --run "$RUN" --workspace "$WS" --owner "$OWNER"
+momotron graph publish "$PLAN" --project "$PROJECT" --run "$RUN" --workspace "$WS" --refuse-drift
+momotron graph verify "$RUN_DIR" --project "$PROJECT"
 ```
 
 The update receipt records the destination, operation, approval, checks, membership and actual workspace-relative file hashes. The no-change receipt preserves the comparison, rationale and evidence with an empty artifact map. Publication snapshots the declared changes. An archive can verify a recorded result independently of whether the live checkout has since changed.
@@ -1343,9 +1347,9 @@ Stop other writers before taking a consistent backup. Preserve the original chec
 
 | Observed state | Operator action |
 | --- | --- |
-| The process died before or during installation. | Keep the same attempt. Check `observe`, release any surviving competing writer and run `resume` then `controller-step` with the original workspace. If either directory was swapped, move the copy aside and rename the original directory back. The writer rechecks already installed bytes and continues only from the recorded base. |
+| The process died before or during installation. | Keep the same attempt. Check `observe`, wait for every writer to exit and inspect effects. Verify with `resume`, then continue with the original driver and workspace. If either directory was swapped, move the copy aside and rename the original directory back. The writer rechecks already installed bytes and continues only from the recorded base. |
 | The intent is present and an editor changed a file. | Preserve the edit separately. Both the original and another writer must wait. Inspect the reconciliation request, including current hashes, proposed restores and retained paths. `stop` leaves the intent blocked. With human authorization, `reconcile` restores only proven installs, retains human edits and fails the old attempt. If interrupted, resume this restoration. Start a new sync from the retained edits and review the new diff. |
-| A pending result exists and PIM has not accepted it. | Back up the edit. Restore exact approved file bytes and modes on the original files, or restore the exact bound receipt from backup. Retain the pending payload. Retry with the same workspace. A missing receipt is never regenerated for submission. Reintroduce the human edit after settlement and check `publish --refuse-drift` for its path. |
-| PIM accepted the result but the acknowledgement was lost. | Resume to recover the identical acknowledgement. The accepted payload is replayed without writing again. A later edit stays in place. A removed receipt stays missing. Recover archived evidence separately from backup and resolve reported drift before publication. |
+| A pending result exists and PIM has not accepted it. | Back up the edit. Restore exact approved file bytes and modes on the original files, or restore the exact bound receipt from backup. Retain the pending payload. After reconciliation, explicitly execute the same supervised run or advance the original manual controller. A missing receipt is never regenerated for submission. Reintroduce the human edit after settlement and check `publish --refuse-drift` for its path. |
+| PIM accepted the result but the acknowledgement was lost. | Check the accepted digest. Explicitly execute the same supervised run or use the original manual `controller-step` to settle the acknowledgement. `resume` only checks the store. The accepted payload is replayed without writing again. A later edit stays in place. A removed receipt stays missing. Recover archived evidence separately from backup and resolve reported drift before publication. |
 
 A directory lock serializes cooperating writers. It cannot fence an unrelated editor, a mount administrator or a filesystem that ignores advisory locks. Individual replacements are atomic. The whole tree can be visible in a partially updated state. Keep readers away from an active intent. If ownership, backups, review, or hashes cannot be proved, preserve all evidence and stop. Never unlink a lock or intent to force progress.

@@ -15,6 +15,8 @@ from test_graph_execute import ENTRY, PLAN
 from test_graph_policy import policy
 from test_surviving_dispatch import _instrument_adapter
 
+pytestmark = pytest.mark.req("REQ-MOMO-022")
+
 
 def until(condition, seconds=15):
     limit = time.monotonic() + seconds

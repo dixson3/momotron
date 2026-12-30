@@ -14,8 +14,7 @@ pass yoshiko-flow's `yf-plan` Markdown checker.
 
 ## Metadata conventions
 
-- Non-reserved Markdown documents carry YAML frontmatter with `type`, `okf_spec` and
-  `description`.
+- The profile expects `type`, `okf_spec` and `description` in Markdown frontmatter. Captured originals such as [render-contract.md](../.momotron/plans/render-readability/plan-assets/render-contract.md) can retain their original heading without frontmatter.
 - Machine YAML (`plan.yaml`, `process.yaml`, `closure.yaml`) carries root keys
   `schema_version`, `id`, `type` and `okf_spec` instead of frontmatter delimiters.
 - `index.md` lists only members that exist; `log.md` entries are `- <ISO date> <event>`.
@@ -126,7 +125,8 @@ staging node and each review-candidate a publish.
 Top-level keys: `schema_version`, `revision`, `plan_id`, `locked_digest`, `approvals[]`,
 `planning` (null, or the planning lifecycle below), `runs{}` (keyed by run ID; each with `kind` planning|review|product, `digest`, `process_digest`,
 `nodes{id: {state, attempts, selection}}`, `status`), `attempts{}` (keyed by attempt ID with
-`state`, `packet`, `result`, `receipt`, `decision`), `gates{}` and `observations[]`.
+`state`, `packet`, `result`, `receipt`, `decision`), `decisions`, `events` and `observations[]`.
+A gate node stores its `gate` under `runs[run].nodes[node]`. See the read-only [historical ledger](../.momotron/plans/render-readability/execution/state.json#L705).
 
 Approvals bind to the recorded digest. A designated-gate approval also records
 `authority: designated-gate`, `gate` and, during planning, `candidate_revision`.

@@ -9,6 +9,8 @@ from momotron_lib import graph_execute as X
 from momotron_lib import observer_control as C
 from momotron_lib import observer_status as S
 
+pytestmark = [pytest.mark.req("REQ-MOMO-016"), pytest.mark.req("REQ-MOMO-022")]
+
 
 @pytest.mark.parametrize("backend", ["edn", "ladybug"])
 def test_stalled_answer(setup, workspace, monkeypatch, backend):

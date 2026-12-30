@@ -10,9 +10,9 @@ Configure `pim.site` in `~/.config/momotron/config.json` or `.momotron/config.js
 {"schema_version": 1, "pim": {"site": "/path/to/pim/release/pim-py/site"}}
 ```
 
-`MOMOTRON_PIM_SITE` overrides the configured site. Momotron then considers an importable binding with the document API or the site under `MOMOTRON_PIM_CHECKOUT` or `pim.checkout`. Graph execution requires PIM revision `b1ad0f6` or later with `pim-plan-contract` v3 and the required capability versions and binding features. The binding handles graph operations, including export and restore, without a `pim` executable on PATH.
+`MOMOTRON_PIM_SITE` overrides the configured site. Momotron then considers an importable binding with the document API or the site under `MOMOTRON_PIM_CHECKOUT` or `pim.checkout`. Graph execution requires compatibility with `pim-plan-contract` v3 and the required capability versions and binding features. The binding handles graph operations, including export and restore, without a `pim` executable on PATH.
 
-Run `momotron graph binding` to check the selected site, source revision, required capabilities and binding features. If it reports a missing feature or incompatible capability, install a supported native binding, point `pim.site` at its `pim-py/site` directory and run the check again. If the binding passes the graph checks and lacks only the EDN backend, set `pim.store` to `"ladybug"` for new runs.
+Run `momotron graph binding`. Even with `result: ok`, require `supported: true` and `stores.<chosen backend>: true`. Check `problems` for compatibility failures and `store_problems` for backend failures. Identify the loaded module by `file` and `source_revision`. The reported `site` can point to a fallback checkout. Treat `b1ad0f6` as the baseline and check advertised `pim-plan-contract` v3 compatibility, capability versions and features.
 
 ## Run store backend
 
@@ -32,7 +32,9 @@ Set `MOMOTRON_STORE_BUSY_BUDGET_MS` to change Momotron's EDN lock wait budget. M
 
 After changing the binding, run `momotron selftest` before continuing existing runs. Its report names the binding's source revision and shows the results for fresh EDN and Ladybug stores. See the [release check](handoff.md#release-check).
 
-A PIM release that changes the Ladybug store schema version refuses Ladybug stores created by earlier releases. Run `momotron graph rebuild <plan>` for each Ladybug run to be continued. See [stores after a PIM upgrade](graph-runtime.md#stores-after-a-pim-upgrade). EDN run stores have no native graph to rebuild.
+Before changing Ladybug schema, inventory the runs to continue. With the compatible binding, [reconcile each hard stop and lift its fence](graph-runtime.md#watch-a-single-run) with operator approval or defer the upgrade. Wait for controllers and store owners to exit without imposing another hard stop. Rebuild refuses a fenced run with `run-stopped`. The control-resume path opens the store, so an incompatible schema may also prevent lifting the fence (inferred from source). If stuck, preserve the store and receipts and escalate to the operator.
+
+After the upgrade, obtain operator approval for the one-way `momotron graph rebuild PLAN --run ID` on each affected Ladybug run. Omitting `--run` selects the latest run. Verify each with `momotron graph resume PLAN --run ID`. EDN has no rebuild. See [stores after a PIM upgrade](graph-runtime.md#stores-after-a-pim-upgrade).
 
 Momotron `108364d` and earlier cannot open an EDN run and refuse a config that sets `pim.store`. Do not go back to such a version while EDN runs are in progress.
 

@@ -12,6 +12,8 @@ from types import SimpleNamespace
 import pytest
 from momotron_lib import observer_status as observer
 
+pytestmark = pytest.mark.req("REQ-MOMO-021")
+
 
 @pytest.mark.parametrize("backend", ["edn", "ladybug"])
 def test_partial_probe(setup, monkeypatch, backend):

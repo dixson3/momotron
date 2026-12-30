@@ -4,7 +4,10 @@ import os
 import time
 from types import SimpleNamespace
 
+import pytest
 from momotron_lib import observer_classify as C
+
+pytestmark = pytest.mark.req("REQ-MOMO-021")
 
 
 def test_public_checkpoint(setup, workspace):
