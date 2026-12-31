@@ -2,6 +2,8 @@
 
 Use the optional Python service to keep validated native runs moving after the initiating client exits. It can watch several trusted projects on one host under one account. Direct `momotron run`, `graph execute` and the per-run watcher still work independently on unregistered runs. Momorun uses the agent controller and stays outside this service.
 
+See the [acceptance record and repeatable CLI checks](validation/local-supervision.md) for the tested versions, recovery times and limits.
+
 ## Start with one project
 
 Use a disposable checkout for the first trial. Install the CLI, `uv`, the PIM binding and the worker adapter as described in the [installation guide](../README.md#install). Run `momotron graph binding` and check support for the chosen store. Validate the plan and record the exact run ID. The service can start work immediately after registration. Use a workspace where those effects are authorized.
