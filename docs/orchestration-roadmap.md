@@ -60,6 +60,8 @@ A **Casefile** identifies the original request across revised plans, execution r
 
 ### Wider orchestration work
 
+The [Momorun delivery proposal](momorun-delivery-proposal.md) uses a durable parent process to track an issue across plan runs, integration, archive retention and cleanup. Its [local PIM experiment](validation/momorun-parent.md) tests recovery after a child succeeds.
+
 Retain [role pools](https://github.com/dixson3/momotron/issues/51), [native joins](https://github.com/dixson3/pim/issues/127), [serialized integration](https://github.com/dixson3/momotron/issues/52) and [operator views](https://github.com/dixson3/momotron/issues/53) for the workforce comparison. Exercise them before claiming parity. Use that comparison to prioritize [Gas City server qualification](https://github.com/dixson3/bpim/issues/8). The comparison has separate acceptance criteria and does not gate the OKF restart.
 
 ## How to judge parity
