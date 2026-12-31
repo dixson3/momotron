@@ -228,8 +228,8 @@ def reconcile_lease(run, report):
         report["complete"] = False
 
 
-def cleanup(run, generation, grace=0.25):
-    for sig in (signal.SIGTERM, signal.SIGKILL):
+def cleanup(run, generation, grace=0.25, *, hard=True):
+    for sig in ((signal.SIGTERM, signal.SIGKILL) if hard else (signal.SIGTERM,)):
         records = inventory(run, generation)
         for entry in records.values():
             # The foreground timer may share the caller's interpreter. Its fenced loop

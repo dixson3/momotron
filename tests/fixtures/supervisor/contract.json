@@ -1,0 +1,39 @@
+{
+  "lease": 60,
+  "heartbeat": 20,
+  "poll": 30,
+  "probe": 5,
+  "silence": 300,
+  "startup": 30,
+  "replacements": 3,
+  "window": 1800,
+  "delays": [
+    5,
+    30,
+    120
+  ],
+  "jitter": [
+    0,
+    0.1
+  ],
+  "qualification": {
+    "poll": 1,
+    "detection": 2,
+    "inspect": 1,
+    "reap": 1,
+    "shutdown": 10,
+    "ready": 60,
+    "replacement_eligible_at": "max(first_safe_at, persisted_backoff_expires_at)",
+    "record_timestamps": ["first_safe_at", "persisted_backoff_expires_at", "replacement_eligible_at", "ready_at"],
+    "other_progress": 60,
+    "worker": 60,
+    "caller": 90,
+    "outer": 180,
+    "duplicates": 0,
+    "unauthorized_writes": 0,
+    "missing_decisions": 0,
+    "silent_failures": 0,
+    "unaccounted_children": 0,
+    "skips": 0
+  }
+}

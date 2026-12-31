@@ -139,7 +139,7 @@ _config = _record(
         "plan_sequence_width": _plan_sequence_width,
         "backend": _const("pim"),
         "pim": _record({}, {"site": _str, "checkout": _str, "store": _one_of("edn", "ladybug")}),
-        "acpx": _record({}, {"agent": _str}),
+        "acpx": _record({}, {"agent": _str, "model": _str, "credential_files": _map_of(_str)}),
         "processes": _map_of(_edn_process_ref),
     },
 )

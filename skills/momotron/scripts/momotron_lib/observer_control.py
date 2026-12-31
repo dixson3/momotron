@@ -73,12 +73,16 @@ def _reply(run, doc):
     return {"result": "ok", "run_id": run.run_id, "generation": doc["generation"], "stopped": doc["stop"]}
 
 
-def stop(run):
+def stop(run, *, hard=True, validate=None):
     from . import graph_execute as X
 
     with X._controller_lock(run):
         doc = control(run)
         _require_unsealed(doc)
+        from .supervision import fence_stop
+
+        if validate:
+            validate()
         if not doc.get("stop"):
             if doc.get("lease"):
                 doc["workspace"] = doc["lease"]["workspace"]
@@ -92,6 +96,7 @@ def stop(run):
                 decision="stopped",
             )
             _save(run, doc)
+        fence_stop(run)
         # Revoke just this run's authorization. The detached poller removes the
         # private grant on observing the durable stop, even if this caller exits.
         controller = X._controller_doc(run, allow_stopped=True)
@@ -100,7 +105,7 @@ def stop(run):
             X._write_controller_doc(run, controller)
     from .observer_shutdown import cleanup, reconcile_lease
 
-    inventory = cleanup(run, doc["generation"])
+    inventory = cleanup(run, doc["generation"]) if hard else cleanup(run, doc["generation"], hard=False)
     with X._controller_lock(run):
         latest = control(run)
         if latest.get("stop") and latest["generation"] == doc["generation"]:

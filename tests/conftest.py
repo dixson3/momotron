@@ -180,8 +180,8 @@ def setup(pim_binding, tmp_path):
 
     made = []
 
-    def make(text=PLAN, pol=None, backend=None, plans_root=None):
-        project = tmp_path / "exec project"
+    def make(text=PLAN, pol=None, backend=None, plans_root=None, project=None):
+        project = project or tmp_path / "exec project"
         (project / ".momotron").mkdir(parents=True, exist_ok=True)
         (project / ".momotron" / "policy.json").write_text(json.dumps(pol or policy(EPIC_ADR, DOCS_MAY)))
         if plans_root is not None:

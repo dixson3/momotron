@@ -218,3 +218,21 @@ def test_held_adapter_expires_once(setup, workspace, tmp_path, fake_acpx):
         assert json.loads((adir / "worker-deadline.json").read_text()) == pin
     finally:
         gate.unlink()
+
+
+def test_forged_ack_after_store_acceptance(setup, workspace, tmp_path, fake_acpx):
+    planner = setup()
+    code, failure = execute(tmp_path, planner, fake_acpx, workspace, **{X.CRASH_ENV: "after-submit:do:t1"})
+    assert code, failure
+    directory = next((planner.run.path / "attempts").glob("*/worker-completion.json")).parent
+    pending = directory / "pending.json"
+    contents = pending.read_bytes()
+    ack = directory / "ack.json"
+    assert not ack.exists()
+    forged = dict(kind=json.loads(contents)["kind"], ack=dict(attempt=directory.name, result_sha256="0" * 64))
+    ack.write_text(json.dumps(forged))
+    log = fake_acpx["log"].read_bytes()
+    code, result = execute(tmp_path, planner, fake_acpx, workspace)
+    assert code and result["result"] != "completed", result
+    assert pending.read_bytes() == contents and json.loads(ack.read_bytes()) == forged
+    assert fake_acpx["log"].read_bytes() == log

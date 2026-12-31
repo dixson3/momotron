@@ -720,6 +720,9 @@ class Deadline(PromptClock):
                     ):
                         blocked("native reservation no longer current")
                     if self.native:
+                        ticket = doc["native"].get("service_ticket")
+                        if ticket:
+                            data["service_scope"] = ticket["scope"]
                         (self.path.parent / "native-worker").touch(exist_ok=False)
                         data["native_launch"] = doc["native"]["launch_id"]
                     else:
@@ -974,23 +977,67 @@ def wait_native(filename, *argv):
                     return
             from .observer_shutdown import intent, spawned
 
+            if data.get("service_scope"):
+                supervision = _read_mapping(root / "supervision.json")
+                controller = _read_mapping(root / "controller.json")
+                native = controller.get("native") or {}
+                lease = controller.get("lease") or {}
+                permitted = (supervision.get("reservation") or {}).get("launch_id") or supervision.get(
+                    "launch_id"
+                )
+                if (
+                    supervision["id"] != data["service_scope"][0]
+                    or permitted != data["native_launch"]
+                    or native.get("launch_id") != permitted
+                    or native.get("phase") != "running"
+                    or native.get("owner") != lease.get("owner")
+                    or native.get("token") != data.get("launch_token")
+                    or lease.get("token") != data["launch_token"]
+                    or lease.get("expires", 0) <= time.time()
+                    or controller.get("dispatch_attempt") != data["attempt"]
+                    or not (
+                        supervision["desired"] == "running"
+                        or (
+                            supervision["desired"] == "draining"
+                            and supervision.get("drain_attempt") == data["attempt"]
+                        )
+                    )
+                ):
+                    return
             receipt = (
                 intent(root, data["control_generation"], "adapter", data["attempt"])
                 if meta.get("control_version")
                 else None
             )
+            # Keep the same PID across exec. A fast adapter could otherwise exit
+            # while the parent fsyncs its ownership record, losing the start tick.
+            # EOF before the durable pin means the adapter must never run.
+            gate = (
+                "import os,sys; "
+                'approved=os.read(0,1)==b"1"; '
+                "os.dup2(os.open(os.devnull,os.O_RDONLY),0); "
+                "os.execvpe(sys.argv[1],sys.argv[1:],os.environ) if approved else sys.exit(125)"
+            )
             proc = subprocess.Popen(
-                argv,
-                stdin=subprocess.DEVNULL,
+                [sys.executable, "-I", "-S", "-c", gate, *argv],
+                stdin=subprocess.PIPE,
                 stdout=output.fileno(),
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
                 env=os.environ,
             )
-            if receipt:
-                spawned(root, receipt, proc.pid)
-            data.update(adapter_pid=proc.pid, adapter_tick=process_identity(proc.pid))
-            deadline.save()
+            try:
+                with proc.stdin:
+                    data.update(adapter_pid=proc.pid, adapter_tick=process_identity(proc.pid))
+                    if receipt:
+                        spawned(root, receipt, proc.pid)
+                    deadline.save()
+                    if data["adapter_tick"] and deadline.remaining() > 0:
+                        proc.stdin.write(b"1")
+            except BaseException:
+                proc.kill()
+                proc.wait()
+                raise
         rc = deadline._wait(proc, data)
         data.update(exit=rc, terminated_at=now().isoformat(), finished=time.monotonic())
         if deadline.remaining() <= 0:
