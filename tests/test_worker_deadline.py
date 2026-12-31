@@ -14,6 +14,8 @@ import pytest
 from momotron_lib import worker_deadline as WD
 from momotron_lib.errors import MomoError
 
+pytestmark = pytest.mark.req("REQ-MOMO-031")
+
 
 @pytest.fixture
 def reopen(tmp_path):

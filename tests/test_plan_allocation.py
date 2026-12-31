@@ -9,6 +9,8 @@ import pytest
 from momotron_lib import config, graph_layout, plan_allocation, plan_names
 from momotron_lib.errors import MomoError
 
+pytestmark = pytest.mark.req("REQ-MOMO-030")
+
 TEMPLATE = "mplan-{seq}-{hash}-{name}"
 
 

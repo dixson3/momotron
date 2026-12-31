@@ -3,7 +3,10 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
 from test_worktree_identity import git, linked  # noqa: F401
+
+pytestmark = pytest.mark.req("REQ-MOMO-025")
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "momorun" / "scripts"
 

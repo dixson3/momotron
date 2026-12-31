@@ -1,6 +1,37 @@
 {
   "schema": "momotron-policy/1",
-  "rules": [],
+  "rules": [
+    {
+      "id": "contracts-adr-sync",
+      "hook": "adr-sync",
+      "strength": "must",
+      "scope": "repo",
+      "select": {
+        "kind": "epic"
+      },
+      "params": {
+        "index": "docs/adr/README.md",
+        "adr_dir": "docs/adr"
+      },
+      "text": "Which decision or amendment explains this epic?",
+      "rationale": "Preserve the decision and its executable contract. Record evidence for unchanged guidance."
+    },
+    {
+      "id": "contracts-docs-sync",
+      "hook": "docs-sync",
+      "strength": "must",
+      "scope": "repo",
+      "select": {
+        "kind": "epic"
+      },
+      "params": {
+        "index": "docs/specs/README.md",
+        "root": "docs"
+      },
+      "text": "Assess the SPEC, requirements, public tests and operator examples for each changed capability.",
+      "rationale": "Preserve the decision and its executable contract. Record evidence for unchanged guidance."
+    }
+  ],
   "gates": [],
   "format": [
     {

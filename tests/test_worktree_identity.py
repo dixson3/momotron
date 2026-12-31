@@ -7,6 +7,8 @@ from momotron_lib import graph_execute as X
 from momotron_lib.worktree import probe
 from test_graph_execute import _wait_dead, _x
 
+pytestmark = pytest.mark.req("REQ-MOMO-025")
+
 
 def git(root, *args):
     subprocess.run(["git", "-C", root, *args], check=True, capture_output=True)

@@ -12,6 +12,8 @@ from momotron_lib.errors import MomoError
 from test_okf_proposal import foreground  # noqa: F401
 from test_okf_sync_scope import selected as seed  # noqa: F401
 
+pytestmark = pytest.mark.req("REQ-MOMO-020")
+
 
 @pytest.fixture
 def selected(request):

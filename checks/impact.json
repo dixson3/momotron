@@ -1,0 +1,25 @@
+{
+  "owner": "#104 direct continuation and independent verification by the overseeing session",
+  "environment": "Linux x86_64, uv frozen project, Python 3.13, local scripted ACP for dependent evidence, PIM contract 3 for hook qualification",
+  "evidence": "docs/validation/repository-check.md",
+  "digest": "a897f625131136a4cf7b79041baff3b8b7759229325be9411521e470661ddbfb",
+  "surface": {},
+  "areas": {
+    "decisions": "docs/architecture.md retains the old entry points and adds records for the two missing runtime choices. The guard ships as a repository check under the existing traceability decision.",
+    "specifications": "docs/specs/README.md lists six capabilities. Checkout and supervision close the gaps in the previous guide. No runtime grammar changed in this diff.",
+    "tests": "tests/test_coverage.py checks marker sets. tests/contract_mutations.py changes the parser independently. tests/contract_hooks.py uses actual PIM and both guides.",
+    "operators": "docs/handoff.md requires active-policy proof. The checkout and service procedures explain refusals and recovery.",
+    "api": "No public parser delta against the issue base. Inspect skills/momotron/scripts for behavior changes and check the independent inventory. No shipped API handlers changed.",
+    "configuration": ".momotron/policy.json matches checks/policy.candidate.json. Both epic hooks are mandatory, with unchanged gates and Ruff formatting.",
+    "examples": "docs/graph-runtime.md and docs/local-supervision.md supply the linked-worktree and registration examples. The CLI inventory checks the verbs against this checkout.",
+    "reader": "docs/how-momotron-works.md describes foreground dispatch. Registration occurs before that sequence. Its input diagram and embedded reader were checked together in docs/validation/doc-contracts.md.",
+    "migration": "docs/validation/doc-contracts.md records the old anchor and body comparison. No store or run format changed. Old ordinals and ledger IDs remain in use.",
+    "release": "docs/handoff.md and checks/release.sh require the active policy. The direct continuation corrects predecessor lint and marker errors and verifies both hook sources."
+  },
+  "figures": {
+    "diagrams/attempt-sequence.mmd": [
+      "a024cfd92c688aa92e0d3ea5b57abf27b5698efd0282beb7a45e5e7172925320",
+      "274b2ea7cfdd4b405ea7db155dcdb5f4dbcc413960766dfbdf5a5c624f16f692"
+    ]
+  }
+}

@@ -16,6 +16,8 @@ from momotron_lib import verbs_service as registry
 from momotron_lib.errors import MomoError
 from test_graph_policy import plan_text, policy, rule
 
+pytestmark = pytest.mark.req("REQ-MOMO-027")
+
 
 def current(run) -> dict:
     state = supervision.state_for(run)

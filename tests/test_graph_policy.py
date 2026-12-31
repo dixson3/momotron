@@ -17,7 +17,7 @@ from momotron_lib.errors import MomoError
 from test_graph_layout import no_leaked_owners  # noqa: F401 - owner hygiene
 from test_graph_planning import AGENTS, _cli, drive
 
-pytestmark = pytest.mark.pim
+pytestmark = [pytest.mark.pim, pytest.mark.req("REQ-MOMO-029")]
 
 PLAN = """(pim {:format :pim/document :version 1 :role :definition :id "hooks-plan"}
   (namespace work {:app issue}

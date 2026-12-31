@@ -4,6 +4,8 @@ import pytest
 from momotron_lib import cli
 from momotron_lib.verbs_service import service
 
+pytestmark = pytest.mark.req("REQ-MOMO-026")
+
 
 @pytest.fixture(params=["edn", "ladybug"])
 def registration(setup, fake_acpx, monkeypatch, tmp_path, request):

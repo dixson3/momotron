@@ -62,6 +62,8 @@ A completed delivery requires evidence for every required outcome on its current
 
 ## Restart without the original conversation
 
+The proposed #102 transfer would carry the original scope, capability declaration, exact base and candidate digest, independent #56 findings, environment, commands, decision links and test results. Include exclusions, owners and follow-up IDs. The incoming session would compare the actual diff and operator surface again. It could reuse an acknowledgement only for identical inputs. Any correction, rebase or integration would reopen affected checks before delivery. The current [review procedure](../skills/momorun/SKILL.md#post-implementation-review) applies today.
+
 Store the local case under the primary project's ignored state root, for example `.momotron/state/momorun/run/<case-id>/`. Reserve the key, check Git exclusion and pin the canonical root. Worktree-private Git directories disappear during cleanup. Copy assignment pins and receipts needed for recovery into case storage as they are created. Keep the procedure definition in version control and private execution records out of it.
 
 The local parent graph owns delivery obligations. Existing child stores retain their execution facts. Bind each child by case, parent occurrence, generation and input digest to its project, plan revision, state base, run ID, store UUID and workspace identity. Keep links and verified outcomes in the parent. Avoid copying a writable child graph. A disposable index may help find open cases. Rebuilding it must leave the next action unchanged.
