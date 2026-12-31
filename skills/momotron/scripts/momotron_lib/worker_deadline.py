@@ -380,6 +380,7 @@ class PromptClock:
 class Deadline(PromptClock):
     session: dict
     challenge: str
+    service_scope: list | None = None
 
     def __init__(self, run, attempt, directory: Path, guard, read, write):
         self.run = run
@@ -720,9 +721,17 @@ class Deadline(PromptClock):
                     ):
                         blocked("native reservation no longer current")
                     if self.native:
-                        ticket = doc["native"].get("service_ticket")
-                        if ticket:
-                            data["service_scope"] = ticket["scope"]
+                        from .supervision import permits_worker, require_effect, state_for, worker_scope
+
+                        require_effect(self.run, self.attempt)
+                        state = state_for(self.run)
+                        scope = worker_scope(state, doc["native"], self.control_generation)
+                        if self.service_scope and (
+                            not scope or not permits_worker(state, self.attempt, self.service_scope, scope)
+                        ):
+                            raise MomoError("service-parked", "Worker authorization changed during setup")
+                        if scope:
+                            data["service_scope"] = scope
                         (self.path.parent / "native-worker").touch(exist_ok=False)
                         data["native_launch"] = doc["native"]["launch_id"]
                     else:
@@ -772,7 +781,7 @@ class Deadline(PromptClock):
                         self.run,
                         "waiter",
                         lambda: subprocess.Popen(
-                            child_argv("worker_deadline", "wait_native", str(self.path.absolute()), *argv)
+                            child_argv("worker_deadline", "waiter_main", str(self.path.absolute()), *argv)
                             if supervised
                             else [sys.executable, "-c", gate, *argv],
                             cwd=cwd,
@@ -821,6 +830,29 @@ class Deadline(PromptClock):
             raise
         return proc, authorized
 
+    def _park_unstarted(self, data):
+        """The waiter exited before adapter intent. Retire only its own untouched launch pin."""
+        with self.guard():
+            doc = self.read(self.run)
+            directory = self.path.parent
+            if (
+                doc.get("worker_starts", {}).get(self.attempt) != data
+                or doc.get("dispatch_attempt") != self.attempt
+                or doc.get("token") != data["launch_token"]
+                or _read_mapping(self.path) != data
+                or any(
+                    os.path.lexists(directory / name)
+                    for name in ("result.json", "worker-completion.json", "pending.json", "ack.json")
+                )
+            ):
+                blocked("unstarted worker evidence changed")
+            del doc["worker_starts"][self.attempt]
+            self.write(self.run, doc)
+            self.path.unlink()
+            (directory / "worker-started").unlink()
+            (directory / "native-worker").unlink()
+        raise MomoError("service-parked", "Worker parked before adapter launch")
+
     def run_prompt(self, argv: list[str], cwd: str | Path, env: dict[str, str], seconds: int) -> int:
         with prompt_output() as (output, tail):
             proc, authorized = self._launch(argv, cwd, env, seconds, output)
@@ -841,6 +873,8 @@ class Deadline(PromptClock):
                     ) from exc
                 if not isinstance(observed, dict) or any(observed.get(k) != val for k, val in data.items()):
                     blocked(f"inspect attempt {self.attempt}: launch pin changed")
+                if self.native and proc.returncode == os.EX_TEMPFAIL and observed == data:
+                    self._park_unstarted(data)
                 self.foreground = True
                 self._check_writer(observed)
                 self.data = observed
@@ -939,6 +973,51 @@ def native_proof(data):
     }
 
 
+def _worker_gate(root, data):
+    """Last adapter check under the run lock. No store, registry or attempt lock here."""
+    from .supervision import permits_worker, worker_scope
+
+    queued = data.get("service_scope")
+    authority = root / "supervision.json"
+    state = _read_mapping(authority) if os.path.lexists(authority) else None
+    if state is None or state.get("desired") == "removed":
+        return "launch" if queued is None else "fenced"
+    if not data.get("native_launch") or state.get("desired") not in ("running", "suspended", "draining"):
+        return "fenced"
+    controller = _read_mapping(root / "controller.json")
+    native = controller.get("native") or {}
+    lease = controller.get("lease") or {}
+    try:
+        scope = worker_scope(state, native, data["control_generation"])
+    except MomoError:
+        return "fenced"
+    if not (
+        native.get("launch_id") == data["native_launch"]
+        and native.get("phase") == "running"
+        and native.get("ready")
+        and native.get("owner") == lease.get("owner")
+        and native.get("token") == lease.get("token") == controller.get("token") == data["launch_token"]
+        and native.get("pid") == lease.get("pid") == data["dispatcher_pid"]
+        and native.get("tick") == data["dispatcher_tick"] == process_identity(data["dispatcher_pid"])
+        and lease.get("expires", 0) > time.time()
+        and controller.get("dispatch_attempt") == data["attempt"]
+        and controller.get("worker_starts", {}).get(data["attempt"]) == data
+        and not (root / "attempts" / data["attempt"] / "ack.json").exists()
+    ):
+        return "fenced"
+    if queued is not None and (queued[0] != state["id"] or queued[2] != data["control_generation"]):
+        return "fenced"
+    # An intervening adoption also needs a fresh handoff from the controller.
+    return "launch" if permits_worker(state, data["attempt"], queued, scope) else "parked"
+
+
+def waiter_main(filename, *argv):
+    # Only the trusted waiter can report a pre-spawn refusal to its waiting parent.
+    # Adapter exit codes and files in the worker workspace cannot authorize replay.
+    if wait_native(filename, *argv) == "parked":
+        raise SystemExit(os.EX_TEMPFAIL)
+
+
 def wait_native(filename, *argv):
     """Own only the synchronous adapter and its deadline, even after dispatcher death."""
     if os.read(0, 1) != b"1":
@@ -971,39 +1050,16 @@ def wait_native(filename, *argv):
                 control = _read_mapping(root / "control.json")
                 if (
                     control.get("stop")
+                    or control.get("sealed")
                     or control.get("run_id") != data["run"]
                     or control.get("generation") != data.get("control_generation")
                 ):
                     return
             from .observer_shutdown import intent, spawned
 
-            if data.get("service_scope"):
-                supervision = _read_mapping(root / "supervision.json")
-                controller = _read_mapping(root / "controller.json")
-                native = controller.get("native") or {}
-                lease = controller.get("lease") or {}
-                permitted = (supervision.get("reservation") or {}).get("launch_id") or supervision.get(
-                    "launch_id"
-                )
-                if (
-                    supervision["id"] != data["service_scope"][0]
-                    or permitted != data["native_launch"]
-                    or native.get("launch_id") != permitted
-                    or native.get("phase") != "running"
-                    or native.get("owner") != lease.get("owner")
-                    or native.get("token") != data.get("launch_token")
-                    or lease.get("token") != data["launch_token"]
-                    or lease.get("expires", 0) <= time.time()
-                    or controller.get("dispatch_attempt") != data["attempt"]
-                    or not (
-                        supervision["desired"] == "running"
-                        or (
-                            supervision["desired"] == "draining"
-                            and supervision.get("drain_attempt") == data["attempt"]
-                        )
-                    )
-                ):
-                    return
+            decision = _worker_gate(root, data)
+            if decision != "launch":
+                return decision
             receipt = (
                 intent(root, data["control_generation"], "adapter", data["attempt"])
                 if meta.get("control_version")
@@ -1027,6 +1083,8 @@ def wait_native(filename, *argv):
                 env=os.environ,
             )
             try:
+                if proc.stdin is None:
+                    blocked("adapter authorization channel unavailable")
                 with proc.stdin:
                     data.update(adapter_pid=proc.pid, adapter_tick=process_identity(proc.pid))
                     if receipt:
@@ -1056,13 +1114,16 @@ def wait_native(filename, *argv):
         data.update(request_id=turn.request, ownership=ownership(result, data))
         token = path.with_name("worker-writer.done")
         if data["ownership"] == "delegated":
-            data["waiting_for_writer"] = True
-            deadline.save()
-            while not token.exists() and deadline.remaining() > 0:
-                time.sleep(max(0, min(0.05, deadline.remaining())))
+            # An adapter may already have handed off before returning. Publishing a
+            # transient wait here can park a controller despite a complete release.
             if not explicit_release(path.parent, data):
-                return
-            data.pop("waiting_for_writer")
+                data["waiting_for_writer"] = True
+                deadline.save()
+                while not token.exists() and deadline.remaining() > 0:
+                    time.sleep(max(0, min(0.05, deadline.remaining())))
+                if not explicit_release(path.parent, data):
+                    return
+                data.pop("waiting_for_writer")
             data["release_sha256"] = hashlib.sha256(read_record(token, 128)).hexdigest()
         elif data["ownership"] != "direct" or os.path.lexists(token):
             deadline.save()

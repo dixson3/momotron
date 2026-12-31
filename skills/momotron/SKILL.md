@@ -131,6 +131,10 @@ Use the reported `run_dir` from `graph start` or `graph resume` for `graph verif
 
 Use `graph watch PLAN --project PROJECT --run ID --workspace DIR` in a separate job for finite probes. Read `graph observe PLAN --project PROJECT --run ID --snapshot` for immediate status. Treat stale samples as history. For an authorized hard stop use `graph stop PLAN --project PROJECT --run ID --hard` and inspect live and unknown receipts. Only authorized `graph control-resume PLAN --project PROJECT --run ID --workspace DIR --control-generation G` can lift the fence after reconciliation. It does not launch work. For remote verification add `--remote origin --ref refs/heads/main --expected-commit FULL_OID` to publication with `--workspace DIR --refuse-drift`.
 
+## Optional supervision
+
+Only register authorized native work. Use `momotron service register PLAN --project PROJECT --workspace WS --run RUN` and record the returned ID. Run `momotron service serve --once` to observe or `momotron service serve` for recovery. Check `momotron service inspect ID` before acting. Respect holds, unanswered decisions and surviving writers. Suspend prevents new work, drain allows the current dispatch to settle, and stop revokes control. Resume a deliberate stop through graph control-resume before service resume. Unregister only after quiescence. Keep Momorun in agent mode.
+
 ## Render and review
 
 `render <plan>` writes `plan.html`. `serve <plan>` runs the loopback review server so each comment save persists to that page. `feedback import <plan>` snapshots comments and their rendered revision under `reviews/`.

@@ -3,7 +3,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
 from momotron_lib import service_policy as policy
 
 
@@ -56,7 +55,7 @@ def finish(inputs, intent):
 
 @pytest.mark.parametrize("jitter", [0, 0.1])
 @pytest.mark.parametrize("window", [1800, 200])
-def test_budget(inputs, jitter, window):
+def test_budget(inputs: tuple[dict, dict, dict, dict], jitter, window):
     contract = json.loads((Path(__file__).parent / "fixtures/supervisor/contract.json").read_text())
     state, control, sample, evidence = inputs
     state["spec"]["restart_window"] = window
@@ -91,13 +90,13 @@ def test_budget(inputs, jitter, window):
         "suspected-stall",
     ],
 )
-def test_inhibited(inputs, observed):
+def test_inhibited(inputs: tuple[dict, dict, dict, dict], observed):
     inputs[2]["observed"] = observed
     assert policy.decide(*inputs, now(1), lambda: 0)["action"] == "wait"
     assert not inputs[0]["reservation"]
 
 
-def test_answer(inputs):
+def test_answer(inputs: tuple[dict, dict, dict, dict]):
     state, control, sample, evidence = inputs
     wait = dict(kind="human", request_id="prompt", generation=7)
     row = dict(
@@ -110,7 +109,9 @@ def test_answer(inputs):
     )
     planner = SimpleNamespace(interventions=lambda: [row])
     for change in [dict(request_id="other"), dict(generation=8), dict(action="reject"), dict(status="open")]:
-        assert not policy.accepted_event(SimpleNamespace(interventions=lambda: [{**row, **change}]), wait)
+        assert not policy.accepted_event(
+            SimpleNamespace(interventions=lambda change=change: [{**row, **change}]), wait
+        )
     evidence.update(wait=wait, event=policy.accepted_event(planner, wait))
     assert policy.decide(*inputs, now(1), lambda: 0)["reason"] == "continuation"
     intent = policy.commit_start(state, control, now(1))
@@ -120,8 +121,9 @@ def test_answer(inputs):
     assert policy.decide(*inputs, now(2), lambda: 0)["reason"] == "duplicate-event"
 
 
-def test_competing_and_lost_response(inputs, setup, monkeypatch):
+def test_competing_and_lost_response(inputs: tuple[dict, dict, dict, dict], setup, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
+
     from momotron_lib import observer_control
 
     run = setup(backend="edn").run
@@ -141,7 +143,7 @@ def test_competing_and_lost_response(inputs, setup, monkeypatch):
     with ThreadPoolExecutor(max_workers=2) as pool:
         replies = list(pool.map(reserve, range(2)))
     assert sorted(item["action"] for item in replies) == ["reserved", "wait"]
-    rid = policy.state_for(run)["reservation"]["id"]
+    rid = policy.require_state(run)["reservation"]["id"]
     calls = []
 
     def lost(ticket):
@@ -154,10 +156,10 @@ def test_competing_and_lost_response(inputs, setup, monkeypatch):
     with pytest.raises(TimeoutError):
         start()
     assert start()["action"] == "wait"
-    assert len(calls) == 1 and len(policy.state_for(run)["restarts"]) == 1
+    assert len(calls) == 1 and len(policy.require_state(run)["restarts"]) == 1
 
 
-def test_initial_and_generation(inputs):
+def test_initial_and_generation(inputs: tuple[dict, dict, dict, dict]):
     state, control, sample, evidence = inputs
     sample["observed"] = "validated"
     state["launch_id"] = evidence["predecessor"] = None
@@ -173,6 +175,7 @@ def test_initial_and_generation(inputs):
 def test_injected_callback(setup, fake_acpx, tmp_path, monkeypatch):
     import os
     import time
+
     from momotron_lib import cli, service_scheduler, verbs_service
 
     planner = setup(backend="edn")
@@ -193,7 +196,7 @@ def test_injected_callback(setup, fake_acpx, tmp_path, monkeypatch):
         ]
     )
     rid = verbs_service.service(args)["id"]
-    state = policy.state_for(planner.run)
+    state = policy.require_state(planner.run)
     deadline = time.monotonic() + 10
     observed = service_scheduler.observe(rid, state["spec"], {}, deadline)
     observed.update(
@@ -206,7 +209,7 @@ def test_injected_callback(setup, fake_acpx, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("delay", [0.25, 1.5])
-def test_custom_pre_spawn_failure(inputs, setup, monkeypatch, delay):
+def test_custom_pre_spawn_failure(inputs: tuple[dict, dict, dict, dict], setup, monkeypatch, delay):
     state, control, sample, evidence = inputs
     run = setup(backend="edn").run
     control.update(policy.observer_control.control(run))
@@ -227,13 +230,13 @@ def test_custom_pre_spawn_failure(inputs, setup, monkeypatch, delay):
 
     assert start()["reason"] == "failed-before-spawn"
     assert start()["action"] == "wait"
-    saved = policy.state_for(run)
+    saved = policy.require_state(run)
     assert len(saved["restarts"]) == 1 and saved["reservation"] is None
     retry = policy.decide(saved, control, sample, evidence, now(10 + delay), lambda: 0)
     assert retry["ready_at"] == 10 + 2 * delay
 
 
-def test_foreground_evidence(tmp_path, monkeypatch, inputs):
+def test_foreground_evidence(tmp_path, monkeypatch, inputs: tuple[dict, dict, dict, dict]):
     from momotron_lib import observer_delivery
 
     attempt = "a" * 64
@@ -262,13 +265,13 @@ def test_foreground_evidence(tmp_path, monkeypatch, inputs):
 
 
 @pytest.mark.parametrize("flag", ["blocked", "terminal_failure", "completed"])
-def test_no_eligibility_from_loss_alone(inputs, flag):
+def test_no_eligibility_from_loss_alone(inputs: tuple[dict, dict, dict, dict], flag):
     inputs[3][flag] = True
     assert policy.decide(*inputs, now(1), lambda: 0)["action"] == "wait"
     assert not inputs[0]["reservation"] and not inputs[0]["restarts"]
 
 
-def test_adoption_does_not_spend(inputs):
+def test_adoption_does_not_spend(inputs: tuple[dict, dict, dict, dict]):
     state, _, sample, evidence = inputs
     sample["observed"] = "active"
     evidence.update(live_id="prior", ownership="owned")
@@ -278,7 +281,7 @@ def test_adoption_does_not_spend(inputs):
     assert policy.decide(*inputs, now(2), lambda: 0)["action"] == "wait"
 
 
-def test_ambiguous_time_and_progress(inputs):
+def test_ambiguous_time_and_progress(inputs: tuple[dict, dict, dict, dict]):
     state, _, sample, evidence = inputs
     state["policy"]["last"] = 100
     assert policy.decide(*inputs, now(90), lambda: 0)["reason"] == "ambiguous-clock"
@@ -290,8 +293,9 @@ def test_ambiguous_time_and_progress(inputs):
 
 
 @pytest.mark.parametrize("action", ["approve", "reject"])
-def test_persisted_graph_answer(setup, workspace, action, inputs):
-    from test_graph_execute import Worker, GATE, EPIC_ADR, DOCS_MAY, policy as graph_policy
+def test_persisted_graph_answer(setup, workspace, action, inputs: tuple[dict, dict, dict, dict]):
+    from test_graph_execute import DOCS_MAY, EPIC_ADR, GATE, Worker
+    from test_graph_execute import policy as graph_policy
 
     planner = setup(pol={**graph_policy(EPIC_ADR, DOCS_MAY), "gates": [GATE]})
     result = policy.X.Controller(planner, workspace, Worker()).run_loop()
@@ -315,11 +319,12 @@ def test_persisted_graph_answer(setup, workspace, action, inputs):
     assert policy.decide(*inputs, now(2), lambda: 0)["reason"] == "duplicate-event"
 
 
-def test_reconcile_scope_and_terminal_evidence(inputs):
+def test_reconcile_scope_and_terminal_evidence(inputs: tuple[dict, dict, dict, dict]):
     state, control, sample, evidence = inputs
     evidence.update(wait=dict(kind="foreground", attempt="b" * 64), event="accepted")
     policy.decide(*inputs, now(1), lambda: 0)
     intent = policy.commit_start(state, control, now(1))
+    assert intent
     outcome = dict(result="in-progress", closed=["t1"])
     receipt = dict(
         launch_id=intent["launch_id"],
@@ -351,7 +356,7 @@ def test_reconcile_scope_and_terminal_evidence(inputs):
 
 
 @pytest.mark.parametrize("flag", ["stop", "sealed"])
-def test_control_fence_after_reservation(inputs, flag):
+def test_control_fence_after_reservation(inputs: tuple[dict, dict, dict, dict], flag):
     state, control, _, _ = inputs
     policy.decide(*inputs, now(1), lambda: 0)
     control[flag] = True

@@ -99,40 +99,46 @@ def test_service_disconnected_owner(cold_run, tmp_path, monkeypatch):
     import json
     import signal
     import sqlite3
+
     from momotron_lib import service_scheduler as scheduler
 
-    monkeypatch.setenv('PIM_OWNER_IDLE_TIMEOUT_MS', '0')
-    marker = tmp_path / 'disconnected'
-    db = sqlite3.connect(tmp_path / 'owner.sqlite', isolation_level=None)
-    db.execute('CREATE TABLE registry(id TEXT PRIMARY KEY, spec TEXT, status TEXT)')
+    monkeypatch.setenv("PIM_OWNER_IDLE_TIMEOUT_MS", "0")
+    marker = tmp_path / "disconnected"
+    db = sqlite3.connect(tmp_path / "owner.sqlite", isolation_level=None)
+    db.execute("CREATE TABLE registry(id TEXT PRIMARY KEY, spec TEXT, status TEXT)")
     scheduler.initialize(db)
-    for rid in ('A', 'B'):
-        spec = dict(project=rid, probe=5, poll=30, plan='exec', run='same', restart_limit=3)
+    for rid in ("A", "B"):
+        spec = dict(project=rid, probe=5, poll=30, plan="exec", run="same", restart_limit=3)
         db.execute("INSERT INTO registry VALUES (?, ?, 'active')", (rid, json.dumps(spec)))
-        scheduler.reset(db, rid, dict(desired='running', generation=1), spec)
+        scheduler.reset(db, rid, dict(desired="running", generation=1), spec)
 
     def probe(rid, spec, previous, deadline):
-        if rid == 'A':
-            args = SimpleNamespace(action='observe', run=None, expect_run=None, compact=False,
-                                   snapshot=False, workspace=None)
+        if rid == "A":
+            args = SimpleNamespace(
+                action="observe", run=None, expect_run=None, compact=False, snapshot=False, workspace=None
+            )
             view = observer.status(args, cold_run.plan, {})
-            assert view['source'] == 'live'
+            assert view["source"] == "live"
             marker.write_text(str(time.monotonic()))
             signal.pause()
         while not marker.exists():
             time.sleep(0.01)
-        return dict(observed='validated', fresh=True)
+        return dict(observed="validated", fresh=True)
 
     try:
         started = time.monotonic()
         report = scheduler.serve(db, once=True, probe=probe)
-        a = scheduler.inspect_cached(db, 'A')
-        b = scheduler.inspect_cached(db, 'B')
-        assert not report['unknown'] and not _owners(str(cold_run.store_dir))
-        assert a['observed'] == 'unknown' and b['observed'] == 'validated'
-        assert b['sampled'] < a['sampled']
-        assert a['sampled'] - started <= 6
-        print('owner release, B progress, A timeout', float(marker.read_text()) - started,
-              b['sampled'] - started, a['sampled'] - started)
+        a = scheduler.inspect_cached(db, "A")
+        b = scheduler.inspect_cached(db, "B")
+        assert not report["unknown"] and not _owners(str(cold_run.store_dir))
+        assert a["observed"] == "unknown" and b["observed"] == "validated"
+        assert b["sampled"] < a["sampled"]
+        assert a["sampled"] - started <= 6
+        print(
+            "owner release, B progress, A timeout",
+            float(marker.read_text()) - started,
+            b["sampled"] - started,
+            a["sampled"] - started,
+        )
     finally:
         db.close()

@@ -59,7 +59,16 @@ def cmd_okf(args):
 
 def _register_all() -> None:
     # Import verb modules for their @command side effects.
-    from . import commands, verbs_bundle, verbs_graph, verbs_pim, verbs_plan, verbs_run, verbs_selftest, verbs_service  # noqa: F401
+    from . import (  # noqa: F401
+        commands,
+        verbs_bundle,
+        verbs_graph,
+        verbs_pim,
+        verbs_plan,
+        verbs_run,
+        verbs_selftest,
+        verbs_service,
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -1,21 +1,23 @@
 """Native service launch authorization. All functions named locked require controller exclusion."""
 
-import json
 import os
 import platform
-import sqlite3
 import shutil
+import sqlite3
 import sys
 import time
 from contextlib import closing
 from pathlib import Path
+from typing import NoReturn
 
-from . import graph_execute as X, observer_control, observer_shutdown, worker_deadline as W
+from . import graph_execute as X
+from . import observer_control, observer_shutdown
+from . import worker_deadline as W
 from .errors import MomoError
-from .supervision import state_for
+from .supervision import read_object, state_for
 
 
-def reject(reason):
+def reject(reason) -> NoReturn:
     raise MomoError("service-fenced", reason)
 
 
@@ -62,8 +64,8 @@ def environment(run, spec):
 
 
 def authority_locked(run, ticket, *, receipt=None, handoff=False):
-    from .verbs_service import identity, check_binding
     from .service_policy import scope
+    from .verbs_service import check_binding, identity
 
     state = state_for(run)
     if not state or state["desired"] == "removed":
@@ -97,7 +99,7 @@ def authority_locked(run, ticket, *, receipt=None, handoff=False):
         sqlite3.connect((root / "registry.sqlite").as_uri() + "?mode=ro", uri=True, timeout=0.1)
     ) as db:
         row = db.execute("SELECT path,spec,status FROM registry WHERE id=?", (state["id"],)).fetchone()
-    if not row or row[0] != str(run.path) or json.loads(row[1]) != state["spec"] or row[2] != "active":
+    if not row or row[0] != str(run.path) or read_object(row[1]) != state["spec"] or row[2] != "active":
         reject("inactive registration")
     startup_id = ticket["launch_id"] if receipt else None
     if check_binding(state["spec"], observing=True, startup_id=startup_id) != state["spec"]["pins"]:
@@ -139,6 +141,7 @@ def isolate_probe(spec):
     """Set the project context once, only inside a dedicated probe process."""
     from multiprocessing import parent_process
     from types import SimpleNamespace
+
     from .verbs_service import identity
 
     if parent_process() is None:
@@ -150,7 +153,9 @@ def isolate_probe(spec):
     private = environment(SimpleNamespace(path=root), spec)
     # The scheduler never imports a store. A fork inheriting a different binding fails closed.
     bound = sys.modules.get("pim")
-    if bound and identity(Path(bound.__file__).resolve().parents[1]) != spec["pins"]["pim_site"]:
+    if bound and (
+        not bound.__file__ or identity(Path(bound.__file__).resolve().parents[1]) != spec["pins"]["pim_site"]
+    ):
         reject("unexpected inherited store binding")
     os.chdir(spec["project"])
     os.environ.clear()
@@ -159,7 +164,9 @@ def isolate_probe(spec):
 
 def perform(sample, deadline):
     """Invoked only inside the disposable, single-project scheduler child."""
-    from . import config, graph_layout as G, graph_planning, service_policy as policy
+    from . import config, graph_planning
+    from . import graph_layout as G
+    from . import service_policy as policy
 
     binding = sample["binding"]
     cfg = config.resolve(binding["project"])
@@ -176,7 +183,8 @@ def perform(sample, deadline):
         decision = policy.observation_action(sample, deadline)
         if decision.get("action") != "reserved":
             return
-        intent = state_for(run)["reservation"]
+        # start_reserved rechecks this exact ID under the lock. Never follow a replacement.
+        intent = decision
     if time.monotonic() < intent["ready_at"] or time.monotonic() >= deadline:
         return
     spec = state["spec"]
@@ -209,7 +217,7 @@ def perform(sample, deadline):
 
 
 def check_handoff(run, attempt):
-    from .supervision import require_effect
+    from .supervision import require_effect, worker_scope
     from .verbs_service import check_binding, identity
 
     state = state_for(run)
@@ -221,12 +229,9 @@ def check_handoff(run, attempt):
     require_effect(run, attempt)
     native = doc.get("native") or {}
     claim = doc.get("lease") or {}
-    approved = (state.get("reservation") or {}).get("launch_id") or state.get("launch_id")
+    scope = worker_scope(state, native, native.get("control_generation"))
     if (
-        not native
-        or not approved
-        or native["launch_id"] != approved
-        or not native.get("ready")
+        not native.get("ready")
         or native.get("phase") != "running"
         or native.get("pid") != os.getpid()
         or native.get("host") != platform.node()
@@ -245,7 +250,8 @@ def check_handoff(run, attempt):
         sqlite3.connect((root / "registry.sqlite").as_uri() + "?mode=ro", uri=True, timeout=0.1)
     ) as db:
         row = db.execute("SELECT path,spec,status FROM registry WHERE id=?", (state["id"],)).fetchone()
-    if not row or row[0] != str(run.path) or row[2] != "active" or json.loads(row[1]) != state["spec"]:
+    if not row or row[0] != str(run.path) or row[2] != "active" or read_object(row[1]) != state["spec"]:
         reject("worker registration missing")
     if check_binding(state["spec"]) != state["spec"]["pins"]:
         reject("worker binding changed")
+    return scope

@@ -146,7 +146,7 @@ class PathMatcher:
     def __init__(self, bases: dict[str, list[str]]):
         macos = sys.platform == "darwin"
         spellings = {}
-        for name in ("run", "plan", "state", "project", "workspace", "skill", "python", "home"):
+        for name in ("run", "plan", "state", "project", "workspace", "skill", "python", "acpx", "home"):
             for value in bases.get(name, []):
                 for spelling in sorted(_spellings(value, macos)):
                     key = spelling.casefold() if macos else spelling

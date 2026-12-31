@@ -3,26 +3,29 @@
 import hashlib
 import json
 import math
-import time
 import os
-from pathlib import Path
 import secrets
 import shutil
 import sqlite3
 import subprocess
 import tempfile
+import time
 from contextlib import closing
+from pathlib import Path
 
-from . import __version__, config, graph_layout as G, graph_execute as X, observer_control, worktree
+from . import __version__, config, observer_control, worktree
+from . import graph_execute as X
+from . import graph_layout as G
 from .cli import command
 from .errors import MomoError
 from .graph_planning import Planner
+from .supervision import read_object, require_state, state_for
 
 
 def configure(parser):
     subs = parser.add_subparsers(dest="action", required=True)
-    serve = subs.add_parser('serve')
-    serve.add_argument('--once', action='store_true')
+    serve = subs.add_parser("serve")
+    serve.add_argument("--once", action="store_true")
     register = subs.add_parser("register")
     register.add_argument("plan")
     for name in ("project", "workspace", "run"):
@@ -31,7 +34,7 @@ def configure(parser):
     register.add_argument("--model")
     register.add_argument("--timeout", type=int, default=1800)
     register.add_argument("--require-linked-worktree", action="store_true")
-    register.add_argument('--restart-delays', type=float, nargs='+', default=[5, 30, 120])
+    register.add_argument("--restart-delays", type=float, nargs="+", default=[5, 30, 120])
     for name, default in [("poll", 30), ("probe", 5), ("restart-window", 1800), ("restart-limit", 3)]:
         register.add_argument("--" + name, type=float, default=default)
     for action in ("inspect", "unregister", "suspend", "drain", "resume", "stop"):
@@ -39,6 +42,12 @@ def configure(parser):
         sub.add_argument("id")
         if action == "stop":
             sub.add_argument("--hard", action="store_true")
+        if action == "resume":
+            sub.add_argument(
+                "--reviewed-restart",
+                metavar="ID",
+                help="acknowledge the last escalated restart after reviewing it",
+            )
 
 
 def identity(path):
@@ -66,7 +75,7 @@ def persist(path, state):
 
 def project_settings(project):
     path = project / ".momotron" / "config.json"
-    settings = json.loads(path.read_text()).get("acpx", {}) if path.exists() else {}
+    settings = read_object(path.read_text()).get("acpx", {}) if path.exists() else {}
     if not isinstance(settings, dict):
         raise ValueError("invalid project settings")
     return settings
@@ -80,7 +89,10 @@ def credential_references(project):
     for name, value in references.items():
         if not name.isidentifier() or not isinstance(value, str):
             raise ValueError("invalid credential reference")
-        path = (project / value).resolve(strict=True)
+        try:
+            path = (project / value).resolve(strict=True)
+        except (OSError, RuntimeError) as exc:
+            raise ValueError("credential file unavailable") from exc
         if not path.is_file() or not os.access(path, os.R_OK):
             raise ValueError("credential file unavailable")
         pins[name] = identity(path)
@@ -108,7 +120,9 @@ def check_binding(spec, *, observing=False, startup_id=None):
     observer_control.check_workspace(run, doc, workspace)
     worktree.verify(run, workspace, doc=doc, require=spec["require_linked_worktree"])
     native = doc.get("native") or {}
-    starting = bool(startup_id and native.get('launch_id') == startup_id and native.get('phase') == 'starting')
+    starting = bool(
+        startup_id and native.get("launch_id") == startup_id and native.get("phase") == "starting"
+    )
     if native and not starting and native.get("supervision_capable") is not True:
         raise ValueError("unverified controller")
     if native:
@@ -170,15 +184,32 @@ def check_binding(spec, *, observing=False, startup_id=None):
     return pins
 
 
-def transition(run, state, action):
+def transition(run, state, action, reviewed_restart=None):
     if state["desired"] == "removed":
         raise ValueError("registration removed")
     desired = "suspended"
     if action == "resume":
+        from .supervision import require_resume
+
         observer_control.require_active(run)
-        pins = check_binding(state["spec"])
+        pins = check_binding(state["spec"], observing=True)
         if pins.get("result") == "superseded":
             return pins
+        require_resume(run, state)
+        if reviewed_restart is not None:
+            from .supervision import recent_restarts, valid_restart_clock
+
+            escalation = state.get("escalation") or {}
+            now = time.monotonic()
+            if (
+                escalation.get("reason") != "restart-limit"
+                or (escalation.get("evidence") or [None])[-1] != reviewed_restart
+                or state.get("reservation")
+                or not valid_restart_clock(state, X.boot(), now)
+                or len(recent_restarts(state, now)) >= state["spec"]["restart_limit"]
+            ):
+                raise ValueError("unmatched escalation or exhausted restart budget")
+            state["last_review"] = dict(escalation=state.pop("escalation"), reviewed_at=now)
         desired = "running"
     elif state["desired"] == "stopped":
         raise ValueError("service stopped")
@@ -188,7 +219,7 @@ def transition(run, state, action):
         if attempt and not (run.path / "attempts" / attempt / "ack.json").exists():
             desired = "draining"
             state["drain_attempt"] = attempt
-    if desired != state["desired"]:
+    if desired != state["desired"] or reviewed_restart is not None:
         from .supervision import invalidate
 
         invalidate(state, desired)
@@ -196,7 +227,7 @@ def transition(run, state, action):
     return dict(result="ok", id=state["id"], desired=desired, generation=state["generation"])
 
 
-def reconcile(db, root, spec, action, requested_id=None, hard=False):
+def reconcile(db, root, spec, action, requested_id=None, hard=False, reviewed_restart=None):
     plan = G.locate(config.resolve(Path(spec["project"])), spec["plan"])
     actual = plan.latest_run_id()
     if action == "register" and actual != spec["run"]:
@@ -207,7 +238,7 @@ def reconcile(db, root, spec, action, requested_id=None, hard=False):
     if action == "stop":
 
         def validate():
-            state = json.loads(path.read_text())
+            state = require_state(run)
             if (
                 state["id"] != requested_id
                 or state["registry"] != identity(root)
@@ -221,11 +252,12 @@ def reconcile(db, root, spec, action, requested_id=None, hard=False):
 
         reply = observer_control.stop(run, hard=hard, validate=validate)
         with X._controller_lock(run):
-            reset(db, requested_id, json.loads(path.read_text()), spec)
+            reset(db, requested_id, require_state(run), spec)
         return reply
+
     with X._controller_lock(run):
         row = db.execute("SELECT id, spec, status FROM registry WHERE path=?", (key,)).fetchone()
-        state = json.loads(path.read_text()) if path.exists() else None
+        state: dict | None = state_for(run)
         if action == "register":
             if row and row[2] == "active" and not state:
                 raise ValueError("missing authority")
@@ -239,7 +271,7 @@ def reconcile(db, root, spec, action, requested_id=None, hard=False):
                 rid = secrets.token_hex(16)
                 db.execute("INSERT INTO registry VALUES (?,?,?,?)", (key, rid, json.dumps(spec), "pending"))
                 row = rid, json.dumps(spec), "pending"
-        if not row or (requested_id and requested_id != row[0]) or json.loads(row[1]) != spec:
+        if not row or (requested_id and requested_id != row[0]) or read_object(row[1]) != spec:
             raise ValueError("registration conflict")
         rid, _, status = row
         if status == "pending" and action == "register" and (not state or state["desired"] == "removed"):
@@ -261,17 +293,14 @@ def reconcile(db, root, spec, action, requested_id=None, hard=False):
         if action in ("resume", "suspend", "drain") and status == "active":
             from .service_scheduler import reset
 
-            response = transition(run, state, action)
-            reset(db, rid, state, spec)
-            if state['desired'] == 'draining':
+            response = transition(run, state, action, reviewed_restart)
+            body = reset(db, rid, state, spec)
+            if state["desired"] == "draining":
                 doc = X._controller_doc(run, allow_stopped=True)
-                native = doc.get('native') or {}
-                if not native or not X._alive(native.get('pid')):
-                    from .service_scheduler import inspect_cached
-
-                    body = inspect_cached(db, rid)
-                    body['unfinished_attempt'] = state['drain_attempt']
-                    db.execute('UPDATE samples SET body=? WHERE id=?', (json.dumps(body), rid))
+                native = doc.get("native") or {}
+                if not native or not X._alive(native.get("pid")):
+                    body["unfinished_attempt"] = state["drain_attempt"]
+                    db.execute("UPDATE samples SET body=? WHERE id=?", (json.dumps(body), rid))
             return response
         if action == "unregister":
             if state["spec"]["pins"]["paths"][4] != identity(run.path):
@@ -304,12 +333,12 @@ def reconcile(db, root, spec, action, requested_id=None, hard=False):
                             generation=state["generation"],
                             unfinished_attempt=state["drain_attempt"],
                         )
-            pins = check_binding(spec)
+            pins = check_binding(spec, observing=True)
             if pins.get("result") == "superseded":
                 return pins
         from .service_scheduler import reset
 
-        if status == 'pending':
+        if status == "pending":
             reset(db, rid, state, spec)
         db.execute("UPDATE registry SET status='active' WHERE id=?", (rid,))
         return {"result": "ok", "id": rid, "status": "active", "generation": state["generation"]}
@@ -319,8 +348,8 @@ def reconcile(db, root, spec, action, requested_id=None, hard=False):
 def service_command(args):
     from .service_scheduler import bounded
 
-    if args.action in ('register', 'resume'):
-        return bounded(service, args, getattr(args, 'probe', 5))
+    if args.action in ("register", "resume"):
+        return bounded(service, args, getattr(args, "probe", 5))
     return service(args)
 
 
@@ -337,11 +366,11 @@ def service(args):
             from . import service_scheduler as scheduler
 
             scheduler.initialize(db)
-            if args.action == 'serve':
+            if args.action == "serve":
                 from .service_launch import perform
 
                 return scheduler.serve(db, once=args.once, action=scheduler.inert if args.once else perform)
-            if args.action == 'inspect':
+            if args.action == "inspect":
                 return scheduler.inspect_cached(db, args.id)
             if args.action == "register":
                 spec = {k: v for k, v in vars(args).items() if k not in ("command", "action", "_fn")}
@@ -350,8 +379,8 @@ def service(args):
                 for key in ("poll", "probe", "restart_window", "restart_limit", "timeout"):
                     if not math.isfinite(spec[key]) or spec[key] <= 0:
                         raise ValueError("invalid interval")
-                if any(not math.isfinite(delay) or delay <= 0 for delay in spec['restart_delays']):
-                    raise ValueError('invalid restart delay')
+                if any(not math.isfinite(delay) or delay <= 0 for delay in spec["restart_delays"]):
+                    raise ValueError("invalid restart delay")
                 project = Path(spec["project"])
                 settings = project_settings(project)
                 spec["credential_references"] = credential_references(project)
@@ -361,14 +390,22 @@ def service(args):
                 executable = shutil.which("acpx")
                 if not executable or not float(spec["restart_limit"]).is_integer():
                     raise ValueError("invalid executable or restart limit")
-                spec["executable"] = str(Path(executable).resolve(strict=True))
+                # Keep the launcher directory on PATH for sibling interpreters such as
+                # node. check_binding separately pins the resolved target and bytes.
+                spec["executable"] = os.path.abspath(executable)
             else:
                 row = db.execute("SELECT spec FROM registry WHERE id=?", (args.id,)).fetchone()
                 if not row:
                     raise ValueError("unknown registration")
-                spec = json.loads(row[0])
+                spec = read_object(row[0])
             return reconcile(
-                db, root, spec, args.action, getattr(args, "id", None), getattr(args, "hard", False)
+                db,
+                root,
+                spec,
+                args.action,
+                getattr(args, "id", None),
+                getattr(args, "hard", False),
+                getattr(args, "reviewed_restart", None),
             )
     except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as exc:
         raise MomoError("service-binding", "Registration unavailable or inconsistent") from exc

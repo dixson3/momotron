@@ -1,4 +1,5 @@
 import os
+
 import pytest
 from momotron_lib import cli
 from momotron_lib.verbs_service import service
@@ -77,6 +78,7 @@ def test_interrupted_registration(registration, monkeypatch, tmp_path):
 
 def test_same_run_different_projects(registration, setup, tmp_path):
     from pathlib import Path
+
     from momotron_lib.errors import MomoError
 
     planner, parser, args, _ = registration
@@ -95,7 +97,7 @@ def test_same_run_different_projects(registration, setup, tmp_path):
     args.timeout = 77
     second = service(args)
     assert second["id"] != first["id"]
-    a, b = [service_policy.state_for(p.run)["spec"] for p in (planner, other)]
+    a, b = [service_policy.require_state(p.run)["spec"] for p in (planner, other)]
     assert (a["model"], a["acpx_agent"], a["timeout"]) == ("adapter-one", "agent-one", 61)
     assert (b["model"], b["acpx_agent"], b["timeout"]) == ("adapter-two", "agent-two", 77)
     env_a = service_launch.environment(planner.run, a)
@@ -123,13 +125,14 @@ def test_missing_authority(registration):
 
 
 def test_child_evidence(registration, monkeypatch):
-    from momotron_lib import graph_execute as execute, native_controller
+    from momotron_lib import graph_execute as execute
+    from momotron_lib import native_controller
     from momotron_lib.errors import MomoError
 
     planner, parser, args, fake = registration
     run = planner.run
     doc = execute._controller_doc(run)
-    receipt = dict(
+    receipt: dict = dict(
         mode="native",
         protocol=1,
         launch_id="native-test",
@@ -175,6 +178,7 @@ def test_child_evidence(registration, monkeypatch):
 def test_branch_and_recreated_workspace(registration, tmp_path):
     import subprocess
     from pathlib import Path
+
     from momotron_lib.errors import MomoError
 
     _, parser, args, _ = registration
@@ -182,6 +186,7 @@ def test_branch_and_recreated_workspace(registration, tmp_path):
     subprocess.run(["git", "init", "-q", "-b", "first", str(workspace)], check=True)
     first = service(args)
     inspect = parser.parse_args(["service", "inspect", first["id"]])
+    assert service(inspect)["id"] == first["id"]
     subprocess.run(["git", "-C", str(workspace), "symbolic-ref", "HEAD", "refs/heads/second"], check=True)
     with pytest.raises(MomoError):
         service(args)
@@ -193,6 +198,7 @@ def test_branch_and_recreated_workspace(registration, tmp_path):
 
 def test_competition(registration):
     from concurrent.futures import ThreadPoolExecutor
+
     from momotron_lib.errors import MomoError
 
     _, _, args, _ = registration
@@ -208,6 +214,7 @@ def test_competition(registration):
 def test_project_credentials(registration, tmp_path):
     import json
     from pathlib import Path
+
     from momotron_lib.errors import MomoError
 
     planner, parser, args, _ = registration
@@ -216,7 +223,7 @@ def test_project_credentials(registration, tmp_path):
     credential.write_text("disposable-secret-value")
     settings = {"acpx": {"agent": "local", "credential_files": {"LOCAL_AUTH": "local.auth"}}}
     (project / ".momotron/config.json").write_text(json.dumps(settings))
-    entry = service(args)
+    service(args)
     state = (planner.run.path / "supervision.json").read_text()
     assert "disposable-secret-value" not in state
     assert json.loads(state)["spec"]["acpx_agent"] == "local"
@@ -229,6 +236,7 @@ def test_project_credentials(registration, tmp_path):
 def test_copied_project(registration, tmp_path):
     import shutil
     from pathlib import Path
+
     from momotron_lib.errors import MomoError
 
     _, _, args, _ = registration
@@ -255,7 +263,8 @@ def test_agent_mode(registration):
 
 
 def test_control_boundaries(registration):
-    from momotron_lib import graph_execute as execute, observer_control, supervision
+    from momotron_lib import graph_execute as execute
+    from momotron_lib import observer_control, supervision
     from momotron_lib.errors import MomoError
 
     planner, parser, args, _ = registration
@@ -283,14 +292,16 @@ def test_control_boundaries(registration):
     assert observer_control.control(run)["generation"] == generation
     assert change("resume")["desired"] == "running"
     assert change("stop")["shutdown"]["complete"]
-    assert supervision.state_for(run)["desired"] == "stopped"
+    assert supervision.require_state(run)["desired"] == "stopped"
     with pytest.raises(MomoError):
         change("resume")
 
 
 def test_submission_barrier(registration):
     from threading import Barrier, Thread
-    from momotron_lib import graph_execute as execute, observer_control, supervision
+
+    from momotron_lib import graph_execute as execute
+    from momotron_lib import observer_control, supervision
     from momotron_lib.errors import MomoError
     from momotron_lib.verbs_service import persist
 
@@ -316,7 +327,7 @@ def test_submission_barrier(registration):
         except MomoError as exc:
             rejected.append(exc.code)
 
-    state = supervision.state_for(run)
+    state = supervision.require_state(run)
     old_generation = state["generation"]
     state.update(probes=["queued"], wakes=["queued"], reservation={"generation": old_generation})
     persist(run.path / "supervision.json", state)
@@ -328,10 +339,10 @@ def test_submission_barrier(registration):
     writer.join(15)
     assert not writer.is_alive()
     assert rejected == ["service-parked"] and not accepted
-    state = supervision.state_for(run)
+    state = supervision.require_state(run)
     assert not state["probes"] and not state["wakes"] and not state["reservation"]
     change("resume")
-    assert not supervision.eligible(supervision.state_for(run), old_generation)
+    assert not supervision.eligible(supervision.require_state(run), old_generation)
     with execute._submission_guard(planner, pending):
         accepted.append("assignment")
     assert accepted == ["assignment"]
@@ -346,7 +357,7 @@ def test_submission_barrier(registration):
         ack.write_text("{}")
     with pytest.raises(MomoError):
         supervision.require_claim(run)
-    assert supervision.state_for(run)["desired"] == "suspended"
+    assert supervision.require_state(run)["desired"] == "suspended"
     with pytest.raises(MomoError):
         with execute._submission_guard(planner, pending):
             pytest.fail("duplicate submission")
@@ -355,9 +366,10 @@ def test_submission_barrier(registration):
 def test_adopt_paused_worker(registration, tmp_path, workspace):
     import json
     import time
+
+    from momotron_lib import supervision
     from test_graph_execute import _x
     from test_native_controller import until
-    from momotron_lib import supervision
 
     planner, parser, args, fake = registration
     run = planner.run
@@ -378,6 +390,7 @@ def test_adopt_paused_worker(registration, tmp_path, workspace):
     )
     assert code == 0, launched
     receipt = launched["receipt"]
+    rid = None
     child = run.path / "controller" / receipt["launch_id"] / "receipt.json"
     args.acpx_agent = receipt["agent"]
     args.model = receipt["model"]
@@ -447,7 +460,7 @@ with layout.open_run_store(pim, run) as store:
             assert change("drain")["desired"] == "draining"
         until(run.path / "supervision.json", lambda d: d["desired"] == "suspended")
         assert (directory / "ack.json").is_file()
-        assert supervision.state_for(run)["drain_attempt"] == attempt
+        assert supervision.require_state(run)["drain_attempt"] == attempt
         assert set((run.path / "attempts").glob("*/packet.json")) == issued
         settled = assignments()
         assert len(accepted(settled)) == 1
@@ -466,10 +479,11 @@ with layout.open_run_store(pim, run) as store:
 
 @pytest.mark.parametrize("entrypoint", ["graph", "service"])
 def test_stop_with_open_store(registration, entrypoint, monkeypatch):
+    import json
     import subprocess
     import sys
-    import json
-    from momotron_lib import observer_control, supervision, graph_layout
+
+    from momotron_lib import graph_layout, observer_control, supervision
     from momotron_lib.errors import MomoError
 
     planner, parser, args, _ = registration
@@ -496,6 +510,7 @@ with layout.open_run_store(pim, run) as store:
         text=True,
     ) as process:
         try:
+            assert process.stdout is not None
             assert process.stdout.readline().strip() == "held"
             with monkeypatch.context() as patch:
 
@@ -509,9 +524,10 @@ with layout.open_run_store(pim, run) as store:
                     result = observer_control.stop(run)
                 assert result["shutdown"]["complete"]
                 assert observer_control.control(run)["stop"]
-                assert supervision.state_for(run)["desired"] == "stopped"
+                assert supervision.require_state(run)["desired"] == "stopped"
                 assert process.poll() is None
         finally:
+            assert process.stdin is not None
             process.stdin.close()
             process.wait(timeout=15)
     with pytest.raises(MomoError):
@@ -521,7 +537,8 @@ with layout.open_run_store(pim, run) as store:
 
 def test_stop_rearm_order(registration, monkeypatch):
     from pathlib import Path
-    from momotron_lib import observer_control, supervision, observer_shutdown
+
+    from momotron_lib import observer_control, observer_shutdown, supervision
     from momotron_lib.errors import MomoError
 
     planner, parser, args, _ = registration
@@ -543,7 +560,7 @@ def test_stop_rearm_order(registration, monkeypatch):
     with pytest.raises(MomoError):
         observer_control.resume(run, {}, generation - 1, Path(args.workspace))
     observer_control.resume(run, {}, generation, Path(args.workspace))
-    assert supervision.state_for(run)["desired"] == "stopped"
+    assert supervision.require_state(run)["desired"] == "stopped"
     with pytest.raises(MomoError):
         supervision.require_claim(run)
     assert service(resume)["desired"] == "running"
@@ -552,6 +569,7 @@ def test_stop_rearm_order(registration, monkeypatch):
 
 def test_cached_service(registration, monkeypatch):
     import time
+
     from momotron_lib import graph_layout
 
     _, parser, args, _ = registration
@@ -569,9 +587,10 @@ def test_cached_service(registration, monkeypatch):
 
 
 def test_independent_samples(tmp_path):
+    import json
     import sqlite3
     import time
-    import json
+
     from momotron_lib import service_scheduler as scheduler
 
     db = sqlite3.connect(tmp_path / "isolated.sqlite", isolation_level=None)
@@ -605,6 +624,7 @@ def test_independent_samples(tmp_path):
 
 def test_heartbeat_and_quiet_verification(monkeypatch):
     import time
+
     from momotron_lib import service_scheduler as scheduler
 
     now = time.monotonic()
@@ -612,7 +632,7 @@ def test_heartbeat_and_quiet_verification(monkeypatch):
     sample = dict(last_progress=now, heartbeat=None)
     status = dict(facts={})
     assert scheduler.classify_sample(sample, status, native, now) == "active"
-    sample["last_progress"] -= 400
+    sample["last_progress"] = now - 400
     status["facts"]["verification"] = dict(identity="live", outcome="running", deadline=now + 60)
     assert scheduler.classify_sample(sample, status, native, now) == "quiet-verification"
     status["facts"]["verification"]["deadline"] = now - 1
@@ -627,6 +647,7 @@ def test_event_before_poll(registration, tmp_path):
     import sqlite3
     import time
     from pathlib import Path
+
     from momotron_lib import service_scheduler as scheduler
 
     planner, _, args, _ = registration
@@ -668,6 +689,7 @@ def test_shutdown_probe_group(tmp_path):
     import subprocess
     import sys
     import time
+
     from momotron_lib import service_scheduler as scheduler
 
     db = sqlite3.connect(tmp_path / "shutdown.sqlite", isolation_level=None)
@@ -711,6 +733,7 @@ def test_shutdown_probe_group(tmp_path):
             assert controller.poll() is None
             print("shutdown elapsed", elapsed)
         finally:
+            assert controller.stdin is not None
             controller.stdin.close()
             controller.wait(timeout=3)
             db.close()
@@ -718,6 +741,7 @@ def test_shutdown_probe_group(tmp_path):
 
 def test_serve_preserves_watch(registration):
     from types import SimpleNamespace
+
     from momotron_lib import observer_watch as watch
 
     planner, parser, args, _ = registration
@@ -733,6 +757,7 @@ def test_serve_preserves_watch(registration):
 def test_missed_and_reordered_hints(registration, monkeypatch):
     import json
     import time
+
     from momotron_lib import service_scheduler as scheduler
 
     planner, _, args, _ = registration
@@ -758,13 +783,44 @@ def test_missed_and_reordered_hints(registration, monkeypatch):
     scheduler.evaluate(scheduler.observe, callback, rid, spec, old, time.monotonic() + 5)
     assert seen == ["validated"]
     assert planner.store.graph_mounts() == mounts
+    old["sampled"] = time.monotonic()
+    monkeypatch.setattr(type(planner.run.plan), "latest_run_id", lambda self: "newer")
+    changed = scheduler.observe(rid, spec, old, time.monotonic() + 5)
+    assert changed["observed"] == "superseded"
+    assert (changed["expected_run_id"], changed["actual_run_id"]) == (spec["run"], "newer")
+
+
+def test_interrupted_startup_requires_receipt(registration):
+    import time
+
+    from momotron_lib import service_policy, service_scheduler, supervision, verbs_service
+    from momotron_lib.native_controller import START_TIMEOUT
+
+    planner, _, args, _ = registration
+    rid = service(args)["id"]
+    run = planner.run
+    state = supervision.require_state(run)
+    state["reservation"] = dict(
+        phase="starting",
+        launch_id="native-absent",
+        boot=service_policy.W.boot(),
+        started=time.monotonic() - START_TIMEOUT - 1,
+    )
+    verbs_service.persist(run.path / "supervision.json", state)
+    sample = service_scheduler.observe(rid, state["spec"], {}, time.monotonic() + 5)
+    assert sample["observed"] == "hold" and sample["reason"] == "startup-unconfirmed"
+    assert sample["next_action"] == "operator-review"
+    assert not service_policy.reconcile(run, rid)
+    assert supervision.require_state(run) == state
 
 
 def test_project_lock_isolation(registration, tmp_path):
     import json
     import sqlite3
     import time
-    from momotron_lib import service_scheduler as scheduler, graph_execute as execute
+
+    from momotron_lib import graph_execute as execute
+    from momotron_lib import service_scheduler as scheduler
 
     planner, parser, args, _ = registration
     rid = service(args)["id"]
@@ -811,14 +867,17 @@ def test_project_lock_isolation(registration, tmp_path):
 
 def test_service_launch_fence(registration, monkeypatch):
     import time
-    from momotron_lib import service_launch as launch, service_policy as policy, service_scheduler
-    from momotron_lib import graph_execute as execute, observer_control
+
+    from momotron_lib import graph_execute as execute
+    from momotron_lib import observer_control, service_scheduler
+    from momotron_lib import service_launch as launch
+    from momotron_lib import service_policy as policy
     from momotron_lib.errors import MomoError
 
     planner, _, args, fake = registration
     run = planner.run
     rid = service(args)["id"]
-    spec = policy.state_for(run)["spec"]
+    spec = policy.require_state(run)["spec"]
     deadline = time.monotonic() + 20
     sample = service_scheduler.observe(rid, spec, {}, deadline)
     sample.update(
@@ -873,7 +932,8 @@ def test_service_launch_fence(registration, monkeypatch):
 def test_service_fake_launch(registration, monkeypatch, tmp_path, workspace):
     import json
     import time
-    from momotron_lib import service_launch, service_scheduler, service_policy
+
+    from momotron_lib import service_launch, service_policy, service_scheduler
     from test_native_controller import until
 
     planner, parser, args, fake = registration
@@ -888,7 +948,7 @@ def test_service_fake_launch(registration, monkeypatch, tmp_path, workspace):
     adapter.write_text("".join(script))
     monkeypatch.setenv("PROVIDER_SECRET", "must-stay-in-parent")
     rid = service(args)["id"]
-    spec = service_policy.state_for(run)["spec"]
+    spec = service_policy.require_state(run)["spec"]
     assert spec["executable"] == str(adapter.resolve())
     deadline = time.monotonic() + 25
     sample = service_scheduler.observe(rid, spec, {}, deadline)
@@ -915,7 +975,7 @@ def test_service_fake_launch(registration, monkeypatch, tmp_path, workspace):
             assert observation.get("fresh"), observation
         finally:
             assert service_scheduler.reap(probe, pipe)
-        state = service_policy.state_for(run)
+        state = service_policy.require_state(run)
         launch_id = state["launch_id"] or state["reservation"]["launch_id"]
         path = run.path / "controller" / launch_id / "receipt.json"
         receipt = until(path, lambda r: r.get("ready") or r.get("phase") == "failed")
@@ -942,13 +1002,14 @@ def test_racing_service_launch(registration, workspace, monkeypatch):
     import threading
     import time
     from concurrent.futures import ThreadPoolExecutor
-    from momotron_lib import service_launch, service_policy, service_scheduler, native_controller
+
+    from momotron_lib import native_controller, service_launch, service_policy, service_scheduler
 
     planner, parser, args, fake = registration
     args.workspace = str(workspace)
     run = planner.run
     rid = service(args)["id"]
-    state = service_policy.state_for(run)
+    state = service_policy.require_state(run)
     deadline = time.monotonic() + 30
     sample = service_scheduler.observe(rid, state["spec"], {}, deadline)
     sample.update(
@@ -975,7 +1036,7 @@ def test_racing_service_launch(registration, workspace, monkeypatch):
             for job in jobs:
                 job.result(timeout=35)
         assert len(announced) == 1
-        assert service_policy.state_for(run)["launch_id"] == announced[0]
+        assert service_policy.require_state(run)["launch_id"] == announced[0]
         assert len(list((run.path / "controller").glob("native-*/receipt.json"))) == 1
     finally:
         service(parser.parse_args(["service", "stop", rid, "--hard"]))
@@ -985,14 +1046,15 @@ def test_stop_after_spawn_before_claim(registration, workspace, monkeypatch, tmp
     import sys
     import time
     from concurrent.futures import ThreadPoolExecutor
-    from momotron_lib import native_controller, service_launch, service_scheduler, service_policy
+
+    from momotron_lib import native_controller, service_launch, service_policy, service_scheduler
     from momotron_lib.errors import MomoError
 
     planner, parser, args, fake = registration
     run = planner.run
     args.workspace = str(workspace)
     rid = service(args)["id"]
-    spec = service_policy.state_for(run)["spec"]
+    spec = service_policy.require_state(run)["spec"]
     deadline = time.monotonic() + 25
     sample = service_scheduler.observe(rid, spec, {}, deadline)
     sample.update(
@@ -1022,5 +1084,5 @@ def test_stop_after_spawn_before_claim(registration, workspace, monkeypatch, tmp
         with pytest.raises(MomoError):
             job.result(timeout=10)
     assert not fake["log"].exists()
-    assert service_policy.state_for(run)["desired"] == "stopped"
+    assert service_policy.require_state(run)["desired"] == "stopped"
     assert {p: p.read_bytes() for p in (run.path / "attempts").glob("*/packet.json")} == previous

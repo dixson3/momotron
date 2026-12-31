@@ -340,7 +340,7 @@ class AcpxWorker:
         with _controller_lock(self.sessions.run):
             from .service_launch import check_handoff
 
-            check_handoff(self.sessions.run, packet['attempt'])
+            scope = check_handoff(self.sessions.run, packet["attempt"])
         receipt = self.sessions.ensure(WORKER)
         challenge = uuid.uuid4().hex
         deadline = self.deadline
@@ -366,6 +366,7 @@ class AcpxWorker:
         if deadline:
             deadline.session = receipt
             deadline.challenge = challenge
+            deadline.service_scope = scope
         verify(self.sessions.run, self.sessions.cwd)
         p = self.sessions.prompt(
             WORKER, prompt, self.timeout, parent=f"dispatch:{packet['attempt']}", deadline=deadline
@@ -551,8 +552,8 @@ class Driver:
             with ctl._lease_guard():
                 dispatcher.require_current(step.pr, step.occurrence, attempt)
             dispatcher.effect_guard = ctl._lease_guard
-        execute_tool = dispatcher.execute
-        outcome = execute_tool(step, attempt)
+        dispatcher.effect_attempt = attempt
+        outcome = dispatcher.execute(step, attempt)
         with ctl._lease_guard() if ctl else contextlib.nullcontext():
             _crash("after-effect", step.element, self.owner)
             submit(
@@ -652,7 +653,7 @@ class Driver:
                     raise MomoError("controller-busy", "inspect incomplete tool effect", attempt=attempt)
                 directory.mkdir(exist_ok=True, parents=True)
                 ctl.pin_claim(attempt, self.owner, tool=True)
-                (directory / "native-effect").touch(exist_ok=False)
+                d.effect_marker = directory / "native-effect"
             if ctl and not finishing:
                 return functools.partial(self._run_tool, d, step, attempt)
             self._run_tool(d, step, attempt)
@@ -1049,7 +1050,6 @@ def accept_reply(pl: P.Planner, attempt: str | None, reply: Any, owner: str | No
         raise MomoError("unknown-attempt", f"no packet for attempt {attempt}", attempt=attempt)
     if not (adir / "ack.json").exists():
         from .observer_control import check_generation
-
         from .supervision import require_effect
 
         with _controller_lock(pl.run):
@@ -1686,7 +1686,10 @@ class Controller:
                 if state.get("desired") != "removed":
                     reservation = state.get("reservation") or {}
                     approved = reservation.get("launch_id") or state.get("launch_id")
-                    if state.get("desired") not in ("running", "suspended", "draining") or approved != self.native_id:
+                    if (
+                        state.get("desired") not in ("running", "suspended", "draining")
+                        or approved != self.native_id
+                    ):
                         raise MomoError("controller-fenced", "Native launch lacks supervision authority")
             native = cur.get("native") or {}
             if (
@@ -1943,21 +1946,31 @@ class Controller:
             directory = attempts / _require_attempt(attempt)
             if (directory / "ack.json").is_file():
                 with _exclusive_lock(directory, blocking=False), self._lease_guard():
-                    pending = rewrites.live_json(self.run.path, directory / 'pending.json')
-                    if not pending or pending.get('attempt') != attempt:
-                        raise MomoError('result-conflict', 'ack lacks matching native submission', attempt=attempt)
-                    ack = rewrites.live_json(self.run.path, directory / 'ack.json') or {}
-                    proof = ack.get('ack') or {}
-                    if (proof.get('attempt') != attempt or proof.get('result_sha256') != pending['result_sha256']
-                            or ack.get('kind') != pending['kind']):
-                        raise MomoError('result-conflict', 'native acknowledgment changed', attempt=attempt)
+                    pending = rewrites.live_json(self.run.path, directory / "pending.json")
+                    if not pending or pending.get("attempt") != attempt:
+                        raise MomoError(
+                            "result-conflict", "ack lacks matching native submission", attempt=attempt
+                        )
+                    ack = rewrites.live_json(self.run.path, directory / "ack.json") or {}
+                    proof = ack.get("ack") or {}
+                    if (
+                        proof.get("attempt") != attempt
+                        or proof.get("result_sha256") != pending["result_sha256"]
+                        or ack.get("kind") != pending["kind"]
+                    ):
+                        raise MomoError("result-conflict", "native acknowledgment changed", attempt=attempt)
                     verify_submission(self.pl, pending)
                     _check_worker_acceptance(self.pl, pending)
-                    proc = T.ProcRun(pending['pid'], pending['process_run'], pending['namespace'])
-                    row = self.pl._disp(pending['claimant']).occurrence(proc, pending['occurrence'])
-                    accepted = [item for item in row['attempts'] if item['attempt'] == attempt]
-                    if len(accepted) != 1 or _accepted_digest(self.pl, accepted[0]) != pending['result_sha256']:
-                        raise MomoError('pim-result-conflict', 'ack has no matching PIM acceptance', attempt=attempt)
+                    proc = T.ProcRun(pending["pid"], pending["process_run"], pending["namespace"])
+                    row = self.pl._disp(pending["claimant"]).occurrence(proc, pending["occurrence"])
+                    accepted = [item for item in row["attempts"] if item["attempt"] == attempt]
+                    if (
+                        len(accepted) != 1
+                        or _accepted_digest(self.pl, accepted[0]) != pending["result_sha256"]
+                    ):
+                        raise MomoError(
+                            "pim-result-conflict", "ack has no matching PIM acceptance", attempt=attempt
+                        )
                 continue
             try:
                 with _exclusive_lock(directory, blocking=False):
@@ -2033,7 +2046,7 @@ class Controller:
     def _settle_pending(self, pending: dict, ack: Path) -> dict:
         from .supervision import require_effect
 
-        require_effect(self.run, pending['attempt'])
+        require_effect(self.run, pending["attempt"])
         terminal = {"stale_attempt", "unknown_attempt", "result_conflict", "not_running"}
         verify_submission(self.pl, pending)
         rejected_payload = {"result_digest_mismatch", "output_contract_violation"}
@@ -2330,7 +2343,7 @@ class Controller:
             with self._lease_guard():
                 from .supervision import require_effect
 
-                require_effect(self.run, packet['attempt'])
+                require_effect(self.run, packet["attempt"])
                 _check_launch(self.pl, packet["attempt"], packet)
         if self.worker is None:
             raise MomoError("usage", "dispatch needs a worker")
@@ -2373,11 +2386,13 @@ class Controller:
             if inv is None or not inv["run_state"].get("success"):
                 raise MomoError("owner-not-finished", f"{alias}'s work has not succeeded")
         with self._lease_guard():
+            require_claim(self.run)
             allowed = self._gate(alias, o, {"close"}, self._active_gates())
         if not allowed:
             raise MomoError("decision-pending", self.paused[alias], owner=alias)
         self.beat("close", owner=alias)
         with self._lease_guard():
+            require_claim(self.run)
             self.pol.close(alias)
         return {"result": "ok", "owner": alias, "closed": True}
 
@@ -2614,6 +2629,9 @@ class Controller:
         self.beat("close", owner=alias)
         try:
             with self._lease_guard():
+                from .supervision import require_claim
+
+                require_claim(self.run)
                 self.pol.close(alias)
         except MomoError as e:
             if e.code != "close-guarded":
@@ -3207,9 +3225,8 @@ def _prepared_launch(pl, sessions, controller, workspace=None, require_linked_wo
         with _controller_lock(run):
             check_generation(run, generation)
             doc = _controller_doc(run)
-            from .supervision import require_claim
-
             from .service_launch import authority_locked
+            from .supervision import require_claim
 
             require_claim(run)
             authority_locked(run, None)
@@ -3270,8 +3287,16 @@ def launch_controller(
 
         if controller_timeout is not None or (wait_timeout is not None and not wait):
             raise MomoError("usage", "native accepts only a caller timeout with wait")
-        return launch(pl, sessions, workspace, timeout, wait, wait_timeout, require_linked_worktree,
-                      service_ticket=service_ticket)
+        return launch(
+            pl,
+            sessions,
+            workspace,
+            timeout,
+            wait,
+            wait_timeout,
+            require_linked_worktree,
+            service_ticket=service_ticket,
+        )
     controller_timeout = 1800 if controller_timeout is None else controller_timeout
     with _prepared_launch(pl, sessions, controller, workspace, require_linked_worktree) as records:
         if "result" in records:
