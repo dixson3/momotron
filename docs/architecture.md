@@ -9,7 +9,7 @@ Momotron runs EDN graph plans in per-run PIM stores. The [graph runtime guide](g
 
 Use the [task index](adr/README.md), [capability specifications](specs/README.md) and [requirement matrix](requirements-matrix.md) for the shipped Python CLI.
 
-The [decision log](adr/README.md) records accepted choices. [Contract checks](specs/README.md) describe the Python release. The optional [supervisor](local-supervision.md) manages native runs. Both controller modes can [bind a linked checkout](graph-runtime.md#pin-a-linked-checkout). The archived trial policy is historical.
+The optional [supervisor](local-supervision.md) manages native runs. Both controller modes can [bind a linked checkout](graph-runtime.md#pin-a-linked-checkout). The archived trial policy is historical.
 
 ## ADR-001 · Trace behavior to executable evidence
 

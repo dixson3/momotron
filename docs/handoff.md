@@ -6,7 +6,7 @@ Use `status` to inspect a graph plan, `run` to advance it and `resume` to reopen
 
 ## Release check
 
-Run `sh checks/release.sh "$BASE"` against the actual integration base before merge or release. It calls `uv run --frozen python checks/contracts.py --base "$BASE"` with the enabled repository policy, then Ruff and the diff check. A missing activation or stale impact record blocks the release. See [the intake and independent checks](../CONTRIBUTING.md) and [pre-activation evidence](validation/repository-check.md). Retain the reviewed SHA, environment, observed interfaces, exact check results, exceptions and owners with the release. Repeat after integration if the tree or base changes.
+Run `sh checks/release.sh "$BASE"` against the actual integration base before merge or release. It calls `uv run --frozen python checks/contracts.py --base "$BASE"` with the enabled repository policy, then Ruff and the diff check. A missing activation or stale impact record blocks the release. See [the intake and independent checks](../CONTRIBUTING.md) and [repository verification](validation/repository-check.md). Retain the reviewed SHA, environment, observed interfaces, exact check results, exceptions and owners with the release. Repeat after integration if the tree or base changes.
 
 Run `momotron graph binding`. Even with `result: ok`, require `supported: true` and `stores.<chosen backend>: true`. Check `problems` for compatibility failures and `store_problems` for backend failures. Identify the loaded module by `file` and `source_revision`. The reported `site` can point to a fallback checkout. Treat `b1ad0f6` as the baseline and check advertised `pim-plan-contract` v3 compatibility, capability versions and features.
 

@@ -3,9 +3,8 @@ import os
 import subprocess
 from pathlib import Path
 
-from test_worktree_identity import git, linked  # noqa: F401
-
 import pytest
+from test_worktree_identity import git, linked  # noqa: F401
 
 pytestmark = pytest.mark.req("REQ-MOMO-025")
 

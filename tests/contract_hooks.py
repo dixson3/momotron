@@ -1,4 +1,4 @@
-"""Explicit, offline PIM proof for the proposed repository policy."""
+"""Explicit, offline PIM proof for the active repository policy."""
 
 import hashlib
 import json
@@ -37,7 +37,8 @@ def test_contract_hooks(setup, tmp_path, monkeypatch):  # noqa: F811
     assert skill_root().resolve() == SKILL
     assert X.__file__ and Path(X.__file__).resolve().is_relative_to(SKILL)
     print("source", SKILL, "tool registry", digest(SKILL / "tools/registry.json"))
-    candidate = ROOT / "checks/policy.candidate.json"
+    candidate = ROOT / ".momotron/policy.json"
+    assert candidate.read_bytes() == (ROOT / "checks/policy.candidate.json").read_bytes()
     pl, policy = setup(plan_text(), json.loads(candidate.read_bytes()))
     workspace = tmp_path / "hook checkout"
     shutil.copytree(ROOT / "docs", workspace / "docs")
@@ -122,6 +123,12 @@ def test_contract_hooks(setup, tmp_path, monkeypatch):  # noqa: F811
         assert result["evidence"]["tools"]["verify" if current == "adr-sync" else "check"]["outputs"]["ok"]
         assert digest(index) == before
         print(SKILL, current, result["definition_sha256"], hashlib.sha256(author).hexdigest(), before)
+    # Additional audit links must remain compatible with the release gate.
+    import test_coverage
+
+    with monkeypatch.context() as coverage:
+        coverage.setattr(test_coverage, "DOCS", workspace / "docs")
+        test_coverage.test_adr_requirements_match_test_coverage_and_matrix()
     assert sorted(replayed) == sorted(hooks)
     for epic in ("e1", "e2"):
         assert policy.close(epic)["closed"]

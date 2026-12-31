@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "checks"))
-import contracts as gate  # noqa: E402
+sys.path.insert(0, str(ROOT))
+from checks import contracts as gate  # noqa: E402
 
 pytestmark = pytest.mark.req("REQ-MOMO-001")
 
@@ -51,6 +51,8 @@ def test_sparse_and_missing_inventory(copy):
         ("number", "duplicate ADR"),
         ("status", "invalid status"),
         ("replacement", "missing reciprocal"),
+        ("contradiction", "status conflicts"),
+        ("amendment", "missing Amended by"),
         ("title", "mismatched title"),
     ],
 )
@@ -67,6 +69,11 @@ def test_bad_record(copy, kind, message):
         one.write_text(one.read_text().replace("Accepted and implemented", "Typo"))
     if kind == "title":
         one.write_text(one.read_text().replace("# 0001", "# 0003"))
+    if kind == "amendment":
+        one.write_text(one.read_text().replace("Accepted and implemented", "Amended"))
+    if kind == "contradiction":
+        one.write_text(one.read_text() + f"\nSupersedes: [ADR-002]({two.name})\n")
+        two.write_text(two.read_text() + f"\nSuperseded by: [ADR-001]({one.name})\n")
     if kind == "replacement":
         one.write_text(one.read_text() + f"\nSupersedes: [ADR-002]({two.name})\n")
     with pytest.raises(ValueError, match=message):
@@ -81,6 +88,24 @@ def test_stale_examples_and_fragments(copy):
     page.write_text("`momotron graph inspect-outdated --wrong`\n")
     with pytest.raises(ValueError, match="stale example"):
         gate.examples(copy)
+
+
+@pytest.mark.parametrize("name", ["README.md", "CONTRIBUTING.md"])
+def test_ordinary_guide_links(copy, name):
+    (copy / "README.md").write_text("# Home\n")
+    (copy / name).write_text("[guide](docs/missing.md)\n")
+    with pytest.raises(ValueError, match="broken link"):
+        gate.fragments(copy)
+
+
+def test_flags_after_values(copy):
+    page = copy / "README.md"
+    for command in ("service inspect id", 'service register PLAN --workspace "path with spaces"'):
+        page.write_text(f"momotron {command} --missing-option-104\n")
+        with pytest.raises(ValueError, match="stale example .*--missing-option-104"):
+            gate.examples(copy)
+    page.write_text("momotron service inspect -- --literal-id\n")
+    gate.examples(copy)
 
 
 def test_reader_and_diagram(copy):
@@ -178,6 +203,17 @@ def test_modified_candidate_invalidates_review(copy, monkeypatch):
     note.write_text("# Changed instructions\n")
     with pytest.raises(ValueError, match="stale review"):
         gate.review_impact(copy, claim, {}, gate.candidate_digest(copy, "reviewed-base", "approved-policy"))
+
+
+def test_project_settings_invalidate_review(copy, monkeypatch):
+    settings = copy / ".momotron/config.json"
+    settings.parent.mkdir()
+    settings.write_text("{}")
+    monkeypatch.setattr(gate, "git", lambda *args: b".momotron/config.json\0")
+    original = gate.candidate_digest(copy, "base", "policy")
+    settings.write_text('{"plans_root": "docs/plans"}')
+    assert gate.candidate_digest(copy, "base", "policy") != original
+    assert gate.checked_paths(copy, "base") == {".momotron/config.json"}
 
 
 def test_overview_keeps_legacy_heading(copy, monkeypatch):

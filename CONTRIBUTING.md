@@ -7,7 +7,7 @@ At intake ask **Which observed behavior or design choice changes, and where can 
 From the repository root with the frozen development environment, choose the actual integration base. This example checks out no files in the delivery repository. It runs the checkout parser and test infrastructure, so use reviewed sources. The command needs Git, Python and cached uv dependencies. The parser inspection uses a temporary source copy and loads no PIM binding. Use a disk-backed private `TMPDIR` for temporary projects.
 
 ```sh
-BASE=99b23b1
+BASE=$(git merge-base HEAD origin/main)  # on a delivery branch before integration
 uv run --frozen python checks/contracts.py --base "$BASE"
 ```
 

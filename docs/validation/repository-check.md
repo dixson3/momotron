@@ -1,6 +1,6 @@
 # Repository check for #104
 
-The pre-activation check targets the [candidate](../../checks/policy.candidate.json). The active policy and the current resolution stay pinned. [Review](../../CONTRIBUTING.md) controls activation. See the [contract migration](doc-contracts.md) for the two-store Python behavior and narrative inputs reused here.
+The [active repository policy](../../.momotron/policy.json) matches the [reviewed candidate](../../checks/policy.candidate.json). See [the contributor procedure](../../CONTRIBUTING.md) and [contract migration](doc-contracts.md) for verification scope.
 
 ## Scope
 
@@ -10,11 +10,13 @@ The public inventory builds the Python argument parser at the actual base and in
 
 ## Evidence ownership
 
-The [impact declaration](../../checks/impact.json) covers the checkout before activation. A separate reviewer must evaluate the original criteria, exclusions and observed diff before accepting it. Use a fresh base and digest after integration. The prerequisite owner has the README development paragraph in [the proposed insertion](../../checks/readme-development.patch). That file and the import order of `tests/test_momorun_worktree.py` need owner reconciliation. `tests/test_graph_policy.py` assigns its module markers twice, overwriting the runtime requirement marker. The current equality test sees the first call in the AST. Combine both markers in one list and check the collected marks when refreshing the prerequisite. The operator owns activation and the post-integration rerun.
+The [impact declaration](../../checks/impact.json) covers the direct continuation of `doc-contracts/20261231-01` against `99b23b1`. The first task closed. Two attempts at the second reported defects in protected inputs. The operator authorized direct completion and the overseer stopped the exhausted run. Preserve its one-of-two result. See [#105](https://github.com/dixson3/momotron/issues/105) for the ownership problem.
 
-## Frozen local evidence
+The continuation incorporated the README insertion, corrected import ordering and combined the two pytest marks on the policy suite. Coverage now rejects a second module assignment that would overwrite the first. Check the active policy on a fresh project and refresh the candidate digest when reviewed content changes. The original execution does not certify these changes.
 
-Run at base `99b23b1` with the existing uncommitted prerequisite files. The planning commits above the base contain only excluded run metadata. Linux x86_64, Python 3.13.15 and uv 0.14.0 used the checkout environment. The PIM binding supported version 3. The installed skill reports 0.1.0. Its copied installation has no revision metadata, so the following hashes identify the exact process definitions and registry. Each run pinned two required hooks for each of three epics. The two copies produced these values.
+## Pre-activation evidence
+
+The pre-activation proof used base `99b23b1` and the uncommitted predecessor files. Linux x86_64, Python 3.13.15 and uv 0.14.0 used the checkout environment. The PIM binding supported version 3. The installed skill reported 0.1.0. Each run pinned two required hooks for each of three epics. These hashes identify the exact process definitions and registry.
 
 ```text
 installed registry 1b4c47d227d76bcc50d35b1b7c80211fa182ba34a3f1d7daa83f72ec42bc96dd
@@ -36,7 +38,7 @@ checkout docs-sync definition b04938311adbeb6aed1e93e4067abd5ec74ed6a452f97c27b1
 Each first epic added a linked entry to each authored index. The worker retried the acknowledged step through the dispatcher. The tool reported `already-applied`, PIM replayed the acknowledgement and both bytes and modification time stayed identical. The second epic cited the current guide hash and kept the resulting bytes. The third epic introduced a missing link in each guide. Both tool routes exhausted and refused closure until correction and fresh evidence. The ADR and SPEC guides remained distinct. Direct policy and replay checks passed 8 selected cases with 30 deselected and zero skips. The ordinary offline gate checks the 22 numbered records and invokes the original matrix test. The installed exercise and the checkout exercise each passed one case with zero skips.
 
 ```sh
-export TMPDIR="$PWD/.venv/hooks104"
+export TMPDIR=$(mktemp -d "$HOME/.cache/momotron-hooks.XXXXXXXX")
 mkdir -p "$TMPDIR"
 export GIT_CEILING_DIRECTORIES="$TMPDIR" MOMOTRON_PIM_REQUIRE=1 PYTHONDONTWRITEBYTECODE=1
 uv run --frozen pytest -q -rs tests/test_graph_policy.py tests/test_graph_tools.py -k 'hook or policy or lost_acknowledgement or never_submitted'
@@ -51,9 +53,17 @@ git diff --check
 
 The disposable parser test adds `momotron --contract-proof`. The old equality check still passes. The separate inventory requires the exact new path, its contract, requirement and public assertion. Reverting the unreviewed option restores equality. The no-impact test accepts an evidenced spelling change and rejects the earlier review after a digest change. Sparse IDs 0001 and 0022 work together with the intervening files absent. Negative tests require specific diagnostics for an empty inventory, orphan, duplicate, invalid status, mismatched heading, asymmetric replacement, invalid fragment, missing requirement, stale example, stale reader, changed figure and disabled policy. The operator still needs a rendering environment for visual sign-off when sources change.
 
+## Verification of the direct continuation
+
+The release check now compares the activated configuration with the reviewed bytes. The isolated checkout and installed hook exercises both passed on Linux with the real PIM binding. Each exercise checks the updated indexes against the coverage test before restoring the fixture. All six policy tests collected both the PIM marker and REQ-MOMO-029.
+
+Independent review found four gaps. The gate now allows audit links alongside unique canonical entries, checks options after positional arguments and flag values, verifies plain links in the two root guides, and rejects contradictory ADR status and relationship claims. The mutation suite also verifies that changes to project settings invalidate the assessment. The 20 mutation cases, coverage test and checkout hook test passed together. The installed hook test passed separately.
+
+The retained graph execution ended after its first accepted task. These results belong to the direct continuation. No successful graph publication is claimed.
+
 ## Operator procedure
 
-After the prerequisite owner repairs the preserved inputs and an independent reviewer verifies the revised diff, refresh the impact digest. The activation command is for the authorized maintainer in a fresh checkout. First confirm the policy digest matches this review. Hold the active configuration of ongoing work fixed. Once the candidate is installed, use a fresh resolution against the integrated revision. Verify the actual policy with the ordinary command and a frozen hook run before releasing.
+For a policy revision, compare the proposed policy digest with the reviewed bytes, keep existing runs pinned and activate the change in a fresh checkout. Exercise the effective rules with the hook test and run the ordinary release check against the integration base.
 
 ```sh
 sha256sum checks/policy.candidate.json
@@ -66,9 +76,9 @@ Reviewed candidate SHA-256 `f1106057adfb12f86692cf6af81762ee4388a03610479db32694
 
 ## Verification boundaries
 
-The routine run used base `99b23b1` including the prerequisite working tree. All 14 isolated controls passed with zero skips, the existing coverage test passed, and both bundled checkers accepted the working corpus. The public `--help` output of the modified scratch CLI contained the new option. Inventory on the real candidate showed zero parser changes. The ordinary command rejected the current disabled policy as required. The explicit candidate path passed. The normal gate will keep requiring activation plus refreshed proof on any subsequent change.
+Before activation, all 14 isolated controls passed with zero skips. The public `--help` output of the modified scratch CLI contained the new option. Inventory on the real candidate showed zero parser changes. The ordinary command rejected the disabled policy and the explicit candidate path passed.
 
-`uv run --frozen ruff format --check .` reported 235 formatted files. `git diff --check` passed. `uv run --frozen ruff check .` reported one existing I001 on the predecessor’s import block. The new files pass the scoped Ruff check. No tracked CI definition was present. The executable release script runs the same command as the handoff. A renderer and external installation qualification remain separate release checks. The candidate has no live-policy effect until the operator acts.
+The predecessor had one Ruff I001 finding. The direct continuation corrected it. No tracked CI definition was present. The executable release script runs the same command as the handoff. Rendering and external installation qualification remain separate release checks.
 
 The installed and checkout probes used the following bundled script SHA-256 values.
 
@@ -80,4 +90,4 @@ The installed and checkout probes used the following bundled script SHA-256 valu
 
 The second proof also checked the exact SPEC page chosen by the reviewed row. Adding the option to the index alone failed, and placing it with its requirement on the linked capability page passed. An unchanged candidate accepted a one-line explanation for `README.md`. The same claim failed when the diff also contained another page or program code. An edited candidate digest invalidated the earlier receipt. These checks establish structural coverage. A reviewer still verifies whether a linked assertion actually exercises the capability.
 
-The accepted README still lacks the intake paragraph. `git apply --check checks/readme-development.patch` passed. The acceptance owner can incorporate the text during prerequisite correction. Run `uv run --frozen ruff check checks tests/contract_hooks.py tests/contract_mutations.py` to distinguish the adoption files from the existing I001 finding. Keep the release blocked until the owner reruns the full lint and the actual review inputs are refreshed.
+For the active policy, run both hook exercises above and the release script. Use the installed skill only for the second source of hook definitions. The isolated project receives the active policy from the checkout.

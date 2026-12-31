@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import re
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -88,7 +89,8 @@ def decisions(root):
     numbered = {}
     for path in files:
         match = re.fullmatch(r"(\d{4})-[a-z0-9-]+\.md", path.name)
-        require(match, f"invalid ADR filename {path}")
+        if not match:
+            raise ValueError(f"invalid ADR filename {path}")
         number = match[1]
         require(number not in numbered, f"duplicate ADR {number}")
         numbered[number] = path
@@ -111,8 +113,13 @@ def decisions(root):
             },
             f"invalid status or ID {path}",
         )
-        if status[2].strip() == "Superseded":
-            require("Superseded by: " in body, f"missing successor {path}")
+        for state, marker in [("Superseded", "Superseded by"), ("Amended", "Amended by")]:
+            linked = re.search(rf"^{marker}: ", body, re.M) is not None
+            if status and status[2].strip() == state:
+                require(linked, f"missing {marker} link in {path}")
+            if linked:
+                allowed = {state, "Superseded"} if state == "Amended" else {state}
+                require(status and status[2].strip() in allowed, f"status conflicts with {marker} in {path}")
         for relation, other in [
             ("Supersedes", "Superseded by"),
             ("Amends", "Amended by"),
@@ -121,10 +128,8 @@ def decisions(root):
         ]:
             for ref in re.findall(rf"^{relation}: (.*)$", body, re.M):
                 link = re.fullmatch(r"\[ADR-(\d+)\]\((\d{4}-[\w-]+\.md)\)", ref)
-                require(
-                    link and int(link[1]) == int(link[2][:4]) and link[2] != path.name,
-                    f"invalid {relation} in {path}",
-                )
+                if not link or int(link[1]) != int(link[2][:4]) or link[2] == path.name:
+                    raise ValueError(f"invalid {relation} in {path}")
                 target = directory / link[2]
                 require(
                     target.is_file()
@@ -151,8 +156,13 @@ def fragments(root):
     for page in pages:
         if page.relative_to(root).parts[:2] == ("docs", "plans"):
             continue
-        for url in re.findall(r"\]\(([^)\s]*#[^)\s]+)\)", page.read_text()):
-            name, fragment = unquote(url).split("#", 1)
+        prose = re.sub(r"`[^`\n]*`", "", page.read_text())
+        for url in re.findall(r"\]\(([^)\s]+)\)", prose):
+            name, _, fragment = unquote(url).partition("#")
+            if page.parent == root and ":" not in name and name:
+                require((root / name).exists(), f"{page}: broken link {url}")
+            if not fragment:
+                continue
             if ":" in name or name.startswith("../.momotron/") or (name and not name.endswith(".md")):
                 continue
             target = page.parent / name if name else page
@@ -204,6 +214,7 @@ def parser_inventory(scripts):
                     action.required,
                     action.nargs,
                     action.help,
+                    list(action.choices) if action.choices is not None else None,
                 ]
             if not action.option_strings and isinstance(action.choices, (tuple, list)):
                 for value in action.choices:
@@ -242,33 +253,44 @@ def examples(root):
     ]:
         for line in path.read_text().replace("\\\n", " ").splitlines():
             for example in re.findall(r"(?:^|`)momotron ([a-z][a-z-]*(?: [^`|;]*)?)(?:`|$)", line):
-                words = example.split()
+                words = shlex.split(example, comments=True)
                 command = "momotron " + words[0]
                 require(command in names, f"{path}: stale example {command}")
+                positional = False
+                values = 0
                 for word in words[1:]:
-                    if command + " " + word in names and not word.startswith("-"):
+                    if word in {"--", ">", ">>", "&&"}:
+                        break
+                    if values and not word.startswith("--"):
+                        values -= 1
+                        continue
+                    if not positional and command + " " + word in names and not word.startswith("-"):
                         command += " " + word
                     elif word.startswith("--"):
                         option = word.split("=")[0].rstrip(".,")
-                        require(
-                            command + " " + option in names
-                            or command.rpartition(" ")[0] + " " + option in names
-                            or "momotron " + option in names,
-                            f"{path}: stale example {command} {option}",
+                        scopes = (command, command.rpartition(" ")[0], "momotron")
+                        flag = next(
+                            (f"{scope} {option}" for scope in scopes if f"{scope} {option}" in names), None
                         )
-                    elif re.fullmatch("[a-z][a-z-]+", word) and any(
-                        k.startswith(command + " ") and k.split()[-1][0] != "-" for k in names
+                        if flag is None:
+                            raise ValueError(f"{path}: stale example {command} {option}")
+                        arity = names[flag][2]
+                        values = 0 if "=" in word else (arity if isinstance(arity, int) else 1)
+                    elif (
+                        not positional
+                        and re.fullmatch("[a-z][a-z-]+", word)
+                        and any(k.startswith(command + " ") and k.split()[-1][0] != "-" for k in names)
                     ):
                         raise ValueError(f"{path}: stale example {command} {word}")
                     else:
-                        break
+                        positional = True
 
 
 def candidate_digest(root, base, policy_sha):
     files = git(root, "ls-files", "-co", "--exclude-standard", "-z").decode().strip("\0").split("\0")
     evidence = {"base": base, "policy": policy_sha}
     for path in sorted(files):
-        if path in (str(REVIEW), str(POLICY), str(FIXTURE)) or path.startswith(".momotron/"):
+        if path in (str(REVIEW), str(POLICY), str(FIXTURE)):
             continue
         item = root / path
         if item.is_file():
@@ -280,7 +302,7 @@ def checked_paths(root, base):
     paths = set()
     for args in [("diff", "--name-only", "-z", base, "--"), ("ls-files", "-o", "--exclude-standard", "-z")]:
         paths.update(git(root, *args).decode().split("\0"))
-    return {name for name in paths if name and name != str(REVIEW) and not name.startswith(".momotron/")}
+    return {name for name in paths if name and name != str(REVIEW)}
 
 
 def review_impact(root, review, changes, digest, paths=None):
@@ -297,7 +319,8 @@ def review_impact(root, review, changes, digest, paths=None):
             "",
         )
         target = re.search(rf"\[{re.escape(spec)}\]\((specs/[\w-]+\.md)\)", row)
-        require(target and f"`{test}`" in row, f"{key}: unresolved mapping {mapping}")
+        if not target or f"`{test}`" not in row:
+            raise ValueError(f"{key}: unresolved mapping {mapping}")
         contract = root / "docs" / target[1]
         require(contract.is_file(), f"{key}: missing specification {contract}")
         body = contract.read_text()
