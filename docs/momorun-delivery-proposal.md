@@ -1,6 +1,6 @@
 # RFC · Make Momorun delivery resumable across sessions
 
-**Proposed design, 31 December 2026** · [Momotron baseline](https://github.com/dixson3/momotron/tree/0e0c2e1a4396c412e29375fcfcd305c9d3f374f1) · [Casefile RFC](https://github.com/dixson3/pim/issues/125)
+**Proposed design, 31 December 2026** · [Implementation #102](https://github.com/dixson3/momotron/issues/102) · [Momotron baseline](https://github.com/dixson3/momotron/tree/0e0c2e1a4396c412e29375fcfcd305c9d3f374f1) · [Casefile RFC](https://github.com/dixson3/pim/issues/125)
 
 Give each delivery a stable Casefile ID and run a versioned `deliver-issue` EDN process against it. Start the process before creating a worktree. Keep it open through integration, retention, cleanup and handoff. A Momotron plan run is one child of that process. A fresh session should be able to answer **what has been delivered, what remains, and who may act next** using the case ID alone.
 
