@@ -602,7 +602,7 @@ disposable storage. The watcher records decisions and handoffs. Only the control
 dispatch and accept work. If the timer dies, restart the same watch command after lease
 expiry. A new observer epoch fences the predecessor and preserves the execution generation
 and cursor. A missed heartbeat records a gap. Fresh reconciliation precedes another wake.
-The per-run timer does not install a background service.
+The per-run timer does not install a background service. For recovery across projects, see [Supervise local Momotron runs](local-supervision.md).
 
 `momotron status` lists plans and runs. `momotron status PLAN` reads the latest store for a planner view and validation digest, even when a watcher exists. Use `graph observe` for bounded execution evidence. `--snapshot` never opens PIM. Watched full and compact reads use the saved sample. Only a matching, current sample inside its freshness budget can guide action. Unknown controller identity requires inspection. Treat `superseded`, `stopped` and `unknown` as reasons to inspect the selected run before acting. A `surviving-dispatch` requires waiting even after lease expiry.
 For an unwatched run the CLI gives a live reader 760 ms plus bounded cleanup. Missing or

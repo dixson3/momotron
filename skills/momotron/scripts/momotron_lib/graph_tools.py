@@ -289,6 +289,8 @@ class Dispatcher:
     sync_owner: str | None
     observer_deadline: float | None = None
     observer_control: dict | None = None
+    effect_attempt: str | None = None
+    effect_marker: Path | None = None
 
     def __init__(
         self,
@@ -636,6 +638,15 @@ class Dispatcher:
             out.append(a)
         return out
 
+    def _authorize_tool(self):
+        """Under controller exclusion, pin the first effect and fence every subsequent launch."""
+        from .supervision import require_effect
+
+        require_effect(self.run, self.effect_attempt)
+        if self.effect_marker is not None:
+            self.effect_marker.touch(exist_ok=False)
+            self.effect_marker = None
+
     def _invoke(self, call: ToolCall, argv: list[str]) -> dict:
         """Run the pinned script with structured argv and no shell, enforcing its limits."""
         if self.observer_deadline is not None:
@@ -666,6 +677,8 @@ class Dispatcher:
                         raise MomoError("watch-inactive", "observer lease no longer current")
                     if time.monotonic() >= self.observer_deadline:
                         raise TimeoutError("observer deadline expired before launch")
+                else:
+                    self._authorize_tool()
                 from .observer_shutdown import launch
 
                 proc = launch(
@@ -731,6 +744,12 @@ class Dispatcher:
     def _run_tool(self, step: Step, call: ToolCall) -> tuple[dict | None, str | None, dict]:
         """Execute one tool call; returns (outputs, failure reason, evidence)."""
         ev: dict[str, Any] = {"tool": call.tool, "mode": call.spec["mode"], "limits": call.limits}
+        if call.tool.startswith("okf-sync-") or call.tool in okf_dispatch.TOOLS:
+            # Bundled calls run in process and never pass through _invoke.
+            from . import graph_execute as X
+
+            with self.effect_guard(), X._controller_lock(self.run):
+                self._authorize_tool()
         if call.tool.startswith("okf-sync-"):
             from . import okf_review
 

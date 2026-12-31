@@ -115,10 +115,21 @@ def test_context(foreground, tmp_path):
                 dict(reply, outputs=dict(good, route="update", proposed_changes=[dict(change, **patch)])),
             )
     before = {f.relative_to(ws): f.read_bytes() for f in ws.rglob("*") if f.is_file()}
+    from momotron_lib.service_policy import accepted_event
+
+    wait = dict(kind="foreground", attempt=attempt)
     proposal = tmp_path / "proposal.json"
     proposal.write_text(json.dumps(reply))
+    assert accepted_event(pl, wait) is None
     args = SimpleNamespace(action="worker-reply", result=str(proposal), attempt=attempt)
+    proposal.write_text("{")
+    with pytest.raises(MomoError):
+        verbs._execution(args, pl.run.plan, pl.run, pl)
+    assert accepted_event(pl, wait) is None
+    proposal.write_text(json.dumps(reply))
     assert verbs._execution(args, pl.run.plan, pl.run, pl)["result"] == "ok"
+    event = accepted_event(pl, wait)
+    assert event and accepted_event(pl, wait) == event
     with pytest.raises(MomoError):
         X.Q.context(pl, attempt, ws)
     assert before == {f.relative_to(ws): f.read_bytes() for f in ws.rglob("*") if f.is_file()}

@@ -2,6 +2,7 @@
 
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import time
@@ -25,20 +26,36 @@ def record(run, doc, receipt):
     X.T._write_json(run.path / "controller" / receipt["launch_id"] / "receipt.json", receipt)
 
 
-def launch(pl, sessions, workspace, timeout, wait, wait_timeout, require_linked_worktree=False) -> dict:
+def launch(
+    pl,
+    sessions,
+    workspace,
+    timeout,
+    wait,
+    wait_timeout,
+    require_linked_worktree=False,
+    *,
+    service_ticket=None,
+) -> dict:
     from .observer_control import capture_generation, check_generation
 
     run = pl.run
     generation = getattr(pl, "control_generation", None)
     if generation is None:
         generation = capture_generation(run)
-    launch_id = "native-" + uuid.uuid4().hex
+    launch_id = service_ticket["launch_id"] if service_ticket else "native-" + uuid.uuid4().hex
     directory = run.path / "controller" / launch_id
     path = directory / "receipt.json"
     PB.discard_read_view()
     with X.launch_guard(run), X._controller_lock(run):
         check_generation(run, generation)
         doc = X._controller_doc(run)
+        from .supervision import require_claim
+
+        require_claim(run)
+        from .service_launch import authority_locked, environment
+
+        approved = authority_locked(run, service_ticket)
         X.select_controller(run, doc, "native")
         X.reject_native(doc)
         lease = doc.get("lease") or {}
@@ -74,14 +91,16 @@ def launch(pl, sessions, workspace, timeout, wait, wait_timeout, require_linked_
             worker_timeout=timeout or (doc.get("native") or {}).get("worker_timeout") or 1800,
             wait_timeout=wait_timeout,
             host=platform.node(),
-            owner="controller-" + uuid.uuid4().hex,
+            owner=service_ticket["owner"] if service_ticket else "controller-" + uuid.uuid4().hex,
             phase="starting",
             ready=False,
             deadline=time.time() + START_TIMEOUT,
             agent=sessions.agent,
             model=sessions.model,
-            exe=sessions.exe,
+            exe=shutil.which(sessions.exe) or sessions.exe,
         )
+        if service_ticket:
+            receipt["service_ticket"] = service_ticket
         if evidence:
             doc["worktree"]["launches"] = sorted([*doc["worktree"]["launches"], launch_id])
         record(run, doc, receipt)
@@ -106,6 +125,8 @@ def launch(pl, sessions, workspace, timeout, wait, wait_timeout, require_linked_
                             receipt["run_dir"],
                             receipt["project_given"],
                         ),
+                        env=environment(run, approved) if approved else None,
+                        cwd=workspace if approved else None,
                         stdin=subprocess.DEVNULL,
                         stdout=subprocess.DEVNULL,
                         stderr=log,
@@ -165,6 +186,30 @@ def launch(pl, sessions, workspace, timeout, wait, wait_timeout, require_linked_
 
 def drive(ctl, sessions, receipt):
     while True:
+        try:
+            return _drive_until_parked(ctl, sessions, receipt)
+        except MomoError as exc:
+            if exc.code != "service-parked":
+                raise
+
+
+def _drive_until_parked(ctl, sessions, receipt):
+    from .supervision import park, state_for
+
+    while True:
+        park(ctl)
+        with X._controller_lock(ctl.run):
+            state = state_for(ctl.run)
+        if state and state["desired"] == "draining":
+            # A completed worker may have left its reply before acceptance was fenced.
+            # Re-enter only the pinned dispatch, bypassing automatic plan progression.
+            PB.discard_read_view()
+            ctl.worker = X.AcpxWorker(sessions, receipt["worker_timeout"])
+            try:
+                ctl.dispatch(state["drain_attempt"], receipt["launch_id"])
+            finally:
+                ctl.worker = None
+            continue
         out = ctl.controller_step()
         if out["result"] == "blocked-human" and out.get("interventions"):
             out.setdefault("reason", out["interventions"][0].get("reason") or out["interventions"][0]["hook"])
@@ -201,7 +246,8 @@ def child(plan, run_id, launch_id, site, project=None, given_path=None, run_dir=
     ctl = None
     outcome = {"result": "failed", "reason": "startup failed"}
     try:
-        with X._controller_lock(run):
+        sys.path.insert(0, site)
+        with X.launch_guard(run, wait_seconds=START_TIMEOUT), X._controller_lock(run):
             receipt = X._controller_doc(run)["native"]
             from .observer_control import check_generation
 
@@ -212,7 +258,10 @@ def child(plan, run_id, launch_id, site, project=None, given_path=None, run_dir=
                 or receipt["phase"] != "starting"
             ):
                 return
-        sys.path.insert(0, site)
+            if receipt.get("service_ticket"):
+                from .service_launch import authority_locked
+
+                authority_locked(run, receipt["service_ticket"], receipt=receipt)
         pim = G.binding({})
         G.resume(run.plan, pim, run_id)
         if G.binding_drift(pim, run.path):
@@ -235,15 +284,23 @@ def child(plan, run_id, launch_id, site, project=None, given_path=None, run_dir=
             ctl = X.Controller(pl, workspace, None, owner=receipt["owner"], ttl=receipt["ttl"])
             ctl.native_id = launch_id
             PB.discard_read_view()
-            ctl.acquire()
-            with X._controller_lock(run):
+            with X.launch_guard(run), X._controller_lock(run):
+                from .service_launch import authority_locked
+
+                authority_locked(run, receipt.get("service_ticket"), receipt=receipt)
+                ctl.acquire()
                 doc = X._controller_doc(run)
                 ctl._require_lease(doc, time.time())
                 if doc["native"] != receipt or time.time() >= receipt["deadline"]:
                     raise MomoError("controller-fenced", "startup reservation expired")
-                receipt.update(ready=True, token=ctl.token, phase="running")
+                receipt.update(ready=True, token=ctl.token, phase="running", supervision_capable=True)
                 doc["phase"] = "running"
                 record(run, doc, receipt)
+                if ticket := receipt.get("service_ticket"):
+                    from .service_policy import reconcile
+
+                    if not reconcile(run, ticket["scope"][0]):
+                        raise MomoError("service-fenced", "lost startup reservation")
             with ctl._keepalive():
                 ctl.recover_native(sessions)
                 outcome = drive(ctl, sessions, receipt)
@@ -280,6 +337,9 @@ def finish(run, launch_id, ctl, outcome):
             and current.get("pid") == os.getpid()
             and current["phase"] in ("starting", "running")
         ):
+            if current.get("service_ticket") and (not ctl or ctl.token is None):
+                # An unclaimed process has no authority to publish a terminal outcome.
+                return
             if ctl and ctl.token is not None:
                 try:
                     ctl._require_lease(doc, time.time())

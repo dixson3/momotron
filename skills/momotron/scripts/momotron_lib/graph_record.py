@@ -76,6 +76,8 @@ EXCLUDE_TOP = {
     "graph.partial.edn",
     X.CONTROLLER_FILE,
     "control.json",
+    "supervision.json",
+    "service-home",
     "snapshot.json",
     "handoffs.json",
     "owned",
@@ -388,6 +390,7 @@ class Recorder:
                 )
                 if doc.get("mode") == "native" and doc.get("protocol") == 1:
                     paths.add_base(stage.bases, "python", doc.get("python"))
+                    paths.add_base(stage.bases, "acpx", doc.get("exe"))
                 verbs = doc.get("verbs")
                 for argv in verbs.values() if isinstance(verbs, dict) else ():
                     if isinstance(argv, list) and argv and isinstance(argv[0], str):
@@ -521,12 +524,16 @@ class Recorder:
         pinned = pinned_inputs(run)
         named = pinned | {e["copied"] for e in snapshot if e.get("copied")}
         paths_kept, excluded = [], []
-        for f in sorted(run.rglob("*")):
+        # Skip private trees before traversal. Adapter queues change independently
+        # of publication and may contain sockets, credentials and transient locks.
+        files = (p for p in run.iterdir() if p.name not in EXCLUDE_TOP)
+        for f in sorted(
+            item for p in files for item in (p.rglob("*") if p.is_dir() and not p.is_symlink() else (p,))
+        ):
             rel = f.relative_to(run)
             key = rel.as_posix()
             if (
-                rel.parts[0] in EXCLUDE_TOP
-                or (len(rel.parts) == 3 and rel.match("attempts/*/verification.json"))
+                (len(rel.parts) == 3 and rel.match("attempts/*/verification.json"))
                 or key == INDEX_REL
                 or not f.is_file()
             ):
