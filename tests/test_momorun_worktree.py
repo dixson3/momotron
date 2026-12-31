@@ -5,6 +5,10 @@ from pathlib import Path
 
 from test_worktree_identity import git, linked  # noqa: F401
 
+import pytest
+
+pytestmark = pytest.mark.req("REQ-MOMO-025")
+
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "momorun" / "scripts"
 
 

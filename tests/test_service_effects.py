@@ -15,6 +15,8 @@ from momotron_lib import graph_tools as T
 from momotron_lib import worker_deadline as W
 from momotron_lib.errors import MomoError
 
+pytestmark = pytest.mark.req("REQ-MOMO-028")
+
 ATTEMPT = "work#1"
 LAUNCH = "native-current"
 

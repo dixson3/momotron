@@ -4,6 +4,8 @@ import pytest
 from momotron_lib import plan_names
 from momotron_lib.errors import MomoError
 
+pytestmark = pytest.mark.req("REQ-MOMO-030")
+
 
 @pytest.mark.parametrize(
     ("template", "width", "expected"),

@@ -47,3 +47,11 @@ Default polling is 30 seconds. File changes can prompt an earlier check. Observa
 For a `restart-limit` escalation, review the failures and wait for budget to become available in the rolling window. Pass the last ID in `escalation.evidence` to `momotron service resume "$id" --reviewed-restart ID`. This records the review and retains previous charges. A stale ID, exhausted window or unresolved launch prevents rearming. For `startup-unconfirmed` preserve the original controller directory and reconcile the missing child evidence before any further launch.
 
 To restart the service, interrupt `serve` and read its final `joined`, `detached` and `unknown` process inventory. Detached controllers can continue independently. Resolve any unknown identities before cleanup. Start `serve` again with the same root. To retire supervision, drain each registration, settle or stop its work, verify quiescence, unregister and then stop the service. Publish and verify the completed run using the [usual procedure](../README.md#review-and-publish).
+
+## Evidence after publication
+
+Use the [supervision contract](specs/supervision.md) to distinguish observations from launch authority. Keep the registry, private home and supervision file local. Verify the portable directory with `momotron graph verify "$RUN_DIR"` after copying it away from the service. A verified archive provides historical evidence. Recovery requires the live project and run.
+
+## Check an existing controller
+
+Register the latest run only. For a running native controller, compare its protocol 1 receipt with the executable, run, store, adapter, model, timeout and workspace selected at registration. Older launches without supervision capability require inspection. Adoption of a matching live controller leaves the replacement budget intact. Inspect the run before changing its state when the latest ID changes or the original site is unavailable.

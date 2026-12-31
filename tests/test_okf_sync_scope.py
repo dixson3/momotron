@@ -7,6 +7,8 @@ from momotron_lib import okf_sync as S
 from momotron_lib.errors import MomoError
 from momotron_lib.graph_layout import PlanDir
 
+pytestmark = pytest.mark.req("REQ-MOMO-020")
+
 
 @pytest.fixture
 def selected(tmp_path):

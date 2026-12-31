@@ -17,6 +17,8 @@ from test_graph_policy import policy
 from test_observer_incidents import until
 from test_surviving_dispatch import _instrument_adapter
 
+pytestmark = pytest.mark.req("REQ-MOMO-026")
+
 
 @pytest.mark.parametrize("backend", ["edn", "ladybug"])
 def test_service_delivery(setup, tmp_path, workspace, request, backend):

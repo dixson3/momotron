@@ -5,6 +5,8 @@ from types import SimpleNamespace
 import pytest
 from momotron_lib import service_policy as policy
 
+pytestmark = pytest.mark.req("REQ-MOMO-027")
+
 
 @pytest.fixture
 def inputs():

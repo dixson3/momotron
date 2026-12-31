@@ -12,6 +12,8 @@ from test_graph_policy import policy
 from test_okf_env import CACHE
 from test_okf_sync_scope import selected  # noqa: F401
 
+pytestmark = pytest.mark.req("REQ-MOMO-020")
+
 
 @pytest.fixture
 def foreground(setup, request, monkeypatch):

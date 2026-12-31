@@ -10,6 +10,8 @@ Use the installed `momotron` skill for the plan lifecycle, packet contracts, ope
 
 ## Assign the work
 
+Ask which behavior or decision changes and where to verify it. Name capabilities, design records, specifications, public tests and operator guidance at intake. Include fixes, migrations, configuration and documentation. A harmless edit can cite the exact diff and its limited effect in one line. Use the target project’s own vocabulary and checks.
+
 - Start each delivery on a named branch in a linked worktree based on the fetched target. Give every agent the absolute worktree path. Resume an existing delivery in its original worktree so its live run store is available.
 - Set `MOMORUN_DIR` to this installed skill's absolute directory. For each new planning assignment, each revision, each independent review and each red-team assignment, run `astra_model=$("$MOMORUN_DIR/scripts/select-model" astra) || exit 1`. Set pi's `model` explicitly to the exact returned ID (`$astra_model` after expansion) and record it with the assignment before dispatch. Reuse that ID on retry or resume. Resolve afresh for each new assignment. Stop on selection failure or an unavailable pin.
 - Plan one milestone at a time. Pin prerequisite milestones by commit and run ID. Group work that shares behavior, fixtures and one acceptance outcome. Record the evidence and impact before splitting for a dependency, ownership, material risk, an independently acceptable outcome or failure recovery. For a design decision, put the proposed answer and supporting source evidence in the plan for review.
@@ -54,6 +56,8 @@ Before any same-run launch confirm no prior controller or writer remains. Keep t
 
 ## Post-implementation review
 
+For #56, give an independent reviewer the acceptance criteria and actual base and candidate. Have them compare the complete diff and observed command, API, defaults, errors and configuration with the claim. Inspect examples, diagrams, generated downloads, upgrade and release evidence. Require a link or a supported reason for each unaffected area. Block uncovered behavior and unsupported exemptions. Treat taste as advice. Reuse proof only for identical inputs. Repeat affected checks after a fix, rebase or integration.
+
 Immediately after independent public verification of every delivery, including a single issue, the overseeing session answers two questions before choosing or dispatching further work.
 
 1. What did implementation or testing leave unfinished? Compare the actual diff, public behavior, tests, review findings, workarounds and limitations against the original issue and pinned plan. Keep unmet criteria on the current delivery, hold completion and fix and retest them. Record discoveries fixed during delivery without filing them again. Evaluate remaining gaps separately.
@@ -95,6 +99,8 @@ Search finds no diagnostics equivalent. File [#44](https://example.org/importer/
 After confirming the fixes and live tracker state, report “[#40](https://example.org/importer/issues/40) passed header and quoting retests. [#41](https://example.org/importer/issues/41) remains open pending retirement approval because conversion is built in. Invalid rows raised [#42](https://example.org/importer/issues/42) to high priority this milestone, ahead of [#43](https://example.org/importer/issues/43), which now depends on it. The roadmap reflects that order. Filed [#44](https://example.org/importer/issues/44) for safe row diagnostics. Live checks confirm #42 is unblocked and ready next.”
 
 ## Deliver the milestone
+
+Transfer the exact revision or digest, review record, commands, environment, results, exclusions, unresolved owners and next verification to the issue or handoff. A fresh session checks the same identity and evidence before repeating a step. Preserve the project's approval boundaries.
 
 Independently exercise the changed behavior through its public entry points. Complete the post-implementation review above before claiming completion or selecting any next milestone. Publish with `--refuse-drift`, verify the reported `run_dir` by explicit path and record the commit and run ID before starting a dependent milestone. Follow the project's authorized PR or direct-push workflow for the delivery changes. Keep new run data local and outside Git staging, commits and upload. For direct integration, test the merge against the fetched target in a separate detached worktree. If the target advances, integrate and verify again. Confirm the remote commit and issue state before cleanup. For verified delivery check accepted bytes, HEAD and the remote ref on initial publication and interrupted retries, including after a terminal record. Ordinary interrupted publication after that point uses stored drift. A completed publish verifies the archive and reuses recorded drift and delivery. Independently check current HEAD, bytes and remote ref.
 

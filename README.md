@@ -127,6 +127,8 @@ If publication finds a credential, the operator decides whether to rerun or use 
 
 Use the reported `run_dir` for `RUN_DIR`. New runs use `run/` under the plan state base, and historical `runs/` records retain their layout. Keep run data local. Git tracks plan sources and default revision snapshots, and `init` keeps new run history local. A clone receives the tracked files. Before removing a delivery worktree, [retain and verify the published record in the surviving checkout](docs/graph-runtime.md#retain-a-published-run-before-worktree-cleanup).
 
+See the [decision guide](docs/adr/README.md), [Python contracts](docs/specs/README.md) and [requirement checks](docs/requirements-matrix.md). For isolated delivery, [pin the linked checkout](docs/graph-runtime.md#pin-a-linked-checkout) before dispatch.
+
 ## Development
 
 Use `uv sync` and `uv run pytest`. PIM-backed tests require an installed binding. See the [graph runtime guide](docs/graph-runtime.md) for CLI details and the [architecture decisions](docs/architecture.md) for the runtime contract.
